@@ -1,0 +1,9 @@
+//! lightdroid-core: a fast, syntax-level code index for Android (Kotlin/Java + Gradle)
+//! repositories. It never runs Gradle and never resolves types, which is what
+//! keeps it fast on very large monorepos.
+
+pub mod extract;
+pub mod gradle;
+pub mod index;
+pub mod packed;
+pub mod query;

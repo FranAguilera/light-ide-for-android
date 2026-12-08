@@ -1,0 +1,471 @@
+//! Android SDK integration: devices, emulators, and the build-install-launch
+//! pipeline. Everything here runs on background threads and reports back
+//! through [`Msg`].
+
+use eframe::egui;
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+pub enum Msg {
+    Log(String),
+    RunFinished(bool),
+    Devices(Vec<Device>, Vec<String>),
+    IndexProgress(usize, usize),
+    IndexFinished(Result<String, String>),
+    /// Every file in the project, relative to its root.
+    Files(Vec<String>),
+    /// Find in files: the query, the hits, and whether the list was cut short.
+    TextResults(String, Vec<crate::edit::TextHit>, bool),
+    /// The committed version of a file, read from git off the UI thread.
+    Base(std::path::PathBuf, Option<String>),
+    /// Something outside the editor changed files in the project.
+    FsChanged,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Device {
+    pub serial: String,
+    pub state: String,
+    pub model: String,
+    /// Set for running emulators.
+    pub avd: Option<String>,
+}
+
+impl Device {
+    pub fn label(&self) -> String {
+        let name = self.avd.as_deref().unwrap_or(&self.model).replace('_', " ");
+        if self.state == "device" {
+            name
+        } else {
+            format!("{name} ({})", self.state)
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct Sdk {
+    pub root: PathBuf,
+}
+
+impl Sdk {
+    /// `local.properties`, then the usual environment variables, then the
+    /// default Android Studio location.
+    pub fn find(project: &Path) -> Option<Sdk> {
+        let from_props = std::fs::read_to_string(project.join("local.properties"))
+            .ok()
+            .and_then(|s| s.lines().find_map(|l| l.trim().strip_prefix("sdk.dir=").map(|v| PathBuf::from(v.trim()))));
+        let from_env = ["ANDROID_HOME", "ANDROID_SDK_ROOT"].iter().find_map(|k| std::env::var_os(k).map(PathBuf::from));
+        let default = std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Android/sdk"));
+        [from_props, from_env, default]
+            .into_iter()
+            .flatten()
+            .find(|p| p.join("platform-tools").exists())
+            .map(|root| Sdk { root })
+    }
+
+    pub fn adb(&self) -> PathBuf {
+        self.root.join("platform-tools/adb")
+    }
+
+    fn emulator(&self) -> PathBuf {
+        self.root.join("emulator/emulator")
+    }
+
+    fn aapt2(&self) -> Option<PathBuf> {
+        let mut versions: Vec<PathBuf> = std::fs::read_dir(self.root.join("build-tools"))
+            .ok()?
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.join("aapt2").exists())
+            .collect();
+        versions.sort();
+        versions.pop().map(|p| p.join("aapt2"))
+    }
+
+    pub fn devices(&self) -> Vec<Device> {
+        let Ok(out) = Command::new(self.adb()).args(["devices", "-l"]).output() else {
+            return Vec::new();
+        };
+        parse_devices(&String::from_utf8_lossy(&out.stdout))
+            .into_iter()
+            .map(|mut d| {
+                if d.serial.starts_with("emulator-") && d.state == "device" {
+                    d.avd = Command::new(self.adb())
+                        .args(["-s", &d.serial, "emu", "avd", "name"])
+                        .output()
+                        .ok()
+                        .and_then(|o| String::from_utf8_lossy(&o.stdout).lines().next().map(|l| l.trim().to_string()))
+                        .filter(|n| !n.is_empty() && n != "OK");
+                }
+                d
+            })
+            .collect()
+    }
+
+    pub fn avds(&self) -> Vec<String> {
+        let Ok(out) = Command::new(self.emulator()).arg("-list-avds").output() else {
+            return Vec::new();
+        };
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.contains(' ') && !l.contains('|'))
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// Starts an emulator and leaves it running independently of this app.
+    pub fn start_avd(&self, name: &str) -> std::io::Result<()> {
+        Command::new(self.emulator())
+            .args(["-avd", name])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map(|_| ())
+    }
+}
+
+pub fn parse_devices(text: &str) -> Vec<Device> {
+    text.lines()
+        .skip_while(|l| !l.starts_with("List of devices"))
+        .skip(1)
+        .filter_map(|line| {
+            let mut parts = line.split_whitespace();
+            let serial = parts.next()?.to_string();
+            let state = parts.next()?.to_string();
+            let model = parts.find_map(|p| p.strip_prefix("model:")).map_or_else(|| serial.clone(), str::to_string);
+            Some(Device { serial, state, model, avd: None })
+        })
+        .collect()
+}
+
+/// Polls adb in the background and reports when the device list changes.
+pub fn watch_devices(sdk: Sdk, tx: Sender<Msg>, ctx: egui::Context) {
+    std::thread::spawn(move || {
+        let mut last: Option<(Vec<Device>, Vec<String>)> = None;
+        let mut tick = 0u32;
+        let mut avds = Vec::new();
+        loop {
+            if tick.is_multiple_of(10) {
+                avds = sdk.avds();
+            }
+            tick += 1;
+            let now = (sdk.devices(), avds.clone());
+            if last.as_ref() != Some(&now) {
+                if tx.send(Msg::Devices(now.0.clone(), now.1.clone())).is_err() {
+                    return;
+                }
+                ctx.request_repaint();
+                last = Some(now);
+            }
+            std::thread::sleep(Duration::from_secs(3));
+        }
+    });
+}
+
+/// Handle used to stop a running build.
+#[derive(Clone, Default)]
+pub struct RunHandle(Arc<Mutex<Option<Child>>>);
+
+impl RunHandle {
+    pub fn stop(&self) {
+        if let Some(child) = self.0.lock().unwrap().as_mut() {
+            let _ = child.kill();
+        }
+    }
+}
+
+pub struct RunRequest {
+    pub project: PathBuf,
+    pub sdk: Option<Sdk>,
+    pub serial: Option<String>,
+    /// Gradle arguments, e.g. `:app:installDebug`.
+    pub gradle_args: String,
+}
+
+/// The JDK to run Gradle with. Like Android Studio, prefer its bundled JDK:
+/// whatever `java` is first on the PATH is often too new for the project's
+/// Gradle version. `LIGHTDROID_JAVA_HOME` overrides; `JAVA_HOME` is the last resort.
+pub fn gradle_java_home() -> Option<PathBuf> {
+    if let Some(home) = std::env::var_os("LIGHTDROID_JAVA_HOME").map(PathBuf::from) {
+        return Some(home);
+    }
+    let mut apps = vec![PathBuf::from("/Applications/Android Studio.app")];
+    if let Some(home) = std::env::var_os("HOME") {
+        apps.push(PathBuf::from(home).join("Applications/Android Studio.app"));
+    }
+    apps.into_iter()
+        .map(|app| app.join("Contents/jbr/Contents/Home"))
+        .find(|jbr| jbr.join("bin/java").exists())
+        .or_else(|| std::env::var_os("JAVA_HOME").map(PathBuf::from))
+}
+
+fn stream(mut cmd: Command, handle: &RunHandle, log: &(dyn Fn(String) + Sync)) -> bool {
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            log(format!("could not start {:?}: {e}", cmd.get_program()));
+            return false;
+        }
+    };
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    *handle.0.lock().unwrap() = Some(child);
+    std::thread::scope(|s| {
+        if let Some(err) = stderr {
+            s.spawn(move || {
+                for line in BufReader::new(err).lines().map_while(Result::ok) {
+                    log(line);
+                }
+            });
+        }
+        if let Some(out) = stdout {
+            for line in BufReader::new(out).lines().map_while(Result::ok) {
+                log(line);
+            }
+        }
+    });
+    let child = handle.0.lock().unwrap().take();
+    child.and_then(|mut c| c.wait().ok()).is_some_and(|s| s.success())
+}
+
+fn newest_apk(dir: &Path) -> Option<PathBuf> {
+    let mut best: Option<(std::time::SystemTime, PathBuf)> = None;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.extension().is_some_and(|x| x == "apk") {
+                if let Ok(t) = e.metadata().and_then(|m| m.modified()) {
+                    if best.as_ref().is_none_or(|b| t > b.0) {
+                        best = Some((t, p));
+                    }
+                }
+            }
+        }
+    }
+    best.map(|b| b.1)
+}
+
+/// `:app:installDebug` -> `app`; `installDebug` -> `` (root project).
+pub fn module_dir_of_task(gradle_args: &str) -> Option<String> {
+    let task = gradle_args.split_whitespace().find(|a| !a.starts_with('-'))?;
+    let module = task.rsplit_once(':').map_or("", |(m, _)| m);
+    Some(module.trim_start_matches(':').replace(':', "/"))
+}
+
+/// Runs Gradle, then starts the installed app on the device.
+pub fn run(req: RunRequest, handle: RunHandle, tx: Sender<Msg>, ctx: egui::Context) {
+    std::thread::spawn(move || {
+        let log = |line: String| {
+            let _ = tx.send(Msg::Log(line));
+            ctx.request_repaint();
+        };
+        let ok = run_inner(&req, &handle, &log);
+        let _ = tx.send(Msg::RunFinished(ok));
+        ctx.request_repaint();
+    });
+}
+
+/// Runs one command line in the project and streams its output, for tests.
+/// `results` is asked for the lines that sum up the run once it is over.
+/// Reads the Install field. It holds either Gradle tasks for the project's
+/// wrapper (`:app:installDebug`, the default) or a whole command for another
+/// build tool (`bazel mobile-install //app:app`). Returns the Gradle
+/// arguments when it is the former.
+pub fn gradle_args_of(line: &str) -> Option<String> {
+    let line = line.trim();
+    let first = line.split_whitespace().next()?;
+    if first == "./gradlew" || first == "gradlew" {
+        return Some(line[first.len()..].trim().to_string());
+    }
+    // A task path, an option, or a task name such as installDebug.
+    let task = first.starts_with(':')
+        || first.starts_with('-')
+        || (first.chars().all(|c| c.is_ascii_alphanumeric())
+            && (first.chars().any(|c| c.is_ascii_uppercase())
+                || ["build", "clean", "assemble", "check", "test", "bundle", "lint"].contains(&first)));
+    task.then(|| line.to_string())
+}
+
+/// `done` is the pair of words for the last line: (it worked, it did not).
+pub fn run_command(
+    req: RunRequest,
+    done: (&'static str, &'static str),
+    results: impl FnOnce() -> Vec<String> + Send + 'static,
+    handle: RunHandle,
+    tx: Sender<Msg>,
+    ctx: egui::Context,
+) {
+    std::thread::spawn(move || {
+        let log = |line: String| {
+            let _ = tx.send(Msg::Log(line));
+            ctx.request_repaint();
+        };
+        let mut words = req.gradle_args.split_whitespace();
+        let ok = match words.next() {
+            None => {
+                log("no test command set".to_string());
+                false
+            }
+            Some(program) => {
+                log(format!("> {}", req.gradle_args));
+                // `./gradlew` means the one in the project.
+                let mut cmd = match program.strip_prefix("./") {
+                    Some(local) => Command::new(req.project.join(local)),
+                    None => Command::new(program),
+                };
+                cmd.args(words).current_dir(&req.project);
+                if let Some(serial) = &req.serial {
+                    cmd.env("ANDROID_SERIAL", serial);
+                }
+                if let Some(sdk) = &req.sdk {
+                    cmd.env("ANDROID_HOME", &sdk.root);
+                }
+                if program.ends_with("gradlew") {
+                    if let Some(java) = gradle_java_home() {
+                        cmd.env("JAVA_HOME", java);
+                    }
+                }
+                let started = std::time::Instant::now();
+                let ok = stream(cmd, &handle, &log);
+                for line in results() {
+                    log(line);
+                }
+                let verdict = if ok { done.0 } else { done.1 };
+                log(format!("{verdict} in {:.0}s", started.elapsed().as_secs_f64()));
+                ok
+            }
+        };
+        let _ = tx.send(Msg::RunFinished(ok));
+        ctx.request_repaint();
+    });
+}
+
+fn run_inner(req: &RunRequest, handle: &RunHandle, log: &(dyn Fn(String) + Sync)) -> bool {
+    let gradlew = req.project.join("gradlew");
+    if !gradlew.exists() {
+        log(format!("no gradlew in {}", req.project.display()));
+        return false;
+    }
+    let args: Vec<&str> = req.gradle_args.split_whitespace().collect();
+    if args.is_empty() {
+        log("no Gradle task set".to_string());
+        return false;
+    }
+    log(format!("> ./gradlew {}", args.join(" ")));
+    let mut cmd = Command::new(&gradlew);
+    cmd.args(&args).current_dir(&req.project);
+    if let Some(serial) = &req.serial {
+        cmd.env("ANDROID_SERIAL", serial);
+    }
+    if let Some(sdk) = &req.sdk {
+        cmd.env("ANDROID_HOME", &sdk.root);
+    }
+    match gradle_java_home() {
+        Some(java) => {
+            log(format!("> using JDK {}", java.display()));
+            cmd.env("JAVA_HOME", java);
+        }
+        None => log("> no JDK configured; Gradle will use whatever `java` it finds".to_string()),
+    }
+    let started = std::time::Instant::now();
+    if !stream(cmd, handle, log) {
+        log(format!("Build failed after {:.0}s", started.elapsed().as_secs_f64()));
+        return false;
+    }
+    log(format!("Build finished in {:.0}s", started.elapsed().as_secs_f64()));
+
+    if !args.iter().any(|a| a.rsplit(':').next().is_some_and(|t| t.starts_with("install"))) {
+        return true;
+    }
+    // Find out which app was just installed and start it.
+    let Some(sdk) = &req.sdk else {
+        log("Android SDK not found; app installed but not started".to_string());
+        return true;
+    };
+    let module = module_dir_of_task(&req.gradle_args).unwrap_or_default();
+    let apk_dir = req.project.join(&module).join("build/outputs/apk");
+    let package = newest_apk(&apk_dir).and_then(|apk| {
+        let out = Command::new(sdk.aapt2()?).args(["dump", "packagename"]).arg(&apk).output().ok()?;
+        let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        (!name.is_empty()).then_some(name)
+    });
+    let Some(package) = package else {
+        log(format!("Installed, but could not read the app id from {}", apk_dir.display()));
+        return true;
+    };
+    log(format!("> starting {package}"));
+    let mut adb = Command::new(sdk.adb());
+    if let Some(serial) = &req.serial {
+        adb.args(["-s", serial]);
+    }
+    adb.args(["shell", "monkey", "-p", &package, "-c", "android.intent.category.LAUNCHER", "1"]);
+    match adb.output() {
+        Ok(o) if o.status.success() => {
+            log(format!("Started {package}"));
+            true
+        }
+        Ok(o) => {
+            log(String::from_utf8_lossy(&o.stderr).trim().to_string());
+            false
+        }
+        Err(e) => {
+            log(format!("adb failed: {e}"));
+            false
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_adb_devices() {
+        let out = "* daemon started successfully\nList of devices attached\n\
+emulator-5554          device product:sdk_gphone64_arm64 model:sdk_gphone64_arm64 device:emu64a transport_id:1\n\
+R58M12ABCDE            unauthorized usb:1-1 transport_id:2\n\n";
+        let d = parse_devices(out);
+        assert_eq!(d.len(), 2);
+        assert_eq!(
+            (d[0].serial.as_str(), d[0].state.as_str(), d[0].model.as_str()),
+            ("emulator-5554", "device", "sdk_gphone64_arm64")
+        );
+        assert_eq!((d[1].state.as_str(), d[1].model.as_str()), ("unauthorized", "R58M12ABCDE"));
+        assert_eq!(d[1].label(), "R58M12ABCDE (unauthorized)");
+    }
+
+    #[test]
+    fn module_from_task() {
+        assert_eq!(module_dir_of_task(":app:installDebug").as_deref(), Some("app"));
+        assert_eq!(module_dir_of_task("--offline :feature:pay:installInternalDebug").as_deref(), Some("feature/pay"));
+        assert_eq!(module_dir_of_task("installDebug").as_deref(), Some(""));
+        assert_eq!(module_dir_of_task(""), None);
+    }
+}
+
+#[cfg(test)]
+mod install_field {
+    use super::gradle_args_of;
+
+    #[test]
+    fn gradle_or_command() {
+        assert_eq!(gradle_args_of(":app:installDebug").as_deref(), Some(":app:installDebug"));
+        assert_eq!(gradle_args_of("installDebug --offline").as_deref(), Some("installDebug --offline"));
+        assert_eq!(gradle_args_of("./gradlew :app:installProdDebug").as_deref(), Some(":app:installProdDebug"));
+        assert_eq!(gradle_args_of("-p app installDebug").as_deref(), Some("-p app installDebug"));
+        assert_eq!(gradle_args_of("bazel mobile-install //app:app"), None);
+        assert_eq!(gradle_args_of("./tools/install.sh debug"), None);
+        assert_eq!(gradle_args_of("make install"), None);
+        assert_eq!(gradle_args_of("  "), None);
+    }
+}

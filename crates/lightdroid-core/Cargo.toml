@@ -1,0 +1,15 @@
+[package]
+name = "lightdroid-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+crossbeam-channel = "0.5.17"
+ignore = "0.4.30"
+rayon = "1.12.0"
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+tree-sitter = "0.26.13"
+tree-sitter-java = "0.23.5"
+tree-sitter-kotlin-ng = "1.1.0"
