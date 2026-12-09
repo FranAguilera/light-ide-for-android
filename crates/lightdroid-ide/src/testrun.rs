@@ -44,6 +44,72 @@ pub fn module_dir(root: &Path, file: &Path) -> PathBuf {
         .unwrap_or_default()
 }
 
+/// The Gradle build a file belongs to: the nearest directory above it, inside
+/// the project, with a settings file. Projects that keep their Gradle build
+/// in a subfolder (beside Bazel or iOS code, say) have `gradlew` there and
+/// name modules from there. The project folder itself when there is none.
+pub fn gradle_root(root: &Path, file: &Path) -> PathBuf {
+    file.ancestors()
+        .skip(1)
+        .take_while(|d| d.starts_with(root))
+        .find(|d| ["settings.gradle.kts", "settings.gradle"].iter().any(|f| d.join(f).is_file()))
+        .unwrap_or(root)
+        .to_path_buf()
+}
+
+/// Folders in the project, a few levels down, that are Gradle builds of their
+/// own: they have both `gradlew` and a settings file.
+pub fn gradle_builds(root: &Path) -> Vec<PathBuf> {
+    fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+        let is_build = dir.join("gradlew").is_file()
+            && ["settings.gradle.kts", "settings.gradle"].iter().any(|f| dir.join(f).is_file());
+        if is_build {
+            out.push(dir.to_path_buf());
+        }
+        if depth == 0 {
+            return;
+        }
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            let skip = name.starts_with('.')
+                || name.starts_with("bazel-")
+                || ["build", "node_modules", "target", "Pods"].contains(&name.as_str());
+            if !skip && entry.file_type().is_ok_and(|t| t.is_dir()) {
+                walk(&entry.path(), depth - 1, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(root, 4, &mut out);
+    out.sort();
+    out
+}
+
+/// Where to run Gradle tasks such as `:app:installDebug` from. The project
+/// folder when it has `gradlew`. Otherwise, of the Gradle builds inside it:
+/// the one that has the task's module, else the one the open file belongs to,
+/// else the only one. `Err` lists the builds when none of those settles it.
+pub fn gradle_build_for(root: &Path, open_file: Option<&Path>, tasks: &str) -> Result<PathBuf, Vec<PathBuf>> {
+    if root.join("gradlew").is_file() {
+        return Ok(root.to_path_buf());
+    }
+    let builds = gradle_builds(root);
+    let module = tasks.split_whitespace().find_map(|t| t.strip_prefix(':')).and_then(|t| t.split(':').next());
+    if let Some(module) = module.filter(|m| !m.is_empty()) {
+        let mut with_module = builds.iter().filter(|b| b.join(module).is_dir());
+        if let (Some(only), None) = (with_module.next(), with_module.next()) {
+            return Ok(only.clone());
+        }
+    }
+    if let Some(own) = open_file.map(|f| gradle_root(root, f)).filter(|own| builds.contains(own)) {
+        return Ok(own);
+    }
+    match builds.as_slice() {
+        [only] => Ok(only.clone()),
+        _ => Err(builds),
+    }
+}
+
 /// The class the file declares, with its package.
 pub fn class_name(file: &Path, text: &str) -> String {
     let stem = file.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
@@ -57,11 +123,16 @@ pub fn class_name(file: &Path, text: &str) -> String {
 
 /// Fills in a command template for a test file. Placeholders: `{module}`
 /// (Gradle path such as `:feature:login`), `{test}` (the unit test task of
-/// that module), `{class}`, `{dir}` (module directory) and `{file}`.
+/// that module), `{class}`, `{dir}` (module directory) and `{file}`. The
+/// module is named from its Gradle build ([`gradle_root`]); `{dir}` and
+/// `{file}` are from the project folder.
 pub fn command(template: &str, root: &Path, file: &Path, text: &str) -> String {
     let dir = module_dir(root, file);
     let dir_text = dir.to_string_lossy().replace('\\', "/");
-    let module = if dir_text.is_empty() { String::new() } else { format!(":{}", dir_text.replace('/', ":")) };
+    let gradle = gradle_root(root, file);
+    let in_gradle = root.join(&dir).strip_prefix(&gradle).map(Path::to_path_buf).unwrap_or_else(|_| dir.clone());
+    let in_gradle = in_gradle.to_string_lossy().replace('\\', "/");
+    let module = if in_gradle.is_empty() { String::new() } else { format!(":{}", in_gradle.replace('/', ":")) };
     // Android modules have a test task per build variant; plain JVM ones just `test`.
     let android = ["build.gradle.kts", "build.gradle"]
         .iter()
@@ -224,6 +295,54 @@ mod tests {
         assert_eq!(command("bazel test //{dir}:all", &root, &file, text), "bazel test //feature/login:all");
         std::fs::write(root.join("feature/login/build.gradle.kts"), "plugins { kotlin(\"jvm\") }").unwrap();
         assert_eq!(command(UNIT, &root, &file, text), "./gradlew :feature:login:test --tests a.b.LoginTest");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn gradle_build_in_a_subfolder() {
+        let root = std::env::temp_dir().join(format!("lightdroid-gradle-root-{}", std::process::id()));
+        let module = root.join("platform/jvm/capture");
+        let file = module.join("src/test/kotlin/a/b/FooTest.kt");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(root.join("platform/jvm/settings.gradle.kts"), "").unwrap();
+        std::fs::write(module.join("build.gradle.kts"), "android {}").unwrap();
+        assert_eq!(gradle_root(&root, &file), root.join("platform/jvm"));
+        assert_eq!(
+            command(UNIT, &root, &file, "package a.b\n"),
+            "./gradlew :capture:testDebugUnitTest --tests a.b.FooTest"
+        );
+        // Without a settings file the project folder is the Gradle build.
+        std::fs::remove_file(root.join("platform/jvm/settings.gradle.kts")).unwrap();
+        assert_eq!(gradle_root(&root, &file), root);
+        assert_eq!(
+            command(UNIT, &root, &file, "package a.b\n"),
+            "./gradlew :platform:jvm:capture:testDebugUnitTest --tests a.b.FooTest"
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn install_finds_the_gradle_build() {
+        let root = std::env::temp_dir().join(format!("lightdroid-gradle-builds-{}", std::process::id()));
+        for build in ["gradle", "platform/jvm"] {
+            std::fs::create_dir_all(root.join(build)).unwrap();
+            std::fs::write(root.join(build).join("gradlew"), "").unwrap();
+            std::fs::write(root.join(build).join("settings.gradle.kts"), "").unwrap();
+        }
+        std::fs::create_dir_all(root.join("platform/jvm/test-app/src")).unwrap();
+        std::fs::create_dir_all(root.join("build/x")).unwrap();
+        std::fs::write(root.join("build/x/gradlew"), "").unwrap();
+        std::fs::write(root.join("build/x/settings.gradle"), "").unwrap();
+        let (a, b) = (root.join("gradle"), root.join("platform/jvm"));
+        assert_eq!(gradle_builds(&root), [a.clone(), b.clone()]);
+        // By the task's module, then by the open file, else it cannot tell.
+        assert_eq!(gradle_build_for(&root, None, ":test-app:installDebug"), Ok(b.clone()));
+        let file = root.join("platform/jvm/test-app/src/Foo.kt");
+        assert_eq!(gradle_build_for(&root, Some(&file), ":app:installDebug"), Ok(b.clone()));
+        assert_eq!(gradle_build_for(&root, None, ":app:installDebug"), Err(vec![a, b]));
+        // A project with gradlew at the top is used as it is.
+        std::fs::write(root.join("gradlew"), "").unwrap();
+        assert_eq!(gradle_build_for(&root, None, ":app:installDebug"), Ok(root.clone()));
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

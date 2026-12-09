@@ -425,6 +425,20 @@ fn run_inner(req: &RunRequest, handle: &RunHandle, log: &(dyn Fn(String) + Sync)
     }
 }
 
+/// Reads Gradle's complaint that a task name matches several tasks, which is
+/// what `:app:installDebug` gets in a project with product flavours. Returns
+/// the task as it was asked for and the full names it could have meant, with
+/// the `…AndroidTest` variants left out when there is anything else.
+pub fn ambiguous_task(line: &str) -> Option<(String, Vec<String>)> {
+    let asked = line.split_once("Cannot locate tasks that match '")?.1.split_once('\'')?.0;
+    let listed = line.split_once("Candidates are: ")?.1;
+    let names: Vec<&str> = listed.split('\'').skip(1).step_by(2).collect();
+    let apps: Vec<&str> = names.iter().copied().filter(|n| !n.ends_with("AndroidTest")).collect();
+    let names = if apps.is_empty() { names } else { apps };
+    let prefix = asked.rfind(':').map_or("", |at| &asked[..=at]);
+    (!names.is_empty()).then(|| (asked.to_string(), names.iter().map(|n| format!("{prefix}{n}")).collect()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -467,5 +481,16 @@ mod install_field {
         assert_eq!(gradle_args_of("./tools/install.sh debug"), None);
         assert_eq!(gradle_args_of("make install"), None);
         assert_eq!(gradle_args_of("  "), None);
+    }
+
+    #[test]
+    fn flavours_make_install_ambiguous() {
+        let line = "  Cannot locate tasks that match ':app:installDebug' as task 'installDebug' is ambiguous in \
+                    project ':app'. Candidates are: 'installDemoDebug', 'installDemoDebugAndroidTest', \
+                    'installProdDebug', 'installProdDebugAndroidTest'.";
+        let (asked, tasks) = super::ambiguous_task(line).unwrap();
+        assert_eq!(asked, ":app:installDebug");
+        assert_eq!(tasks, [":app:installDemoDebug", ":app:installProdDebug"]);
+        assert_eq!(super::ambiguous_task("BUILD FAILED in 3s"), None);
     }
 }

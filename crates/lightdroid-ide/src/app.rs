@@ -25,6 +25,8 @@ pub const APP_NAME: &str = "Light IDE for Android";
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 const DEFAULT_CODE_SIZE: f32 = 13.0;
 const MAX_LOG_LINES: usize = 20_000;
+/// What Install runs in a project where nothing else was chosen.
+const DEFAULT_INSTALL: &str = ":app:installDebug";
 
 fn hash_of(text: &str) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -224,7 +226,20 @@ pub struct App {
     devices: Vec<Device>,
     avds: Vec<String>,
     serial: Option<String>,
+    /// What Install runs in the open project.
     gradle_args: String,
+    /// What Install runs in each project that has been opened: project
+    /// folder, command. A project not listed uses [`DEFAULT_INSTALL`].
+    install_tasks: Vec<(String, String)>,
+    /// What the last build's ambiguous task name could have meant: the name
+    /// as asked, then the tasks to offer instead.
+    task_choices: Option<(String, Vec<String>)>,
+    /// The active tab and tab count when the tab bar last scrolled to show the
+    /// active tab, so it scrolls again only when they change.
+    tab_revealed: (usize, usize),
+    /// Choices made from those offers for commands built from a template (the
+    /// Test button): project folder, task as asked, task to run instead.
+    task_aliases: Vec<(String, String, String)>,
     run: Option<RunHandle>,
     last_run_ok: Option<bool>,
 
@@ -316,7 +331,22 @@ impl App {
             devices: Vec::new(),
             avds: Vec::new(),
             serial: None,
-            gradle_args: stored("gradle_args").unwrap_or_else(|| ":app:installDebug".to_string()),
+            gradle_args: DEFAULT_INSTALL.to_string(),
+            install_tasks: stored("install_tasks")
+                .map(|v| v.lines().filter_map(|l| l.split_once('\t')).map(|(p, t)| (p.into(), t.into())).collect())
+                .unwrap_or_default(),
+            task_choices: None,
+            tab_revealed: (usize::MAX, 0),
+            task_aliases: stored("task_aliases")
+                .map(|v| {
+                    v.lines()
+                        .filter_map(|l| {
+                            let mut p = l.split('\t').map(str::to_string);
+                            Some((p.next()?, p.next()?, p.next()?))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
             run: None,
             last_run_ok: None,
             palette: None,
@@ -382,8 +412,26 @@ impl App {
         app
     }
 
+    /// Notes what Install runs in the open project, so it comes back with it.
+    fn remember_install_task(&mut self) {
+        let Some(here) = self.root.as_ref().map(|r| r.to_string_lossy().to_string()) else { return };
+        self.install_tasks.retain(|(project, _)| *project != here);
+        if self.gradle_args.trim() != DEFAULT_INSTALL {
+            self.install_tasks.push((here, self.gradle_args.trim().to_string()));
+        }
+    }
+
     fn open_project(&mut self, path: &Path, ctx: &egui::Context) {
         let Ok(root) = path.canonicalize() else { return };
+        // The Install command belongs to the project: one with flavours or
+        // another build tool should not hand its command to the next.
+        self.remember_install_task();
+        let here = root.to_string_lossy();
+        self.gradle_args = self
+            .install_tasks
+            .iter()
+            .find(|(project, _)| *project == here)
+            .map_or_else(|| DEFAULT_INSTALL.to_string(), |(_, task)| task.clone());
         for buf in &mut self.tabs {
             let _ = buf.save();
         }
@@ -392,6 +440,7 @@ impl App {
         self.index = None;
         self.find_rows.clear();
         self.log.clear();
+        self.task_choices = None;
         self.files.clear();
         self.recent.clear();
         self.back.clear();
@@ -520,6 +569,14 @@ impl App {
         }
     }
 
+    /// A line of build output: shown, and read for what the editor can act on.
+    fn on_log(&mut self, line: String) {
+        if let Some(choices) = android::ambiguous_task(&line) {
+            self.task_choices = Some(choices);
+        }
+        self.push_log(line);
+    }
+
     fn push_log(&mut self, line: String) {
         if self.log.len() >= MAX_LOG_LINES {
             self.log.drain(..MAX_LOG_LINES / 10);
@@ -569,7 +626,7 @@ impl App {
         }
         while let Ok(msg) = self.rx.try_recv() {
             match msg {
-                Msg::Log(line) => self.push_log(line),
+                Msg::Log(line) => self.on_log(line),
                 Msg::RunFinished(ok) => {
                     self.run = None;
                     self.last_run_ok = Some(ok);
@@ -639,7 +696,15 @@ impl App {
             testrun::Kind::Unit => &self.test_cmd,
             testrun::Kind::Instrumented => &self.android_test_cmd,
         };
-        (!template.trim().is_empty()).then(|| testrun::command(template, root, &buf.path, &buf.text))
+        if template.trim().is_empty() {
+            return None;
+        }
+        let mut line = testrun::command(template, root, &buf.path, &buf.text);
+        let here = root.to_string_lossy();
+        for (_, asked, task) in self.task_aliases.iter().filter(|(project, ..)| *project == here) {
+            line = line.replace(asked.as_str(), task);
+        }
+        Some(line)
     }
 
     fn start_tests(&mut self, ctx: &egui::Context) {
@@ -649,6 +714,7 @@ impl App {
         }
         self.save_all();
         self.log.clear();
+        self.task_choices = None;
         self.show_tool(BottomTab::Build);
         self.last_run_ok = None;
         let handle = RunHandle::default();
@@ -658,8 +724,14 @@ impl App {
             let module = project.join(testrun::module_dir(&project, &buf.path));
             (module, testrun::class_name(&buf.path, &buf.text), std::time::SystemTime::now())
         });
+        // `./gradlew` and friends run from the file's Gradle build, which is
+        // not always the project folder; other commands from the project.
+        let run_in = match self.tabs.get(self.active) {
+            Some(buf) if line.starts_with("./") => testrun::gradle_root(&project, &buf.path),
+            _ => project.clone(),
+        };
         android::run_command(
-            RunRequest { project, sdk: self.sdk.clone(), serial: self.serial.clone(), gradle_args: line },
+            RunRequest { project: run_in, sdk: self.sdk.clone(), serial: self.serial.clone(), gradle_args: line },
             ("Tests passed", "Tests failed"),
             move || results.map(|(module, class, since)| testrun::report(&module, &class, since)).unwrap_or_default(),
             handle,
@@ -729,7 +801,7 @@ impl App {
             ui.add_space(10.0);
             ui.horizontal(|ui| {
                 if ui.button("Gradle defaults").clicked() {
-                    self.gradle_args = ":app:installDebug".to_string();
+                    self.gradle_args = DEFAULT_INSTALL.to_string();
                     self.test_cmd = testrun::UNIT.to_string();
                     self.android_test_cmd = testrun::INSTRUMENTED.to_string();
                 }
@@ -751,6 +823,7 @@ impl App {
             let _ = buf.save();
         }
         self.log.clear();
+        self.task_choices = None;
         self.show_tool(BottomTab::Build);
         self.last_run_ok = None;
         let installs = self.gradle_args.contains("install");
@@ -761,10 +834,38 @@ impl App {
             self.last_run_ok = Some(false);
             return;
         }
+        // Gradle tasks run from the project's Gradle build, which is not
+        // always its top folder.
+        let mut gradle_dir = project.clone();
+        if let Some(tasks) = android::gradle_args_of(&self.gradle_args) {
+            let open = self.tabs.get(self.active).map(|buf| buf.path.clone());
+            match testrun::gradle_build_for(&project, open.as_deref(), &tasks) {
+                Ok(dir) => {
+                    if dir != project {
+                        self.push_log(format!("Using the Gradle build in {}", self.rel(&dir)));
+                    }
+                    gradle_dir = dir;
+                }
+                Err(builds) if !builds.is_empty() => {
+                    let names: Vec<String> = builds.iter().map(|b| self.rel(b)).collect();
+                    self.push_log(format!(
+                        "This project has no gradlew at the top, and several Gradle builds: {}.",
+                        names.join(", ")
+                    ));
+                    self.push_log(
+                        "Open a file from the one you mean, or name one of its modules beside Install.".to_string(),
+                    );
+                    self.last_run_ok = Some(false);
+                    return;
+                }
+                // None at all: the run reports the missing gradlew.
+                Err(_) => {}
+            }
+        }
         let handle = RunHandle::default();
         self.run = Some(handle.clone());
         let request = |gradle_args: String| RunRequest {
-            project: project.clone(),
+            project: gradle_dir.clone(),
             sdk: self.sdk.clone(),
             serial: self.serial.clone(),
             gradle_args,
@@ -1966,6 +2067,37 @@ impl App {
             };
             ui.selectable_value(&mut self.bottom, BottomTab::Build, build);
             ui.selectable_value(&mut self.bottom, BottomTab::Find, "Find");
+            if self.bottom == BottomTab::Build && !self.log.is_empty() {
+                let copy = egui::Button::new(RichText::new("Copy").color(theme().dim)).frame(false);
+                if ui.add(copy).on_hover_text("Copy all build output").clicked() {
+                    ui.ctx().copy_text(self.log.join("\n"));
+                }
+            }
+            if self.bottom == BottomTab::Build && self.run.is_none() {
+                let mut chosen = None;
+                if let Some((asked, tasks)) = &self.task_choices {
+                    ui.label(RichText::new("This project has several variants. Run:").color(theme().dim));
+                    for task in tasks {
+                        if ui.button(RichText::new(task).monospace()).clicked() {
+                            chosen = Some((asked.clone(), task.clone()));
+                        }
+                    }
+                }
+                if let Some((asked, task)) = chosen {
+                    let ctx = ui.ctx().clone();
+                    if self.gradle_args.contains(&asked) {
+                        // Install: the field shows what will run from now on.
+                        self.gradle_args = self.gradle_args.replace(&asked, &task);
+                        self.start_run(&ctx);
+                    } else {
+                        // Test: remembered for this project.
+                        let here = self.root.as_ref().map(|r| r.to_string_lossy().to_string()).unwrap_or_default();
+                        self.task_aliases.retain(|(project, was, _)| !(*project == here && *was == asked));
+                        self.task_aliases.push((here, asked, task));
+                        self.start_tests(&ctx);
+                    }
+                }
+            }
             if self.bottom == BottomTab::Find {
                 ui.label(RichText::new(&self.find_title).color(theme().dim));
                 let pending = self.last_search.as_ref().filter(|s| s.replace.is_some() && !self.find_rows.is_empty());
@@ -1981,6 +2113,7 @@ impl App {
         let row_h = ui.text_style_height(&egui::TextStyle::Monospace);
         match self.bottom {
             BottomTab::Build => {
+                let mut copy = None;
                 egui::ScrollArea::both().id_salt("log").auto_shrink(false).stick_to_bottom(true).show_rows(
                     ui,
                     row_h,
@@ -2006,10 +2139,22 @@ impl App {
                             } else {
                                 theme().text
                             };
-                            ui.label(RichText::new(line).monospace().color(color));
+                            ui.label(RichText::new(line).monospace().color(color)).context_menu(|ui| {
+                                if ui.button("Copy Line").clicked() {
+                                    copy = Some(line.clone());
+                                    ui.close();
+                                }
+                                if ui.button("Copy All Output").clicked() {
+                                    copy = Some(self.log.join("\n"));
+                                    ui.close();
+                                }
+                            });
                         }
                     },
                 );
+                if let Some(text) = copy {
+                    ui.ctx().copy_text(text);
+                }
             }
             BottomTab::Find => {
                 let mut open = None;
@@ -2059,7 +2204,12 @@ impl App {
         let mut cmd = None;
         let count = self.tabs.len();
         let split = self.split.is_some();
-        egui::ScrollArea::horizontal().id_salt("tabs").show(ui, |ui| {
+        // No scroll bar: it would cover the tabs. The bar scrolls with the
+        // trackpad or wheel, and follows the active tab.
+        let reveal = self.tab_revealed != (self.active, count);
+        self.tab_revealed = (self.active, count);
+        let hidden = egui::scroll_area::ScrollBarVisibility::AlwaysHidden;
+        egui::ScrollArea::horizontal().id_salt("tabs").scroll_bar_visibility(hidden).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.add_space(4.0);
                 for (i, buf) in self.tabs.iter().enumerate() {
@@ -2067,6 +2217,9 @@ impl App {
                     let resp = ui.selectable_label(i == self.active, title).on_hover_text(&buf.rel);
                     if resp.clicked() {
                         self.active = i;
+                    }
+                    if reveal && i == self.active {
+                        resp.scroll_to_me(None);
                     }
                     resp.context_menu(|ui| {
                         let mut item = |ui: &mut egui::Ui, on: bool, label: &str, c: TabCmd| {
@@ -2525,6 +2678,10 @@ impl App {
                 }
                 Some(("open", rel)) => self.open_at(rel),
                 Some(("theme", key)) => theme::select(key, ctx),
+                Some(("log", line)) => {
+                    self.show_tool(BottomTab::Build);
+                    self.on_log(line.to_string());
+                }
                 Some(("zoom", v)) => self.code_size = v.parse().unwrap_or(DEFAULT_CODE_SIZE),
                 Some(("text", q)) => {
                     self.start_text_search(FilesSearch { query: q.to_string(), ..Default::default() }, ctx)
@@ -2764,7 +2921,11 @@ impl eframe::App for App {
         if let Some(root) = &self.root {
             storage.set_string("root", root.to_string_lossy().to_string());
         }
-        storage.set_string("gradle_args", self.gradle_args.clone());
+        self.remember_install_task();
+        let tasks: Vec<String> = self.install_tasks.iter().map(|(p, t)| format!("{p}\t{t}")).collect();
+        storage.set_string("install_tasks", tasks.join("\n"));
+        let aliases: Vec<String> = self.task_aliases.iter().map(|(p, a, t)| format!("{p}\t{a}\t{t}")).collect();
+        storage.set_string("task_aliases", aliases.join("\n"));
         storage.set_string("tests_enabled", self.tests_enabled.to_string());
         storage.set_string("test_cmd", self.test_cmd.clone());
         storage.set_string("android_test_cmd", self.android_test_cmd.clone());

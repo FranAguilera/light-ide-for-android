@@ -173,7 +173,19 @@ impl Index {
         let mut clauses = Vec::new();
         let mut args = Vec::new();
         if name.contains('*') {
-            clauses.push("s.name LIKE ? ESCAPE '\\'".to_string());
+            // Matched on the name index alone, which is a fraction of the
+            // table: on a very large repository, filtering the joined rows
+            // took seconds when few names matched. With no other filter the
+            // scan also stops once it has enough names, for patterns that
+            // match a large share of the repository.
+            let enough = if owner.is_none() && kind.is_none() && module.is_none() {
+                format!(" LIMIT {limit}")
+            } else {
+                String::new()
+            };
+            clauses.push(format!(
+                "s.id IN (SELECT id FROM symbols INDEXED BY symbols_name WHERE name LIKE ? ESCAPE '\\'{enough})"
+            ));
             args.push(Value::Text(like_pattern(name)));
         } else {
             clauses.push("s.name = ?".to_string());
