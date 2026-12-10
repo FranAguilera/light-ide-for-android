@@ -42,6 +42,7 @@ the notes on the GitHub release page.
   never starts a browser.
 - `./release.sh` accepts `patch`, `minor` or `major` as well as an exact
   version.
+- The licence is now Apache 2.0. Versions 0.1.0 and 0.1.1 were MIT.
 
 ### Fixed
 

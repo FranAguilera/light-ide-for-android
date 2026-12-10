@@ -66,4 +66,4 @@ paths from logs and screenshots before posting.
 ## License
 
 By contributing, you agree that your contributions are licensed under the
-MIT License that covers this project.
+Apache License 2.0 that covers this project.

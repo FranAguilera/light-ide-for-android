@@ -2,64 +2,68 @@
 
 [![CI](https://github.com/FranAguilera/light-ide-for-android/actions/workflows/ci.yml/badge.svg)](https://github.com/FranAguilera/light-ide-for-android/actions/workflows/ci.yml)
 
-**Open a large Android repository in seconds, with no Gradle sync, in an editor
-that never touches the network.**
+A small, fast editor and code navigator for Android projects, for macOS. It
+opens big Kotlin and Java repositories in seconds because it never runs a
+Gradle sync, and it has no network code at all.
 
-Light IDE for Android is a native macOS editor for Kotlin and Java projects,
-on the Android Studio keymap. Go to declaration, find usages, find
-implementations, rename and search answer in milliseconds, from an index the
-editor builds itself in a few seconds. It is open source, built from source on
-your own Mac, and has no account, no telemetry and no update checks.
+I built it because Android Studio takes minutes to become usable on the large
+monorepo I work on, and most of the time I only want to read code, jump around
+and make a small change. It keeps the Android Studio keys (double Shift, ⌘O,
+⌘B, ⌥F7), so there is nothing new to learn.
 
 ![The editor with a Kotlin class open, the project tree on the left and the usages of an interface listed below](docs/screenshots/editor-usages.png)
-
-| | |
-|---|---|
-| **Fast** | About 12,800 source files are indexed in around 3 seconds on a 2021 MacBook Pro, and a re-index after an edit takes well under a second. There is nothing to sync first. |
-| **Private** | The app has no network code. Your source is read, indexed and searched on your machine and goes nowhere else. [Every claim can be checked](#private-and-secure-by-design). |
-| **Familiar** | Double Shift, ⌘O, ⌘B, ⌥F7, ⇧F6, ⌃R: the keys you already use. Install on a device, run a test, read Logcat and compare with a branch without leaving the window. |
 
 | Hover a name for its declaration | Compare the project with a branch |
 |---|---|
 | ![A card under a type name showing its declaration and module](docs/screenshots/hover-card.png) | ![A changed file beside its version on another branch, with the list of changed files on the left](docs/screenshots/compare-branch.png) |
-| **Vector drawables and SVG, drawn as you type** | **Go to class or function** |
+| Vector drawables and SVG next to their code | Go to class or function |
 | ![A vector drawable's XML beside its picture](docs/screenshots/drawable-preview.png) | ![The go-to-class search box](docs/screenshots/go-to-class.png) |
 
 <sub>The project in the screenshots is [Now in Android](https://github.com/android/nowinandroid) (© Google, Apache 2.0).</sub>
 
-## What you get
+## What it does
 
-- **Navigation that keeps up.** Search everywhere, go to class or file, go to
-  declaration, find usages and implementations, file structure, back and
-  forward. Results come from a local index, so they do not wait for a build.
-- **Editing.** Syntax colours for Kotlin, Java, Gradle and XML, rename across
-  the project, find and replace in files with a live preview, split view,
-  change markers in the gutter, and a hover card with a name's declaration.
-- **Android.** Install and start the app on a device or emulator, run the
-  tests of the open file with per-test results, and a Logcat panel that names
-  each line's app and filters with `tag:`, `package:` and `is:crash`.
-- **Git, read-only.** Compare a file, or the whole project, with a local
-  branch, side by side, and take single differences across. The editor never
-  fetches, pushes or commits.
-- **Resources.** PNG files open in a tab, and vector drawables and SVG files
-  show their picture beside the code.
-- **Any build system.** The index only needs the source files, so navigation
-  works the same with Gradle, Bazel, Buck or nothing at all.
+- Search everywhere, go to class, file and declaration, find usages and
+  implementations, file structure, back and forward. The answers come from a
+  local index, so they never wait for a build.
+- Rename across the project, find and replace in files, split view, change
+  marks in the gutter, and a card with a name's declaration when you hover it.
+- Install and start the app on a device or emulator, run the tests of the
+  open file, and read Logcat with filters like `tag:`, `package:` and
+  `is:crash`.
+- Compare a file, or the whole project, with a local branch. It only reads
+  git: it never fetches, pushes or commits.
+- PNG files, vector drawables and SVG files are shown as pictures.
+- Navigation does not care what builds the project: Gradle, Bazel, Buck or
+  nothing at all. A backend or plain JVM project works too, with the Android
+  buttons unused.
 
-It is built for Android, but a backend or plain JVM project in Kotlin or Java
-opens and navigates the same way, with the Android buttons unused.
+About 12,800 source files are indexed in around 3 seconds on my 2021 MacBook
+Pro (M1 Pro, 16 GB). After an edit only the changed files are read again,
+which takes well under a second.
 
-### How it is this fast
+## What it is not
 
-It parses every `.kt` and `.java` file with tree-sitter into a local SQLite
-file. Indexing never runs Gradle and never resolves types, which is why
-thousands of files are indexed per second and lookups take milliseconds.
+It does not replace Android Studio. There is no code completion, no type
+checking, no debugger and no Compose preview. Names are matched from the
+text, so find usages can list a same-named function of another class that
+Android Studio would rule out. When I need an exact answer I still open
+Android Studio. [What it gets wrong](#what-it-gets-wrong) has the details.
 
-## Private and secure by design
+## How it works
 
-The editor was written for codebases that must not leave the building. This
-describes how it behaves, with a way to check each point yourself. It has not
-had an independent security review.
+Every `.kt` and `.java` file is parsed with tree-sitter into a local SQLite
+file. Indexing never runs Gradle and never resolves types, which is why it is
+quick. Two parts do know about Gradle: the module dependency graph is read
+from `build.gradle(.kts)` files, and the Install and Test buttons run
+`./gradlew` unless you point them at something else.
+
+## Privacy and security
+
+I wanted an editor I could trust with code that is not allowed to leave the
+machine, so it has no network code: no telemetry, no account, no update
+check, no AI service. Below is what it does, with a way to check each point
+yourself. Nobody independent has reviewed its security.
 
 | Area | What it does | How to check |
 |---|---|---|
@@ -73,25 +77,6 @@ had an independent security review.
 | Updates | None are downloaded. You update by pulling the repository and running `./install.sh`, or with `brew upgrade`. | |
 
 Gradle, adb and the emulator use the network as they always do.
-
-## Why it is different
-
-- **No sync.** It reads `.kt`, `.java` and `.xml` files directly. There is no
-  Gradle sync, no Bazel query and no build to wait for before you can navigate.
-- **Fast.** A full index of about 12,800 source files takes around 3 seconds on
-  a 2021 MacBook Pro (M1 Pro, 16 GB), and a re-index after edits well under a
-  second, because only changed files are read again.
-- **Private.** Nothing is uploaded, because there is no code in it that could.
-- **Build-system agnostic navigation.** Go to declaration, find usages, find
-  implementations, file search and text search work the same whatever builds
-  the project: Gradle, Bazel, Buck or nothing at all.
-- **Light.** One native window, no background daemons.
-
-The trade-off: names are matched from the text, without type inference, so
-results can include same-named symbols that Android Studio would rule out. Two
-parts do know about Gradle: the module dependency graph is read from
-`build.gradle(.kts)` files, and the Install and Test buttons drive `./gradlew`
-unless you point them elsewhere.
 
 ## Quick start
 
@@ -122,6 +107,14 @@ downloaded:
 
 ```bash
 brew tap franaguilera/lightdroid https://github.com/FranAguilera/light-ide-for-android
+```
+
+Homebrew refuses formulae from a tap it does not know until you say you trust
+it. The formula is [Formula/lightdroid.rb](Formula/lightdroid.rb), about 40
+lines, if you want to read it first:
+
+```bash
+brew trust franaguilera/lightdroid
 ```
 
 ```bash
@@ -380,7 +373,7 @@ Android when you need them fast.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
 Not affiliated with or endorsed by Google. Android is a trademark of Google
 LLC.
