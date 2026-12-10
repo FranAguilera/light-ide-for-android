@@ -27,43 +27,7 @@ fi
 name="Light IDE for Android"
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 app="$HOME/Applications/$name.app"
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-
-# Icon: every size macOS asks for, from the one PNG.
-set_dir="$work/icon.iconset"
-mkdir -p "$set_dir"
-for size in 16 32 128 256 512; do
-    sips -z "$size" "$size" crates/lightdroid-ide/assets/icon.png --out "$set_dir/icon_${size}x${size}.png" >/dev/null
-    sips -z "$((size * 2))" "$((size * 2))" crates/lightdroid-ide/assets/icon.png --out "$set_dir/icon_${size}x${size}@2x.png" >/dev/null
-done
-iconutil -c icns "$set_dir" -o "$work/icon.icns"
-
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp target/release/lightdroid-ide "$app/Contents/MacOS/lightdroid-ide"
-cp "$work/icon.icns" "$app/Contents/Resources/icon.icns"
-cat > "$app/Contents/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleName</key><string>$name</string>
-    <key>CFBundleDisplayName</key><string>$name</string>
-    <key>CFBundleIdentifier</key><string>dev.lightide.android</string>
-    <key>CFBundleExecutable</key><string>lightdroid-ide</string>
-    <key>CFBundleIconFile</key><string>icon</string>
-    <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>$version</string>
-    <key>CFBundleVersion</key><string>$version</string>
-    <key>LSMinimumSystemVersion</key><string>11.0</string>
-    <key>NSHighResolutionCapable</key><true/>
-    <key>NSHumanReadableCopyright</key><string>MIT License</string>
-</dict>
-</plist>
-PLIST
-# Locally built, so an ad-hoc signature is enough for this Mac.
-codesign --force --sign - "$app" >/dev/null 2>&1 || true
-touch "$app"
+./bundle.sh target/release/lightdroid-ide "$app"
 # Tell Launch Services and Spotlight about the app, so it can be found by name.
 lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 [ -x "$lsregister" ] && "$lsregister" -f "$app" >/dev/null 2>&1 || true

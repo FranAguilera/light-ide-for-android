@@ -1,38 +1,114 @@
 name: Release
 
-# Runs when a version tag is pushed (./release.sh makes one). It checks the
-# tagged source again on a clean machine and creates the release page. The
-# source archives GitHub attaches are the release: people build it themselves
-# with ./install.sh.
+# Two ways in.
+#
+# From GitHub: Actions > Release > Run workflow, on main, choosing patch, minor
+# or major. It raises the version, moves the Unreleased notes in CHANGELOG.md
+# under it, points the Homebrew formula at the new tag, runs every check,
+# builds the app, then pushes the release commit and tag and creates the
+# release page. Nothing is pushed unless all of that passed.
+#
+# From a Mac: ./release.sh makes the commit and tag there; pushing the tag
+# starts this workflow, which checks and builds the tagged source.
+#
+# Either way the release is the source: people build it themselves with
+# ./install.sh or Homebrew. The app built here is attached with its checksum
+# for those who want to compare or re-sign it; it is not signed by Apple.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Which part of the version to raise
+        type: choice
+        options: [patch, minor, major]
+        default: patch
 
 permissions:
   contents: write
+  # For the signed statement that the attached build came from this workflow.
+  id-token: write
+  attestations: write
+
+concurrency: release
 
 jobs:
   release:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Tag matches the version in Cargo.toml
+        with:
+          fetch-depth: 0
+      - name: Install the toolchain pinned in rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Install cargo-audit
+        run: cargo audit --version || cargo install cargo-audit --locked
+
+      # Started by hand: make the release commit and tag here. release.sh runs
+      # every check before it commits.
+      - name: Raise the version, stamp the changelog, check, commit and tag
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          BUMP: ${{ inputs.bump }}
+          RELEASE_CI: "1"
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Releases are cut from main, not $GITHUB_REF_NAME"
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          ./release.sh "$BUMP"
+
+      # Started by a pushed tag: the commit and tag exist; check them.
+      - name: Tag matches the version in Cargo.toml, and the checks pass
+        if: github.event_name == 'push'
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           if [ "v$version" != "$GITHUB_REF_NAME" ]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match Cargo.toml version $version"
             exit 1
           fi
-      - name: Install the toolchain pinned in rust-toolchain.toml
-        run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-      - name: Install cargo-audit
-        run: cargo audit --version || cargo install cargo-audit --locked
-      - name: Run every check on the tagged source
-        run: ./check.sh
+          ./changelog.sh notes "$version" >/dev/null
+          ./check.sh
+
+      - name: Build the app from the release commit
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          # Everything the build needs is downloaded first, at the versions
+          # and checksums in Cargo.lock. The build itself then runs with the
+          # network refused and the lock file frozen, so nothing it was not
+          # given can get into the app.
+          cargo fetch --locked
+          cargo build --release --frozen --offline -p lightdroid -p lightdroid-ide
+          mkdir -p dist/pack
+          ./bundle.sh target/release/lightdroid-ide "dist/pack/Light IDE for Android.app"
+          cp target/release/lightdroid dist/pack/lightdroid
+          zip="Light-IDE-for-Android-$version-macos-$(uname -m).zip"
+          (cd dist/pack && ditto -c -k . "../$zip")
+          (cd dist && shasum -a 256 "$zip" > "$zip.sha256")
+          cat "dist/$zip.sha256"
+
+      # Only now, with the checks passed and the app built.
+      - name: Push the release commit and tag
+        if: github.event_name == 'workflow_dispatch'
+        run: git push origin HEAD:main "v$VERSION"
+
+      # Records, in GitHub's public log, that this exact file was built by this
+      # workflow from this commit: `gh attestation verify <zip> --repo <repo>`.
+      # Private repositories on a free plan cannot create these.
+      - name: Attest where the build came from
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*.zip
       - name: Create the release page
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
-            --title "Light IDE for Android ${GITHUB_REF_NAME#v}"
+          ./changelog.sh notes "$VERSION" > dist/notes.md
+          gh release create "v$VERSION" dist/*.zip dist/*.sha256 --verify-tag --notes-file dist/notes.md \
+            --title "Light IDE for Android $VERSION"

@@ -2,36 +2,86 @@
 
 [![CI](https://github.com/FranAguilera/light-ide-for-android/actions/workflows/ci.yml/badge.svg)](https://github.com/FranAguilera/light-ide-for-android/actions/workflows/ci.yml)
 
-A light, fast code navigator and editor for Android projects. It opens large
-Kotlin/Java repositories in seconds, with no Gradle sync, and runs fully on
-your machine: no network access and no telemetry.
+**Open a large Android repository in seconds, with no Gradle sync, in an editor
+that never touches the network.**
 
-Go to declaration, find usages, find implementations and search work from an
-index it builds itself by parsing every `.kt` and `.java` file with tree-sitter
-into a local SQLite file. Indexing never runs Gradle and never resolves types,
-which is why thousands of files are indexed per second and lookups take
-milliseconds. Its one terminal command, `lightdroid`, opens the editor and runs
-the same lookups from a shell.
+Light IDE for Android is a native macOS editor for Kotlin and Java projects,
+on the Android Studio keymap. Go to declaration, find usages, find
+implementations, rename and search answer in milliseconds, from an index the
+editor builds itself in a few seconds. It is open source, built from source on
+your own Mac, and has no account, no telemetry and no update checks.
 
-It is built for Android, but the index only needs Kotlin or Java: a backend or
-plain JVM project opens and navigates the same way, with the Android buttons
-simply unused.
+![The editor with a Kotlin class open, the project tree on the left and the usages of an interface listed below](docs/screenshots/editor-usages.png)
 
-![The editor with a Kotlin file open and the usages of an interface listed below it](docs/screenshots/editor-usages.png)
-
-| Split view: a class beside its test | Go to class or function |
+| | |
 |---|---|
-| ![Two files side by side](docs/screenshots/split-view.png) | ![The go-to-class search box](docs/screenshots/go-to-class.png) |
+| **Fast** | About 12,800 source files are indexed in around 3 seconds on a 2021 MacBook Pro, and a re-index after an edit takes well under a second. There is nothing to sync first. |
+| **Private** | The app has no network code. Your source is read, indexed and searched on your machine and goes nowhere else. [Every claim can be checked](#private-and-secure-by-design). |
+| **Familiar** | Double Shift, ⌘O, ⌘B, ⌥F7, ⇧F6, ⌃R: the keys you already use. Install on a device, run a test, read Logcat and compare with a branch without leaving the window. |
+
+| Hover a name for its declaration | Compare the project with a branch |
+|---|---|
+| ![A card under a type name showing its declaration and module](docs/screenshots/hover-card.png) | ![A changed file beside its version on another branch, with the list of changed files on the left](docs/screenshots/compare-branch.png) |
+| **Vector drawables and SVG, drawn as you type** | **Go to class or function** |
+| ![A vector drawable's XML beside its picture](docs/screenshots/drawable-preview.png) | ![The go-to-class search box](docs/screenshots/go-to-class.png) |
 
 <sub>The project in the screenshots is [Now in Android](https://github.com/android/nowinandroid) (© Google, Apache 2.0).</sub>
 
-## Why use it
+## What you get
+
+- **Navigation that keeps up.** Search everywhere, go to class or file, go to
+  declaration, find usages and implementations, file structure, back and
+  forward. Results come from a local index, so they do not wait for a build.
+- **Editing.** Syntax colours for Kotlin, Java, Gradle and XML, rename across
+  the project, find and replace in files with a live preview, split view,
+  change markers in the gutter, and a hover card with a name's declaration.
+- **Android.** Install and start the app on a device or emulator, run the
+  tests of the open file with per-test results, and a Logcat panel that names
+  each line's app and filters with `tag:`, `package:` and `is:crash`.
+- **Git, read-only.** Compare a file, or the whole project, with a local
+  branch, side by side, and take single differences across. The editor never
+  fetches, pushes or commits.
+- **Resources.** PNG files open in a tab, and vector drawables and SVG files
+  show their picture beside the code.
+- **Any build system.** The index only needs the source files, so navigation
+  works the same with Gradle, Bazel, Buck or nothing at all.
+
+It is built for Android, but a backend or plain JVM project in Kotlin or Java
+opens and navigates the same way, with the Android buttons unused.
+
+### How it is this fast
+
+It parses every `.kt` and `.java` file with tree-sitter into a local SQLite
+file. Indexing never runs Gradle and never resolves types, which is why
+thousands of files are indexed per second and lookups take milliseconds.
+
+## Private and secure by design
+
+The editor was written for codebases that must not leave the building. This
+describes how it behaves, with a way to check each point yourself. It has not
+had an independent security review.
+
+| Area | What it does | How to check |
+|---|---|---|
+| Network | Opens no connections: no telemetry, no update checks, no accounts, no AI service. It never starts a browser: a web link clicked in a Markdown file is copied to the clipboard. | `grep -rn "std::net" crates` finds nothing, and `cargo tree --target aarch64-apple-darwin` lists no HTTP, TLS or socket library. Or watch the app in a network monitor. |
+| Your code | Read, indexed and searched on your Mac only. The index is a SQLite file in `.lightdroid/` inside the project, which git ignores and which is safe to delete. | `git status` in your project after a session shows only your own edits. |
+| Files it writes | Only what you edit, that index, and its settings in the usual per-user application folder. Paths taken from the index are refused unless they stay inside the project. | Search the code for `in_project`. |
+| Programs it starts | The project's `./gradlew` (or the command you configured) for Install and Test; `adb`, `emulator` and `aapt2` from the Android SDK; `git` to read committed files, branches and what is ignored, never to fetch or push; macOS `open` for Reveal in Finder, Open in Terminal and Open in Android Studio. | Search the code for `Command::new`. |
+| Git | Local only. Branches are compared as they are on this Mac; remote branches are not listed. | |
+| Supply chain | You build it yourself from source. Every dependency is pinned by version and checksum in `Cargo.lock`, and checked against the [RustSec advisory database](https://rustsec.org) on every change and every Monday. | The CI badge at the top, or `cargo audit` locally. |
+| Releases | The release build downloads its dependencies first, then compiles with the network refused, and is published with a SHA-256 checksum and a provenance statement. | [Checking that a build was not tampered with](#checking-that-a-build-was-not-tampered-with) |
+| Updates | None are downloaded. You update by pulling the repository and running `./install.sh`, or with `brew upgrade`. | |
+
+Gradle, adb and the emulator use the network as they always do.
+
+## Why it is different
 
 - **No sync.** It reads `.kt`, `.java` and `.xml` files directly. There is no
   Gradle sync, no Bazel query and no build to wait for before you can navigate.
 - **Fast.** A full index of about 12,800 source files takes around 3 seconds on
   a 2021 MacBook Pro (M1 Pro, 16 GB), and a re-index after edits well under a
   second, because only changed files are read again.
+- **Private.** Nothing is uploaded, because there is no code in it that could.
 - **Build-system agnostic navigation.** Go to declaration, find usages, find
   implementations, file search and text search work the same whatever builds
   the project: Gradle, Bazel, Buck or nothing at all.
@@ -64,9 +114,28 @@ pull and run `./install.sh` again.
 From a terminal, `lightdroid path/to/android/repo` opens the same app on that
 project, and `lightdroid` alone reopens the last one.
 
+### With Homebrew
+
+The repository is its own tap. Homebrew builds the tagged source on your Mac
+(it installs Rust for the build if you do not have it), so nothing prebuilt is
+downloaded:
+
+```bash
+brew tap franaguilera/lightdroid https://github.com/FranAguilera/light-ide-for-android
+```
+
+```bash
+brew install lightdroid
+```
+
+Then `lightdroid path/to/android/repo`. `brew upgrade lightdroid` updates it.
+
 ## Using the editor
 
-- Project tree, tabbed editor with syntax colours, build output and find panels.
+- Project tree, tabbed editor with syntax colours, and Build, Find and Logcat
+  panels. The tree leaves out what git ignores; its "•••" menu shows it again.
+- The menu bar has the same actions as the keys, under File, Edit, View,
+  Navigate, Code, Refactor, Build, Run and Git.
 - The index is built when a project opens and updated on every save. It lives
   in `.lightdroid/` inside the project; that folder ignores itself, so git never lists
   it as a change, and deleting it is safe.
@@ -84,6 +153,8 @@ project, and `lightdroid` alone reopens the last one.
 | ⌘L | Go to line (`120` or `120:8`) |
 | ⌘B / ⌘-click | Go to declaration |
 | ⌥F7 | Find usages |
+| ⇧F6 | Rename a class, function or property across the project |
+| ⌘N | New file, with a choice of kind |
 | ⌘⌥B | Find implementations |
 | ⌘F | Find in this file (Enter next, ⇧Enter previous, Esc close) |
 | ⌘R | Replace in this file |
@@ -152,6 +223,15 @@ In the editor:
   tree and index follow within a second. A tab with unsaved edits is left alone.
 - Markdown files open rendered (headings, lists, tables, code blocks, links);
   the Read / Edit switch above the text shows the source.
+- PNG files open as pictures. A vector drawable or an SVG file shows its
+  picture beside the code, with a divider to drag; text in SVG files and
+  gradients are not drawn yet.
+- **Git → Compare File with Branch** shows the open file beside its version
+  on a local branch; `»` takes one difference across. **Compare Project with
+  Branch** lists every file that differs in the Project panel, and Previous
+  File / Next File step through them.
+- Resting the pointer on a name shows its declaration, and for a drawable its
+  picture.
 
 The keys follow Android Studio's macOS keymap. Kotlin, Java, Gradle and XML are
 coloured. Code is set in JetBrains Mono and the interface in Inter when they are
@@ -214,21 +294,6 @@ No Gradle sync runs at any point. The index takes roughly 0.6 times the size
 of the source it covers, so leave disk space for it. Nearly all of the first
 index is tree-sitter parsing on every core.
 
-## What it does on your machine
-
-This is a description of how the app behaves, with a way to check each point
-yourself. It has not had an independent security review.
-
-| Area | What it does | How to check |
-|---|---|---|
-| Network | Opens no connections: no telemetry, no update checks, no accounts. A web link you click in a Markdown file is copied to the clipboard, never opened. | `grep -rn "std::net" crates` finds nothing, and `cargo tree --target aarch64-apple-darwin` lists no HTTP, TLS or socket library. Or watch the app in a network monitor. |
-| Files | Reads the project you open and writes only what you edit, plus its index in `.lightdroid/` inside that project and its settings in the usual per-user application folder. | `git status` in your project after a session shows only your own edits. |
-| Programs it starts | The project's `./gradlew` (or the command you configured) for Install and Test; `adb`, `emulator` and `aapt2` from the Android SDK; `git show` for the committed version of a file; macOS `open` for Reveal in Finder, Open in Terminal and Open in Android Studio. | Search the code for `Command::new`. |
-| Dependencies | Versions are locked in `Cargo.lock` and checked against the [RustSec advisory database](https://rustsec.org) on every change and every Monday. | The CI badge at the top, or `cargo audit` locally. |
-| Updates | None are downloaded. You update by pulling the repository and running `./install.sh`. | |
-
-Gradle, adb and the emulator use the network as they always do.
-
 ## Building, checking and releasing
 
 Everything is built on your own machine; CI only repeats the same steps.
@@ -236,15 +301,58 @@ Everything is built on your own machine; CI only repeats the same steps.
 | Script | What it does |
 |---|---|
 | `./install.sh` | Builds the release binaries and installs `lightdroid` and the app |
+| `./bundle.sh` | Wraps a built editor binary in the macOS app bundle; used by `install.sh`, the release workflow and the Homebrew formula |
 | `./check.sh` | Format, lint, tests and (if `cargo-audit` is installed) dependency advisories |
-| `./release.sh 0.2.0` | Sets the version, runs `check.sh` and `install.sh`, packs the app into `dist/`, commits and tags `v0.2.0`. It does not push |
+| `./release.sh minor` | Raises the version (`patch`, `minor`, `major`, or an exact one such as `0.2.0`), moves the **Unreleased** notes in `CHANGELOG.md` under it, runs `check.sh` and `install.sh`, packs the app into `dist/`, points the Homebrew formula at the new tag, commits and tags. It does not push |
+| `./changelog.sh` | Used by the release: `stamp` a version, or print its `notes` |
 
 On GitHub, every pull request and every push to `main` runs `./check.sh`
-(`.github/workflows/ci.yml`, also weekly for new advisories). Pushing a `v*`
-tag runs it once more on the tagged source and creates the release page
-(`.github/workflows/release.yml`). Releases are source: people build with
-`./install.sh`. The app packed by `release.sh` can be attached by hand with
-`gh release upload`, but it is not signed by Apple, so macOS will warn about it.
+(`.github/workflows/ci.yml`, also weekly for new advisories).
+
+To release, open **Actions → Release → Run workflow** on GitHub, on `main`,
+and choose `patch`, `minor` or `major` (`.github/workflows/release.yml`). It
+runs `release.sh` there, builds the app, and only if everything passed pushes
+the release commit and tag and creates the release page, with that version's
+section of [CHANGELOG.md](CHANGELOG.md) as the notes. When you change
+something, add a line under **Unreleased** there; a release with nothing
+listed is refused. Running `./release.sh` on a Mac and pushing the tag does
+the same through the same workflow.
+
+### Checking that a build was not tampered with
+
+The release is the source, and the strongest check is to build it yourself:
+`./install.sh` and Homebrew both compile the tagged commit on your machine.
+What goes into that build is fixed: the Rust version in `rust-toolchain.toml`
+(used by `install.sh` and CI; Homebrew uses its own Rust), and every dependency
+at the exact version and checksum recorded in `Cargo.lock`, which the build
+refuses to change (`--locked`). The release workflow goes one step further:
+it downloads the dependencies first, then builds with the network refused
+(`--frozen --offline`).
+
+The release workflow also attaches the app it built from the tag, with a
+SHA-256 checksum and, while the repository is public, a signed provenance
+statement saying which workflow and commit produced the file:
+
+```bash
+shasum -a 256 -c Light-IDE-for-Android-0.1.0-macos-arm64.zip.sha256
+```
+
+```bash
+gh attestation verify Light-IDE-for-Android-0.1.0-macos-arm64.zip --repo FranAguilera/light-ide-for-android
+```
+
+Two limits. The builds have not been shown to be bit-for-bit reproducible, so
+a build of your own may differ from the attached file even though the source is
+the same. And the attached app is not signed with an Apple Developer ID or
+notarized, so macOS blocks it when downloaded; it is there to be inspected or
+re-signed, and building from source avoids the question.
+
+To sign a build with your own Developer ID, name the identity when installing,
+then notarize the app with Apple's `notarytool`:
+
+```bash
+CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./install.sh
+```
 
 The version lives in one place, `[workspace.package]` in `Cargo.toml`.
 

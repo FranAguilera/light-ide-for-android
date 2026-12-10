@@ -98,8 +98,8 @@ pub struct Node {
 
 fn hidden(dir: &Path, name: &str, is_dir: bool) -> bool {
     // Never of use in a tree, whatever the setting: git's own folder, the
-    // Finder's notes and this editor's index.
-    if name == ".git" || name == ".DS_Store" || name == ".lightdroid" {
+    // Finder's notes and this editor's index (`.adx` under its first name).
+    if matches!(name, ".git" | ".DS_Store" | ".lightdroid" | ".adx") {
         return true;
     }
     if SHOW_HIDDEN.load(Ordering::Relaxed) {
@@ -563,7 +563,10 @@ fn show_nodes(
             painter.galley(egui::pos2(x + 36.0, cy - galley.size().y / 2.0), galley, color);
         }
         if is_selected && std::mem::take(scroll) {
-            resp.scroll_to_me(Some(egui::Align::Center));
+            // Up or down to the row, and not sideways: a row is as wide as
+            // its name, and centring that would push the tree off to the left.
+            let row = egui::Rect::from_x_y_ranges(ui.clip_rect().x_range(), rect.y_range());
+            ui.scroll_to_rect(row, Some(egui::Align::Center));
         }
         if resp.clicked() {
             if node.is_dir {
