@@ -56,6 +56,9 @@ the notes on the GitHub release page.
 - The index database is opened with untrusted schema features off.
 - `./check.sh` checks every dependency against the RustSec advisories when
   `cargo-audit` is installed; `serde` moved off a withdrawn version.
+- The library that starts the web browser is no longer compiled in. The
+  editor never called it; now it is not in the build at all, along with 30
+  other crates that came with it.
 
 ## [0.1.1] - 2026-12-10
 [0.1.1]: https://github.com/FranAguilera/light-ide-for-android/compare/v0.1.0...v0.1.1

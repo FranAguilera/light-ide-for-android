@@ -7,7 +7,19 @@ license.workspace = true
 [dependencies]
 lightdroid-core = { path = "../lightdroid-core" }
 anyhow = "1.0.105"
-eframe = { version = "0.38.0", features = ["persistence"] }
+# The default features are listed by hand to leave one out: "links", which
+# compiles in a library that starts the web browser. This editor never opens
+# one, so the code that could is not built into it.
+eframe = { version = "0.38.0", default-features = false, features = [
+    "accesskit",
+    "clipboard",
+    "default_fonts",
+    "persistence",
+    "system_fonts",
+    "wayland",
+    "wgpu",
+    "x11",
+] }
 ignore = "0.4.35"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 rfd = "0.18.0"
