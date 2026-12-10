@@ -2,7 +2,7 @@
 //! find in files. All pure, so they can be tested without a window.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 pub fn byte_of_char(text: &str, char_idx: usize) -> usize {
@@ -74,6 +74,115 @@ pub fn newline_indent(text: &str, at: usize) -> String {
     let opens = matches!(before.trim_end().as_bytes().last(), Some(b'{' | b'(' | b'['));
     let step = if indent.starts_with('\t') { "\t" } else { "    " };
     format!("\n{indent}{}", if opens { step } else { "" })
+}
+
+/// The closing bracket that follows byte `at` on its line, with only
+/// spaces between, when there is code before `at` on that line: Enter there
+/// sends the bracket to a line of its own.
+pub fn closer_ahead(text: &str, at: usize) -> Option<usize> {
+    let start = text[..at].rfind('\n').map_or(0, |p| p + 1);
+    if text[start..at].trim().is_empty() {
+        return None;
+    }
+    let rest = &text[at..];
+    let skip = rest.len() - rest.trim_start_matches([' ', '\t']).len();
+    matches!(rest.as_bytes().get(skip), Some(b'}' | b')' | b']')).then_some(at + skip)
+}
+
+/// The indentation of the line byte `at` is on.
+pub fn indent_at(text: &str, at: usize) -> &str {
+    let start = text[..at].rfind('\n').map_or(0, |p| p + 1);
+    let line = &text[start..];
+    &line[..line.len() - line.trim_start_matches([' ', '\t']).len()]
+}
+
+/// The closing half of a bracket or quote.
+fn closer_of(open: char) -> Option<char> {
+    Some(match open {
+        '{' => '}',
+        '(' => ')',
+        '[' => ']',
+        '"' => '"',
+        '\'' => '\'',
+        _ => return None,
+    })
+}
+
+/// What Enter adds after the cursor when it sits between a bracket pair, as
+/// in `{|}`: the closing bracket goes to a line of its own, at the
+/// indentation of the line that opened it.
+pub fn newline_closing(text: &str, start: usize, end: usize) -> Option<String> {
+    let open = text[..start].chars().next_back().filter(|c| matches!(c, '{' | '(' | '['))?;
+    if text[end..].chars().next() != closer_of(open) {
+        return None;
+    }
+    let line = text[..start].rfind('\n').map_or(0, |p| p + 1);
+    let indent: String = text[line..start].chars().take_while(|c| *c == ' ' || *c == '\t').collect();
+    Some(format!("\n{indent}"))
+}
+
+/// What typing `ch` at byte `at` does beyond inserting it: the text to
+/// insert in its place and how many characters the cursor moves. An opening
+/// bracket or quote brings its closing half; a closing one typed in front of
+/// itself steps over it. `None` leaves the key to the editor.
+pub fn auto_pair(text: &str, at: usize, ch: char) -> Option<(&'static str, usize)> {
+    let prev = text[..at].chars().next_back();
+    let next = text[at..].chars().next();
+    let quote = matches!(ch, '"' | '\'');
+    if next == Some(ch) && (quote || matches!(ch, '}' | ')' | ']')) {
+        // Not through the middle of an escape such as \".
+        return (prev != Some('\\')).then_some(("", 1));
+    }
+    let room = next.is_none_or(|c| c.is_whitespace() || matches!(c, '}' | ')' | ']' | ',' | ';' | '.' | ':'));
+    // A quote after a letter is an apostrophe or the end of a string, and one
+    // after a quote is a raw string being opened.
+    let apostrophe = quote && prev.is_some_and(|c| c.is_alphanumeric() || matches!(c, '\\' | '"' | '\'' | '_'));
+    if !room || apostrophe {
+        return None;
+    }
+    Some((
+        match ch {
+            '{' => "{}",
+            '(' => "()",
+            '[' => "[]",
+            '"' => "\"\"",
+            '\'' => "\'\'",
+            _ => return None,
+        },
+        1,
+    ))
+}
+
+/// True when Backspace at byte `at` should take an empty pair such as `()`
+/// away in one go.
+pub fn empty_pair(text: &str, at: usize) -> bool {
+    let open = text[..at].chars().next_back();
+    open.and_then(closer_of).is_some_and(|close| text[at..].starts_with(close))
+}
+
+/// `text` with the name `old` changed to `new` at the given places only:
+/// 1-based line and column of each. A place where `old` is no longer a whole
+/// word on that line is left alone. Returns the text and how many changed.
+pub fn rename_at(text: &str, spots: &[(u32, u32)], old: &str, new: &str) -> (String, usize) {
+    let mut starts = vec![0];
+    starts.extend(text.match_indices('\n').map(|(i, _)| i + 1));
+    let mut at: Vec<usize> = spots
+        .iter()
+        .filter_map(|&(line, col)| {
+            let from = *starts.get(line.checked_sub(1)? as usize)?;
+            let row = text[from..].lines().next().unwrap_or("");
+            // The column counts characters; the search wants bytes.
+            let byte = row.char_indices().nth(col.saturating_sub(1) as usize).map_or(row.len(), |(i, _)| i);
+            crate::scope::name_offset(row, old, byte as u32 + 1).map(|i| from + i)
+        })
+        .collect();
+    at.sort_unstable();
+    at.dedup();
+    let mut out = text.to_string();
+    for &i in at.iter().rev() {
+        out.replace_range(i..i + old.len(), new);
+    }
+    (out, at.len())
 }
 
 /// How a line differs from the version it is compared with.
@@ -264,7 +373,15 @@ const BINARY: &[&str] = &[
 
 /// Searches every text file for `query`, reporting each matching line once.
 /// Returns the hits in path order and whether the search stopped at `limit`.
-pub fn search_files(root: &Path, files: &[String], query: &str, opts: Opts, limit: usize) -> (Vec<TextHit>, bool) {
+/// Setting `stop` ends the search early, for one that has been overtaken.
+pub fn search_files(
+    root: &Path,
+    files: &[String],
+    query: &str,
+    opts: Opts,
+    limit: usize,
+    stop: &AtomicBool,
+) -> (Vec<TextHit>, bool) {
     if query.is_empty() {
         return (Vec::new(), false);
     }
@@ -278,7 +395,7 @@ pub fn search_files(root: &Path, files: &[String], query: &str, opts: Opts, limi
             scope.spawn(move || {
                 let mut local = Vec::new();
                 for rel in part {
-                    if found.load(Ordering::Relaxed) >= limit {
+                    if found.load(Ordering::Relaxed) >= limit || stop.load(Ordering::Relaxed) {
                         break;
                     }
                     let Some(text) = searchable(root, rel) else { continue };
@@ -361,16 +478,16 @@ mod tests {
         std::fs::write(dir.join("sub/b.xml"), "<Pay android:id=\"@+id/pay\" />\n").unwrap();
         std::fs::write(dir.join("c.png"), "pay").unwrap();
         let files: Vec<String> = ["a.kt", "sub/b.xml", "c.png", "missing.kt"].map(String::from).to_vec();
-        let (hits, capped) = search_files(&dir, &files, "pay", Opts::default(), 100);
+        let (hits, capped) = search_files(&dir, &files, "pay", Opts::default(), 100, &AtomicBool::new(false));
         assert!(!capped);
         assert_eq!(
             hits.iter().map(|h| (h.rel.as_str(), h.line, h.col)).collect::<Vec<_>>(),
             [("a.kt", 2, 7), ("sub/b.xml", 1, 2)]
         );
         assert_eq!(hits[0].text, "fun payNow() {}");
-        let (hits, _) = search_files(&dir, &files, "Pay", Opts::default(), 100);
+        let (hits, _) = search_files(&dir, &files, "Pay", Opts::default(), 100, &AtomicBool::new(false));
         assert_eq!(hits.len(), 1, "capital letter makes it exact");
-        let (hits, capped) = search_files(&dir, &files, "pay", Opts::default(), 1);
+        let (hits, capped) = search_files(&dir, &files, "pay", Opts::default(), 1, &AtomicBool::new(false));
         assert!(capped && hits.len() == 1);
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -422,6 +539,59 @@ mod tests {
         let blank = "class A {\n    val x = 1\n\n}";
         assert_eq!(newline_indent(blank, 24), "\n    ", "an empty line follows the code above");
         assert_eq!(newline_indent("fun f() {\n\n}", 10), "\n    ");
+    }
+
+    #[test]
+    fn renames_only_the_places_given() {
+        let text = "val ok = Success()\nval other = Result.Success\nSuccess.also { Success }\n";
+        // The first line, and the second Success of the third.
+        let (out, n) = rename_at(text, &[(1, 10), (3, 16)], "Success", "Done");
+        assert_eq!(out, "val ok = Done()\nval other = Result.Success\nSuccess.also { Done }\n");
+        assert_eq!(n, 2);
+        // The same place twice counts once; a line without the name is skipped.
+        let (out, n) = rename_at("a\nfoo(foo)\n", &[(2, 1), (2, 1), (1, 1), (9, 1)], "foo", "bar");
+        assert_eq!((out.as_str(), n), ("a\nbar(foo)\n", 1));
+        // Part of a longer name is not the name.
+        assert_eq!(rename_at("fooBar", &[(1, 1)], "foo", "x").1, 0);
+        // Columns count characters, not bytes.
+        assert_eq!(rename_at("é(foo)", &[(1, 3)], "foo", "x").0, "é(x)");
+    }
+
+    #[test]
+    fn a_closing_bracket_ahead_is_found() {
+        let text = "    if (a) {\n        throw B(c) }\n    }\n";
+        let at = text.find(" }").unwrap();
+        assert_eq!(closer_ahead(text, at), Some(at + 1));
+        assert_eq!(closer_ahead(text, at + 1), Some(at + 1));
+        // Inside the call, the call's own bracket.
+        assert_eq!(closer_ahead(text, text.find("c)").unwrap() + 1), Some(text.find("c)").unwrap() + 1));
+        // Not with code in between, nor on a line with nothing before.
+        assert_eq!(closer_ahead(text, text.find("B(").unwrap()), None);
+        assert_eq!(closer_ahead(text, text.rfind("    }").unwrap() + 4), None);
+        assert_eq!(indent_at(text, at), "        ");
+        assert_eq!(indent_at(text, 6), "    ");
+        assert_eq!(indent_at("a", 1), "");
+    }
+
+    #[test]
+    fn brackets_and_quotes_come_in_pairs() {
+        assert_eq!(auto_pair("if (x) ", 7, '{'), Some(("{}", 1)));
+        assert_eq!(auto_pair("foo", 3, '('), Some(("()", 1)));
+        assert_eq!(auto_pair("f()", 2, ')'), Some(("", 1)), "typing the closing half steps over it");
+        assert_eq!(auto_pair("f(x", 1, '('), None, "not in front of a word");
+        assert_eq!(auto_pair("val s = ", 8, '"'), Some(("\"\"", 1)));
+        assert_eq!(auto_pair("val s = \"\"", 9, '"'), Some(("", 1)));
+        assert_eq!(auto_pair("// don", 6, '\''), None, "an apostrophe");
+        assert_eq!(auto_pair("val s = \"\"", 10, '"'), None, "a raw string being opened");
+        assert_eq!(auto_pair("x", 1, 'a'), None);
+
+        assert!(empty_pair("f()", 2));
+        assert!(!empty_pair("f(x)", 2));
+
+        let t = "    if (x) {}";
+        assert_eq!(newline_closing(t, 12, 12).as_deref(), Some("\n    "), "the brace gets its own line");
+        assert_eq!(newline_closing("f(a)", 2, 2), None);
+        assert_eq!(newline_closing("x = 1", 5, 5), None);
 
         use Change::*;
         let base = "a\nb\nc\nd\n";

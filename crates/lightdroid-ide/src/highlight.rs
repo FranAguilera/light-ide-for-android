@@ -24,7 +24,7 @@ impl Syntax {
             "kt" | "kts" => Syntax::Kotlin,
             "java" => Syntax::Java,
             "gradle" => Syntax::Groovy,
-            "xml" => Syntax::Xml,
+            "xml" | "svg" => Syntax::Xml,
             _ => Syntax::Plain,
         }
     }
@@ -381,15 +381,60 @@ enum Decl {
 struct Scope<'a> {
     /// A class body: `val`s in it are properties. Anything else is code.
     class: bool,
-    /// Parameters (true) and local variables (false) visible from here.
-    names: HashMap<&'a str, bool>,
+    /// Parameters and local variables visible from here.
+    names: HashMap<&'a str, Local>,
     /// For `fun f() = …`: the paren depth at which the expression ends.
     expression: Option<i32>,
 }
 
+/// A name that lives inside a function: where it is declared, and as what.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Local {
+    /// Byte offset of the name where it is declared.
+    pub at: usize,
+    pub kind: LocalKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LocalKind {
+    Variable,
+    Parameter,
+    LambdaParameter,
+}
+
+/// The names a lambda declares, when `toks[open]` is its `{`: `{ a, b ->`,
+/// `{ (a, b), c: Int ->`. Token indexes.
+fn lambda_params(toks: &[Tok], open: usize) -> Vec<usize> {
+    let mut names = Vec::new();
+    let (mut angle, mut typed) = (0i32, false);
+    let mut i = open + 1;
+    while let Some(tok) = toks.get(i) {
+        match tok.kind {
+            Kind::Ident => {
+                let after = &toks[i - 1].kind;
+                if angle == 0 && !typed && matches!(after, Kind::Punct(b'{' | b',' | b'(')) {
+                    names.push(i);
+                }
+            }
+            Kind::Punct(b'-') => {
+                let arrow = toks.get(i + 1).is_some_and(|t| t.kind == Kind::Punct(b'>') && t.start == tok.end);
+                return if arrow { names } else { Vec::new() };
+            }
+            Kind::Punct(b':') => typed = true,
+            Kind::Punct(b',') if angle == 0 => typed = false,
+            Kind::Punct(b'<') => angle += 1,
+            Kind::Punct(b'>') => angle -= 1,
+            Kind::Punct(b'(' | b')' | b'?' | b'.' | b',' | b'*') => {}
+            _ => return Vec::new(),
+        }
+        i += 1;
+    }
+    Vec::new()
+}
+
 #[derive(Default)]
 struct Fun<'a> {
-    params: HashMap<&'a str, bool>,
+    params: HashMap<&'a str, Local>,
     named: bool,
     /// Paren depth inside the parameter list, while in it.
     in_params: Option<i32>,
@@ -405,6 +450,8 @@ fn colour_tokens<'a>(
     syntax: Syntax,
     props: &HashSet<&'a str>,
     found: &mut HashSet<&'a str>,
+    // Each token that is a local name, with what it is.
+    locals: &mut Vec<(usize, Local)>,
 ) -> Vec<Option<Color32>> {
     let keywords = match syntax {
         Syntax::Kotlin => KOTLIN,
@@ -422,6 +469,8 @@ fn colour_tokens<'a>(
     let mut decl: Option<Decl> = None;
     let mut angle = 0i32;
     let mut import_line = false;
+    // The paren depth a `when` was met at, until its body opens.
+    let mut when_at: Option<i32> = None;
 
     for (i, tok) in toks.iter().enumerate() {
         let prev = i.checked_sub(1).map(|p| &toks[p]);
@@ -475,10 +524,18 @@ fn colour_tokens<'a>(
                     }
                     b'{' => {
                         let body = fun.take_if(|f| f.has_params);
-                        let scope = match body {
+                        // In a `when`, `x ->` is a branch, not a parameter.
+                        let branches = when_at.take_if(|d| *d == paren).is_some();
+                        let mut scope = match body {
                             Some(f) => Scope { names: f.params, ..Default::default() },
                             None => Scope { class: std::mem::take(&mut pending_class), ..Default::default() },
                         };
+                        if kotlin && !branches && !scope.class {
+                            for p in lambda_params(toks, i) {
+                                let (at, end) = (toks[p].start, toks[p].end);
+                                scope.names.insert(&text[at..end], Local { at, kind: LocalKind::LambdaParameter });
+                            }
+                        }
                         scopes.push(scope);
                     }
                     b'}' => {
@@ -538,11 +595,21 @@ fn colour_tokens<'a>(
                 } else if is_keyword {
                     match word {
                         "import" | "package" => import_line = true,
+                        // `Foo::class` declares nothing.
+                        "class" if punct(prev, b':') => {}
                         "fun" => {
+                            // A class before it had no body.
+                            pending_class = false;
                             decl = Some(Decl::Fun);
                             fun = Some(Fun::default());
                         }
-                        "val" | "var" if kotlin => decl = Some(Decl::Val),
+                        "val" | "var" if kotlin => {
+                            if paren == 0 {
+                                pending_class = false;
+                            }
+                            decl = Some(Decl::Val);
+                        }
+                        "when" if kotlin => when_at = Some(paren),
                         "class" | "interface" | "object" | "record" | "typealias" => {
                             decl = Some(Decl::Class);
                             pending_class = word != "typealias";
@@ -573,7 +640,9 @@ fn colour_tokens<'a>(
                         // in code a local variable.
                         Decl::Val => match scopes.last_mut().filter(|s| !s.class && !pending_class) {
                             Some(code) => {
-                                code.names.insert(word, false);
+                                let local = Local { at: tok.start, kind: LocalKind::Variable };
+                                code.names.insert(word, local);
+                                locals.push((i, local));
                                 None
                             }
                             None => {
@@ -583,7 +652,9 @@ fn colour_tokens<'a>(
                         },
                     }
                 } else if fun.as_ref().is_some_and(|f| f.in_params == Some(paren)) && punct(next, b':') && !member {
-                    fun.as_mut().unwrap().params.insert(word, true);
+                    let local = Local { at: tok.start, kind: LocalKind::Parameter };
+                    fun.as_mut().unwrap().params.insert(word, local);
+                    locals.push((i, local));
                     Some(theme().parameter)
                 } else if called || (!upper && punct(next, b'{') && syntax != Syntax::Java) {
                     Some(if upper { theme().type_name } else { theme().function })
@@ -593,13 +664,18 @@ fn colour_tokens<'a>(
                     Some(theme().type_name)
                 } else if member {
                     Some(theme().property)
-                } else if let Some(param) = scopes
+                } else if let Some(local) = scopes
                     .iter()
                     .rev()
                     .find_map(|s| s.names.get(word))
                     .or_else(|| fun.as_ref().and_then(|f| f.params.get(word)))
+                    .copied()
                 {
-                    param.then_some(theme().parameter)
+                    locals.push((i, local));
+                    (local.kind != LocalKind::Variable).then_some(theme().parameter)
+                } else if kotlin && word == "it" && !scopes.is_empty() {
+                    // The parameter a lambda does not name.
+                    Some(theme().parameter)
                 } else if props.contains(word) {
                     Some(theme().property)
                 } else if paren > 0 && punct(next, b'=') && b.get(next.unwrap().end) != Some(&b'=') && kotlin {
@@ -633,8 +709,8 @@ pub fn highlight(text: &str, syntax: Syntax, font: &FontId) -> LayoutJob {
     let toks = tokenize(text);
     // First pass finds the file's properties, the second colours with them.
     let mut props = HashSet::new();
-    colour_tokens(text, &toks, syntax, &HashSet::new(), &mut props);
-    let colours = colour_tokens(text, &toks, syntax, &props, &mut HashSet::new());
+    colour_tokens(text, &toks, syntax, &HashSet::new(), &mut props, &mut Vec::new());
+    let colours = colour_tokens(text, &toks, syntax, &props, &mut HashSet::new(), &mut Vec::new());
     let mut at = 0;
     for (tok, colour) in toks.iter().zip(colours) {
         if let Some(colour) = colour {
@@ -647,9 +723,201 @@ pub fn highlight(text: &str, syntax: Syntax, font: &FontId) -> LayoutJob {
     job
 }
 
+/// Whether `word` is a keyword of the language.
+pub fn is_keyword(word: &str, syntax: Syntax) -> bool {
+    match syntax {
+        Syntax::Kotlin => KOTLIN.binary_search(&word).is_ok(),
+        Syntax::Java => JAVA.binary_search(&word).is_ok(),
+        Syntax::Groovy => GROOVY.binary_search(&word).is_ok(),
+        _ => false,
+    }
+}
+
+/// The bracket next to byte `at` (the one before it first, then the one
+/// after) and its partner, as byte offsets. Brackets in strings and comments
+/// are text, not brackets.
+pub fn bracket_pair(text: &str, syntax: Syntax, at: usize) -> Option<(usize, usize)> {
+    at.checked_sub(1).and_then(|before| bracket_at(text, syntax, before)).or_else(|| bracket_at(text, syntax, at))
+}
+
+/// The bracket at byte `at` exactly, and its partner.
+pub fn bracket_at(text: &str, syntax: Syntax, at: usize) -> Option<(usize, usize)> {
+    let is_bracket = |c: u8| matches!(c, b'(' | b')' | b'[' | b']' | b'{' | b'}');
+    // Every bracket that counts, in order.
+    let all: Vec<(usize, u8)> = if matches!(syntax, Syntax::Xml | Syntax::Plain) {
+        text.bytes().enumerate().filter(|(_, c)| is_bracket(*c)).collect()
+    } else {
+        tokenize(text)
+            .iter()
+            .filter_map(|t| match t.kind {
+                Kind::Punct(c) if is_bracket(c) => Some((t.start, c)),
+                _ => None,
+            })
+            .collect()
+    };
+    let here = all.iter().position(|(i, _)| *i == at)?;
+    let (from, c) = all[here];
+    let (partner, forward) = match c {
+        b'(' => (b')', true),
+        b'[' => (b']', true),
+        b'{' => (b'}', true),
+        b')' => (b'(', false),
+        b']' => (b'[', false),
+        _ => (b'{', false),
+    };
+    let mut depth = 0;
+    let mut step = |(i, k): &(usize, u8)| {
+        if *k == c {
+            depth += 1;
+        } else if *k == partner {
+            depth -= 1;
+        }
+        (depth == 0).then_some(*i)
+    };
+    let to =
+        if forward { all[here..].iter().find_map(&mut step) } else { all[..=here].iter().rev().find_map(&mut step) }?;
+    Some((from.min(to), from.max(to)))
+}
+
+/// The name at byte `at`: every place in the file that means the same thing,
+/// as byte ranges, and what it is if it is local to a function. A local is
+/// followed through its own scope; any other name is matched by name, leaving
+/// out the locals that share it. Strings and comments do not count.
+pub fn same_name(text: &str, syntax: Syntax, at: usize) -> (Vec<std::ops::Range<usize>>, Option<Local>) {
+    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    if matches!(syntax, Syntax::Xml | Syntax::Plain) {
+        // No scopes to follow: whole words.
+        let start =
+            text[..at].rfind(|c| !is_word(c)).map_or(0, |i| i + text[i..].chars().next().map_or(1, char::len_utf8));
+        let end = text[at..].find(|c| !is_word(c)).map_or(text.len(), |i| at + i);
+        let word = &text[start..end];
+        if word.is_empty() {
+            return (Vec::new(), None);
+        }
+        let b = text.as_bytes();
+        let whole = |i: usize| {
+            let before = text[..i].chars().next_back().is_some_and(is_word);
+            let after = text[i + word.len()..].chars().next().is_some_and(is_word);
+            !before && !after && b.len() >= i + word.len()
+        };
+        let found = text.match_indices(word).map(|(i, _)| i).filter(|&i| whole(i)).map(|i| i..i + word.len());
+        return (found.collect(), None);
+    }
+    let toks = tokenize(text);
+    let Some(here) = toks.iter().position(|t| t.kind == Kind::Ident && t.start <= at && at <= t.end) else {
+        return (Vec::new(), None);
+    };
+    let word = &text[toks[here].start..toks[here].end];
+    if is_keyword(word, syntax) {
+        return (Vec::new(), None);
+    }
+    let (mut props, mut locals) = (HashSet::new(), Vec::new());
+    colour_tokens(text, &toks, syntax, &HashSet::new(), &mut props, &mut locals);
+    let local_of = |i: usize| locals.iter().find(|(t, _)| *t == i).map(|(_, l)| *l);
+    let local = local_of(here);
+    let found = toks
+        .iter()
+        .enumerate()
+        .filter(|(i, t)| {
+            t.kind == Kind::Ident && &text[t.start..t.end] == word && local_of(*i).map(|l| l.at) == local.map(|l| l.at)
+        })
+        .map(|(_, t)| t.start..t.end)
+        .collect();
+    (found, local)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn brackets_find_their_partner() {
+        let src = "fun f(a: List<Int>) { g(\"(\", a[0]) /* } */ }";
+        let pair = |at: usize| bracket_pair(src, Syntax::Kotlin, at);
+        let (open, close) = (src.find('{').unwrap(), src.rfind('}').unwrap());
+        assert_eq!(pair(open), Some((open, close)));
+        assert_eq!(pair(open + 1), Some((open, close)));
+        assert_eq!(pair(close + 1), Some((open, close)));
+        // The call's own, not the one in the string.
+        let call = src.find("g(").unwrap() + 1;
+        assert_eq!(pair(call), Some((call, src.find(") /*").unwrap())));
+        let index = src.find("[0").unwrap();
+        assert_eq!(pair(index), Some((index, index + 2)));
+        // Between `)` and `(`, the one just typed wins.
+        assert_eq!(bracket_pair("(a)(b)", Syntax::Kotlin, 3), Some((0, 2)));
+        assert_eq!(pair(1), None);
+        assert_eq!(bracket_pair("(a", Syntax::Kotlin, 0), None);
+        // Exactly the one asked about, whatever is beside it.
+        assert_eq!(bracket_at("{ f(a)}", Syntax::Kotlin, 6), Some((0, 6)));
+        assert_eq!(bracket_at("{ f(a)}", Syntax::Kotlin, 5), Some((3, 5)));
+        assert_eq!(bracket_at("{ f(a)}", Syntax::Kotlin, 4), None);
+        assert_eq!(bracket_pair("a [b] c", Syntax::Plain, 2), Some((2, 4)));
+    }
+
+    #[test]
+    fn lambdas_and_locals() {
+        let src = "fun draw(state: State) {
+    repeat(state.beats) { beat ->
+        val lit = beat == state.current
+        val color = when {
+            lit -> pick(beat)
+            else -> other
+        }
+        items.map { it.name }.forEach { (key, value): Pair<A, B> -> use(key, value) }
+    }
+    val lit = 3
+    show(lit) // lit
+}
+fun other(lit: Int) = lit
+";
+        let got = colours(src, Syntax::Kotlin);
+        let of = |word: &str| -> Vec<Color32> { got.iter().filter(|(w, _)| w == word).map(|(_, c)| *c).collect() };
+        // The lambda's parameter, where it is declared and where it is used.
+        assert_eq!(of("beat"), vec![theme().parameter; 3]);
+        assert_eq!(of("it"), vec![theme().parameter]);
+        assert_eq!(of("key"), vec![theme().parameter; 2]);
+        assert_eq!(of("value"), vec![theme().parameter; 2]);
+        // A branch of a `when` is not a parameter.
+        assert_eq!(of("lit")[..4], vec![theme().text; 4]);
+
+        // Each `lit` is followed through its own scope.
+        let at = |nth: usize| src.match_indices("lit").nth(nth).unwrap().0;
+        let (inner, local) = same_name(src, Syntax::Kotlin, at(0));
+        assert_eq!(inner, vec![at(0)..at(0) + 3, at(1)..at(1) + 3]);
+        assert_eq!(local, Some(Local { at: at(0), kind: LocalKind::Variable }));
+        let (outer, _) = same_name(src, Syntax::Kotlin, at(3) + 1);
+        assert_eq!(outer, vec![at(2)..at(2) + 3, at(3)..at(3) + 3]);
+        let (param, local) = same_name(src, Syntax::Kotlin, at(6));
+        assert_eq!(param.len(), 2);
+        assert_eq!(local.map(|l| l.kind), Some(LocalKind::Parameter));
+        let beat = src.find("beat ->").unwrap();
+        let (uses, local) = same_name(src, Syntax::Kotlin, src.find("pick(beat").unwrap() + 5);
+        assert_eq!((uses.len(), local), (3, Some(Local { at: beat, kind: LocalKind::LambdaParameter })));
+        // Not local: by name.
+        assert_eq!(same_name(src, Syntax::Kotlin, src.find("state.beats").unwrap()).0.len(), 3);
+        assert!(same_name(src, Syntax::Kotlin, src.find("val").unwrap()).0.is_empty());
+        assert_eq!(same_name("<a b=\"a\"/> a_b a", Syntax::Xml, 1).0, vec![1..2, 6..7, 15..16]);
+    }
+
+    #[test]
+    fn bodiless_classes_open_no_class_body() {
+        // A class with no body, and `::class`, open no class body.
+        let bare = "class Box(val size: Int)
+fun a() {
+    val kind = Box::class
+    run { one, (two, three) -> val inner = one + two + three }
+}
+val top = list.map { item -> item }
+";
+        let got = colours(bare, Syntax::Kotlin);
+        let of = |word: &str| -> Vec<Color32> { got.iter().filter(|(w, _)| w == word).map(|(_, c)| *c).collect() };
+        for name in ["one", "two", "three", "item"] {
+            assert_eq!(of(name), vec![theme().parameter; 2], "{name}");
+        }
+        assert_eq!(of("inner"), vec![theme().text]);
+        assert_eq!(of("kind"), vec![theme().text]);
+        assert_eq!(of("top"), vec![theme().property]);
+    }
 
     #[test]
     fn sections_cover_the_text_exactly() {
@@ -768,7 +1036,7 @@ class NoiseFloor(
         for plain in ["rise", "state", "other", "scope", "plain"] {
             assert_eq!(one(plain), theme().text, "{plain}");
         }
-        assert_eq!(one("count"), theme().function);
+        assert_eq!(one("count"), theme().named_argument);
         assert_eq!(one("2"), theme().number);
         // `db` is a property, except inside `later` where a parameter hides it.
         let db = all("db");

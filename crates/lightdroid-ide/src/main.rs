@@ -4,11 +4,13 @@
 
 mod android;
 mod app;
+mod compare;
 mod edit;
 mod fileops;
 mod highlight;
 mod markdown;
 mod menu;
+mod preview;
 mod scope;
 mod testrun;
 mod theme;

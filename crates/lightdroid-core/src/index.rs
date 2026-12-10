@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
-pub const SCHEMA_VERSION: &str = "3";
+pub const SCHEMA_VERSION: &str = "4";
 pub const DEFAULT_DB: &str = ".lightdroid/index.db";
 
 const TABLES: &str = "
@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS module_deps(module TEXT NOT NULL, dep TEXT NOT NULL, 
 const INDEXES: &str = "
 CREATE INDEX IF NOT EXISTS symbols_name ON symbols(name);
 CREATE INDEX IF NOT EXISTS symbols_file ON symbols(file_id);
+CREATE INDEX IF NOT EXISTS symbols_owner ON symbols(name, container);
 CREATE INDEX IF NOT EXISTS supertypes_name ON supertypes(name);
 CREATE INDEX IF NOT EXISTS supertypes_file ON supertypes(file_id);
 CREATE INDEX IF NOT EXISTS files_module ON files(module);
@@ -192,11 +193,14 @@ fn module_for<'a>(rel: &str, module_dirs: &'a HashSet<String>) -> &'a str {
 }
 
 pub fn open(db_path: &Path) -> Result<Connection> {
+    // The index is a file in the project folder, so it is not trusted:
+    // views and triggers in it may not call anything with side effects.
     let conn = Connection::open(db_path).with_context(|| format!("opening {}", db_path.display()))?;
     // Another window may be indexing the same project: wait for it.
     conn.busy_timeout(Duration::from_secs(30))?;
     conn.execute_batch(
-        "PRAGMA journal_mode=WAL; PRAGMA synchronous=OFF; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-200000;",
+        "PRAGMA trusted_schema=OFF; PRAGMA journal_mode=WAL; PRAGMA synchronous=OFF; PRAGMA temp_store=MEMORY; \
+         PRAGMA cache_size=-200000;",
     )?;
     Ok(conn)
 }

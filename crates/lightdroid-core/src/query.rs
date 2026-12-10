@@ -113,6 +113,8 @@ impl Index {
         }
         let conn = Connection::open_with_flags(db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
             .with_context(|| format!("opening {}", db_path.display()))?;
+        // Read-only, and nothing stored in the file is trusted to run.
+        conn.execute_batch("PRAGMA trusted_schema=OFF;")?;
         let root: String = conn
             .query_row("SELECT value FROM meta WHERE key='root'", [], |r| r.get(0))
             .context("index is incomplete; run `lightdroid index` again")?;
@@ -187,6 +189,13 @@ impl Index {
                 "s.id IN (SELECT id FROM symbols INDEXED BY symbols_name WHERE name LIKE ? ESCAPE '\\'{enough})"
             ));
             args.push(Value::Text(like_pattern(name)));
+        } else if owner.is_none() && kind.is_none() && module.is_none() {
+            // A name declared in a large share of the classes (`update`,
+            // `invoke`): stop at enough of them, as above, so that they are
+            // not all fetched and sorted to show the first few.
+            clauses
+                .push(format!("s.id IN (SELECT id FROM symbols INDEXED BY symbols_name WHERE name = ? LIMIT {limit})"));
+            args.push(Value::Text(name.to_string()));
         } else {
             clauses.push("s.name = ?".to_string());
             args.push(Value::Text(name.to_string()));

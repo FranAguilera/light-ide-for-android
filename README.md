@@ -97,7 +97,7 @@ project, and `lightdroid` alone reopens the last one.
 | ⌃R (or ⇧F10) | Install: build, install and start the app |
 | ⌃⇧R | Run the tests in the open test file |
 | ⌘F2 | Stop the build |
-| ⌘1 / ⌘3 / ⌘4 | Project / Find / Build panel |
+| ⌘1 / ⌘3 / ⌘4 / ⌘6 | Project / Find / Build / Logcat panel |
 | ⇧Esc | Hide the bottom panel |
 | ⌘ + scroll wheel (or pinch) | Code size |
 | ⌘S | Save (closing a tab or quitting also saves) |
@@ -221,7 +221,7 @@ yourself. It has not had an independent security review.
 
 | Area | What it does | How to check |
 |---|---|---|
-| Network | Opens no connections: no telemetry, no update checks, no accounts. A web link you click in a Markdown file is handed to your browser. | `grep -rn "std::net" crates` finds nothing, and `cargo tree --target aarch64-apple-darwin` lists no HTTP, TLS or socket library. Or watch the app in a network monitor. |
+| Network | Opens no connections: no telemetry, no update checks, no accounts. A web link you click in a Markdown file is copied to the clipboard, never opened. | `grep -rn "std::net" crates` finds nothing, and `cargo tree --target aarch64-apple-darwin` lists no HTTP, TLS or socket library. Or watch the app in a network monitor. |
 | Files | Reads the project you open and writes only what you edit, plus its index in `.lightdroid/` inside that project and its settings in the usual per-user application folder. | `git status` in your project after a session shows only your own edits. |
 | Programs it starts | The project's `./gradlew` (or the command you configured) for Install and Test; `adb`, `emulator` and `aapt2` from the Android SDK; `git show` for the committed version of a file; macOS `open` for Reveal in Finder, Open in Terminal and Open in Android Studio. | Search the code for `Command::new`. |
 | Dependencies | Versions are locked in `Cargo.lock` and checked against the [RustSec advisory database](https://rustsec.org) on every change and every Monday. | The CI badge at the top, or `cargo audit` locally. |

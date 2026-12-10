@@ -3,7 +3,14 @@
 
 use crate::theme::theme;
 use eframe::egui::{self, Color32};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+/// Whether the tree lists what it otherwise leaves out: names starting with a
+/// dot, and build output.
+pub static SHOW_HIDDEN: AtomicBool = AtomicBool::new(false);
 
 /// What "New" can create.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -22,6 +29,23 @@ pub enum NewKind {
     Directory,
 }
 
+impl NewKind {
+    pub const ALL: [NewKind; 12] = [
+        NewKind::KotlinClass,
+        NewKind::KotlinInterface,
+        NewKind::KotlinDataClass,
+        NewKind::KotlinEnum,
+        NewKind::KotlinObject,
+        NewKind::KotlinFile,
+        NewKind::JavaClass,
+        NewKind::JavaInterface,
+        NewKind::JavaEnum,
+        NewKind::XmlResource,
+        NewKind::File,
+        NewKind::Directory,
+    ];
+}
+
 /// What the user asked for in the tree.
 #[derive(Clone, PartialEq, Debug)]
 pub enum TreeAction {
@@ -38,6 +62,8 @@ pub enum TreeAction {
     RevealInFinder(PathBuf),
     OpenInTerminal(PathBuf),
     OpenInAndroidStudio(PathBuf),
+    /// List what differs from another branch, in the whole project.
+    CompareBranch,
     Reload,
 }
 
@@ -71,14 +97,21 @@ pub struct Node {
 }
 
 fn hidden(dir: &Path, name: &str, is_dir: bool) -> bool {
-    if name.starts_with('.') {
+    // Never of use in a tree, whatever the setting: git's own folder, the
+    // Finder's notes and this editor's index.
+    if name == ".git" || name == ".DS_Store" || name == ".lightdroid" {
         return true;
     }
+    if SHOW_HIDDEN.load(Ordering::Relaxed) {
+        return false;
+    }
+    // Git says what else is not the project's own, a moment after the tree
+    // is read; these are known at once, so they never show and then go.
     if !is_dir {
         return false;
     }
     match name {
-        "node_modules" => true,
+        ".gradle" | ".idea" | ".kotlin" | "node_modules" => true,
         "build" => dir.join("build.gradle.kts").exists() || dir.join("build.gradle").exists(),
         _ => false,
     }
@@ -198,11 +231,118 @@ pub struct Tree {
     scroll_to_selected: bool,
     /// Folders made here this session: shown even while they are empty.
     pinned: Vec<PathBuf>,
+    /// Whether the project's own row hides everything below it.
+    collapsed: bool,
+    /// What git ignores, of the rows asked about so far. Git is asked off
+    /// the interface thread, a batch at a time.
+    ignored: Arc<Mutex<HashSet<PathBuf>>>,
+    asked: HashSet<PathBuf>,
+    asking: Arc<AtomicBool>,
+}
+
+/// How many rows git is asked about at once: what it is sent and what it
+/// answers both fit in a pipe.
+const IGNORE_BATCH: usize = 300;
+
+/// The rows not yet asked about, leaving out what is inside an ignored folder.
+fn unasked(nodes: &[Node], asked: &HashSet<PathBuf>, ignored: &HashSet<PathBuf>, out: &mut Vec<PathBuf>) {
+    for node in nodes {
+        if out.len() >= IGNORE_BATCH {
+            return;
+        }
+        if !asked.contains(&node.path) {
+            out.push(node.path.clone());
+        }
+        if let (Some(children), false) = (&node.children, ignored.contains(&node.path)) {
+            unasked(children, asked, ignored, out);
+        }
+    }
+}
+
+/// `~/…` for a path in the home folder.
+fn from_home(path: &Path) -> String {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    match home.and_then(|h| path.strip_prefix(h).ok().map(Path::to_path_buf)) {
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.display().to_string(),
+    }
 }
 
 impl Tree {
     pub fn new(root: &Path) -> Tree {
-        Tree { root: root.to_path_buf(), nodes: load(root, &[]), scroll_to_selected: false, pinned: Vec::new() }
+        Tree {
+            root: root.to_path_buf(),
+            nodes: load(root, &[]),
+            scroll_to_selected: false,
+            pinned: Vec::new(),
+            collapsed: false,
+            ignored: Default::default(),
+            asked: HashSet::new(),
+            asking: Default::default(),
+        }
+    }
+
+    /// Closes every folder.
+    pub fn collapse_all(&mut self) {
+        fn close(nodes: &mut [Node]) {
+            for node in nodes {
+                node.open = false;
+                close(node.children.as_deref_mut().unwrap_or_default());
+            }
+        }
+        close(&mut self.nodes);
+    }
+
+    /// Forgets what git said, so it is asked again: after a reload.
+    pub fn forget_ignored(&mut self) {
+        self.asked.clear();
+        if let Ok(mut ignored) = self.ignored.lock() {
+            ignored.clear();
+        }
+    }
+
+    /// Asks git, in the background, which of the rows it has not been asked
+    /// about it ignores.
+    fn ask_ignored(&mut self, ctx: &egui::Context) {
+        if self.asking.load(Ordering::Relaxed) {
+            return;
+        }
+        let mut batch = Vec::new();
+        if let Ok(ignored) = self.ignored.lock() {
+            unasked(&self.nodes, &self.asked, &ignored, &mut batch);
+        }
+        if batch.is_empty() {
+            return;
+        }
+        self.asked.extend(batch.iter().cloned());
+        self.asking.store(true, Ordering::Relaxed);
+        let (root, ignored, asking, ctx) = (self.root.clone(), self.ignored.clone(), self.asking.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            use std::io::Write as _;
+            use std::process::{Command, Stdio};
+            let child = Command::new("git")
+                .arg("-C")
+                .arg(&root)
+                .args(["check-ignore", "--stdin", "-z"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn();
+            if let Ok(mut child) = child {
+                if let Some(mut stdin) = child.stdin.take() {
+                    for path in &batch {
+                        let _ = stdin.write_all(path.as_os_str().as_encoded_bytes());
+                        let _ = stdin.write_all(&[0]);
+                    }
+                }
+                if let (Ok(out), Ok(mut ignored)) = (child.wait_with_output(), ignored.lock()) {
+                    let said = out.stdout.split(|b| *b == 0).filter(|p| !p.is_empty());
+                    ignored.extend(said.map(|p| PathBuf::from(String::from_utf8_lossy(p).to_string())));
+                }
+            }
+            asking.store(false, Ordering::Relaxed);
+            ctx.request_repaint();
+        });
     }
 
     /// Re-reads every expanded directory, keeping what is open.
@@ -257,8 +397,53 @@ impl Tree {
         let mut clicked = None;
         let mut scroll = std::mem::take(&mut self.scroll_to_selected);
         let pinned = self.pinned.clone();
-        show_nodes(ui, &mut self.nodes, 0, selected, &mut clicked, &mut scroll, &pinned);
+        self.ask_ignored(ui.ctx());
+        self.root_row(ui, &mut clicked);
+        if !self.collapsed {
+            let ignored = self.ignored.lock().map(|i| i.clone()).unwrap_or_default();
+            let look = Look {
+                selected,
+                pinned: &pinned,
+                ignored: &ignored,
+                show_ignored: SHOW_HIDDEN.load(Ordering::Relaxed),
+            };
+            show_nodes(ui, &mut self.nodes, 1, false, &look, &mut clicked, &mut scroll);
+        }
         clicked
+    }
+
+    /// The project itself, above its contents: its name, and where it is.
+    fn root_row(&mut self, ui: &mut egui::Ui, clicked: &mut Option<TreeAction>) {
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW), egui::Sense::click());
+        let name = self.root.file_name().unwrap_or_default().to_string_lossy().to_string();
+        if ui.is_rect_visible(rect) {
+            let painter = ui.painter();
+            if resp.hovered() {
+                painter.rect_filled(rect.shrink2(egui::vec2(4.0, 0.5)), 5.0, theme().row_hover);
+            }
+            let (x, cy) = (rect.left() + 10.0, rect.center().y);
+            paint_arrow(painter, x, cy, !self.collapsed);
+            paint_icon(painter, egui::pos2(x + 22.0, cy), Icon::Module, theme().icon_grey);
+            let font = egui::TextStyle::Body.resolve(ui.style());
+            let mut job = egui::text::LayoutJob::default();
+            job.append(&name, 0.0, egui::TextFormat::simple(font.clone(), theme().strong));
+            let parent = self.root.parent().map(from_home).unwrap_or_default();
+            job.append(&parent, 10.0, egui::TextFormat::simple(font, theme().dim));
+            job.wrap = egui::text::TextWrapping::truncate_at_width((rect.right() - 8.0 - (x + 36.0)).max(24.0));
+            job.wrap.max_rows = 1;
+            let galley = ui.fonts_mut(|f| f.layout_job(job));
+            painter.galley(egui::pos2(x + 36.0, cy - galley.size().y / 2.0), galley, theme().strong);
+        }
+        if resp.clicked() {
+            self.collapsed = !self.collapsed;
+        }
+        let root = Node { icon: Icon::Module, name, path: self.root.clone(), is_dir: true, open: true, children: None };
+        resp.on_hover_text(from_home(&self.root)).context_menu(|ui| {
+            if let Some(action) = menu(ui, &root, true) {
+                *clicked = Some(action);
+                ui.close();
+            }
+        });
     }
 }
 
@@ -311,19 +496,56 @@ fn paint_icon(painter: &egui::Painter, c: egui::Pos2, icon: Icon, file: Color32)
     }
 }
 
+/// The arrow of a folder's row: down when it is open.
+fn paint_arrow(painter: &egui::Painter, x: f32, cy: f32, open: bool) {
+    let points = if open {
+        vec![egui::pos2(x, cy - 2.0), egui::pos2(x + 4.0, cy + 2.0), egui::pos2(x + 8.0, cy - 2.0)]
+    } else {
+        vec![egui::pos2(x + 2.0, cy - 4.0), egui::pos2(x + 6.0, cy), egui::pos2(x + 2.0, cy + 4.0)]
+    };
+    painter.add(egui::Shape::line(points, egui::Stroke::new(1.3, theme().icon_grey)));
+}
+
+/// What every row is drawn with.
+struct Look<'a> {
+    selected: Option<&'a Path>,
+    pinned: &'a [PathBuf],
+    ignored: &'a HashSet<PathBuf>,
+    show_ignored: bool,
+}
+
 fn show_nodes(
     ui: &mut egui::Ui,
     nodes: &mut [Node],
     depth: usize,
-    selected: Option<&Path>,
+    // Inside a folder git ignores.
+    within_ignored: bool,
+    look: &Look,
     clicked: &mut Option<TreeAction>,
     scroll: &mut bool,
-    pinned: &[PathBuf],
 ) {
+    let (selected, pinned) = (look.selected, look.pinned);
     for node in nodes {
         let is_selected = selected == Some(node.path.as_path());
-        let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW), egui::Sense::click());
-        let mut resp = resp;
+        let is_ignored = within_ignored || look.ignored.contains(&node.path);
+        // Build output and what else git ignores is listed only when asked for.
+        if is_ignored && !look.show_ignored && !is_selected {
+            continue;
+        }
+        // What git ignores stands back: it is not part of the project's source.
+        let color = match (is_selected, is_ignored, node.icon) {
+            (true, ..) => theme().strong,
+            (_, true, _) => theme().dim,
+            (.., Icon::Module) => theme().strong,
+            _ => ui.visuals().text_color(),
+        };
+        // A row is as wide as its name needs: a narrow panel scrolls sideways
+        // and cuts nothing short.
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        let galley = ui.fonts_mut(|f| f.layout_no_wrap(node.name.clone(), font, color));
+        let indent = 10.0 + depth as f32 * 14.0;
+        let width = (indent + 36.0 + galley.size().x + 12.0).max(ui.available_width());
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, ROW), egui::Sense::click());
         if ui.is_rect_visible(rect) {
             let painter = ui.painter();
             let row = rect.shrink2(egui::vec2(4.0, 0.5));
@@ -332,31 +554,13 @@ fn show_nodes(
             } else if resp.hovered() {
                 painter.rect_filled(row, 5.0, theme().row_hover);
             }
-            let x = rect.left() + 10.0 + depth as f32 * 14.0;
+            let x = rect.left() + indent;
             let cy = rect.center().y;
             if node.is_dir {
-                let points = if node.open {
-                    vec![egui::pos2(x, cy - 2.0), egui::pos2(x + 4.0, cy + 2.0), egui::pos2(x + 8.0, cy - 2.0)]
-                } else {
-                    vec![egui::pos2(x + 2.0, cy - 4.0), egui::pos2(x + 6.0, cy), egui::pos2(x + 2.0, cy + 4.0)]
-                };
-                painter.add(egui::Shape::line(points, egui::Stroke::new(1.3, theme().icon_grey)));
+                paint_arrow(painter, x, cy, node.open);
             }
             paint_icon(painter, egui::pos2(x + 22.0, cy), node.icon, file_color(&node.name));
-            let text_x = x + 36.0;
-            let color = match (is_selected, node.icon) {
-                (true, _) | (_, Icon::Module) => theme().strong,
-                _ => ui.visuals().text_color(),
-            };
-            let font = egui::TextStyle::Body.resolve(ui.style());
-            let mut job = egui::text::LayoutJob::simple_singleline(node.name.clone(), font, color);
-            job.wrap = egui::text::TextWrapping::truncate_at_width((rect.right() - 8.0 - text_x).max(24.0));
-            let galley = ui.fonts_mut(|f| f.layout_job(job));
-            let cut = galley.elided;
-            painter.galley(egui::pos2(text_x, cy - galley.size().y / 2.0), galley, color);
-            if cut {
-                resp = resp.on_hover_text(node.name.as_str());
-            }
+            painter.galley(egui::pos2(x + 36.0, cy - galley.size().y / 2.0), galley, color);
         }
         if is_selected && std::mem::take(scroll) {
             resp.scroll_to_me(Some(egui::Align::Center));
@@ -372,21 +576,21 @@ fn show_nodes(
             }
         }
         resp.context_menu(|ui| {
-            if let Some(action) = menu(ui, node) {
+            if let Some(action) = menu(ui, node, false) {
                 *clicked = Some(action);
                 ui.close();
             }
         });
         if node.is_dir && node.open {
             if let Some(children) = node.children.as_mut() {
-                show_nodes(ui, children, depth + 1, selected, clicked, scroll, pinned);
+                show_nodes(ui, children, depth + 1, is_ignored, look, clicked, scroll);
             }
         }
     }
 }
 
 /// The right-click menu of a file or folder.
-fn menu(ui: &mut egui::Ui, node: &Node) -> Option<TreeAction> {
+fn menu(ui: &mut egui::Ui, node: &Node, is_project: bool) -> Option<TreeAction> {
     let path = node.path.clone();
     let dir = if node.is_dir { path.clone() } else { path.parent().unwrap_or(&path).to_path_buf() };
     let mut action = None;
@@ -445,12 +649,15 @@ fn menu(ui: &mut egui::Ui, node: &Node) -> Option<TreeAction> {
     if ui.button("Replace in Files…   ⌘⇧R").clicked() {
         action = Some(TreeAction::ReplaceIn(dir.clone()));
     }
-    ui.separator();
-    if ui.button("Rename…").clicked() {
-        action = Some(TreeAction::Rename(path.clone()));
-    }
-    if ui.button("Delete…").clicked() {
-        action = Some(TreeAction::Delete(path.clone()));
+    // The project folder itself is not renamed or deleted from here.
+    if !is_project {
+        ui.separator();
+        if ui.button("Rename…").clicked() {
+            action = Some(TreeAction::Rename(path.clone()));
+        }
+        if ui.button("Delete…").clicked() {
+            action = Some(TreeAction::Delete(path.clone()));
+        }
     }
     ui.separator();
     ui.menu_button("Open In", |ui| {
@@ -464,6 +671,13 @@ fn menu(ui: &mut egui::Ui, node: &Node) -> Option<TreeAction> {
             action = Some(TreeAction::OpenInAndroidStudio(path.clone()));
         }
     });
+    if is_project {
+        ui.menu_button("Git", |ui| {
+            if ui.button("Compare with Branch…").clicked() {
+                action = Some(TreeAction::CompareBranch);
+            }
+        });
+    }
     if ui.button("Reload from Disk").clicked() {
         action = Some(TreeAction::Reload);
     }
