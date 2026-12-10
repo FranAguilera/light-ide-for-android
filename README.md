@@ -306,8 +306,10 @@ On GitHub, every pull request and every push to `main` runs `./check.sh`
 To release, open **Actions → Release → Run workflow** on GitHub, on `main`,
 and choose `patch`, `minor` or `major` (`.github/workflows/release.yml`). It
 runs `release.sh` there, builds the app, and only if everything passed pushes
-the release commit and tag and creates the release page, with that version's
-section of [CHANGELOG.md](CHANGELOG.md) as the notes. When you change
+the tag and creates the release page, with that version's section of
+[CHANGELOG.md](CHANGELOG.md) as the notes. It then opens a pull request,
+"Release x.y.z", that brings the version bump to `main`: merge it with a
+merge commit, since Homebrew reads the formula from `main`. When you change
 something, add a line under **Unreleased** there; a release with nothing
 listed is refused. Running `./release.sh` on a Mac and pushing the tag does
 the same through the same workflow.
