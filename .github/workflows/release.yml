@@ -5,8 +5,9 @@ name: Release
 # From GitHub: Actions > Release > Run workflow, on main, choosing patch, minor
 # or major. It raises the version, moves the Unreleased notes in CHANGELOG.md
 # under it, points the Homebrew formula at the new tag, runs every check,
-# builds the app, then pushes the release commit and tag and creates the
-# release page. Nothing is pushed unless all of that passed.
+# builds the app, then pushes the tag and a release/v<version> branch, creates
+# the release page, and opens a pull request that brings the release commit to
+# main. Nothing is pushed unless the checks and the build passed.
 #
 # From a Mac: ./release.sh makes the commit and tag there; pushing the tag
 # starts this workflow, which checks and builds the tagged source.
@@ -27,6 +28,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
   # For the signed statement that the attached build came from this workflow.
   id-token: write
   attestations: write
@@ -101,14 +103,11 @@ jobs:
       # Only now, with the checks passed and the app built.
       - name: Push the release commit and tag
         if: github.event_name == 'workflow_dispatch'
-        # --atomic: the commit and the tag go up together or not at all. If
-        # main moved while this ran (a pull request was merged), nothing is
-        # pushed and the release can simply be run again.
-        run: |
-          if ! git push --atomic origin HEAD:main "v$VERSION"; then
-            echo "::error::Nothing was pushed. If main changed while this ran, run the release again."
-            exit 1
-          fi
+        # main only takes changes through pull requests, so the release commit
+        # goes to its own branch, release/v<version>, and a later step opens
+        # the pull request that brings it to main. --atomic: the branch and
+        # the tag go up together or not at all.
+        run: git push --atomic origin "HEAD:refs/heads/release/v$VERSION" "v$VERSION"
 
       # Records, in GitHub's public log, that this exact file was built by this
       # workflow from this commit: `gh attestation verify <zip> --repo <repo>`.
@@ -125,3 +124,16 @@ jobs:
           ./changelog.sh notes "$VERSION" > dist/notes.md
           gh release create "v$VERSION" dist/*.zip dist/*.sha256 --verify-tag --notes-file dist/notes.md \
             --title "Light IDE for Android $VERSION"
+
+      # The version, the changelog and the Homebrew formula on main still say
+      # the old release until this is merged. Merge it with a merge commit,
+      # not a squash, so the tagged commit becomes part of main.
+      - name: Open the pull request that brings the release commit to main
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh pr create --base main --head "release/v$VERSION" \
+            --title "Release $VERSION" \
+            --body "Version, changelog and Homebrew formula for $VERSION. Merge with a merge commit, not a squash." \
+            || echo "::warning::Could not open the pull request. Open it by hand: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...release/v$VERSION?expand=1"
