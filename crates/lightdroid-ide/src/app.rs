@@ -4188,7 +4188,7 @@ impl App {
                 }
                 fact("Commands", "lightdroid-ide (this window), lightdroid (command line)".to_string());
                 fact("Source", "Open source: every line can be read and built locally".to_string());
-                fact("License", "MIT".to_string());
+                fact("License", "Apache 2.0".to_string());
             });
             ui.add_space(8.0);
             ui.label(RichText::new("Copyright © 2026 Fran Aguilera").color(theme().dim).small());
