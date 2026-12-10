@@ -108,6 +108,132 @@ pub fn declared_type(text: &str, ident: &str) -> Option<String> {
     java
 }
 
+/// Why `name`, at byte `at` of `line` in the file `text`, has no declaration
+/// in the project: where the file says it comes from, in a sentence or two.
+pub fn origin(text: &str, line: &str, at: usize, name: &str) -> String {
+    let lead = format!("{name} isn't declared in this project.");
+    const LIBRARY: &str = "library sources aren't indexed";
+    let imports: Vec<(&str, &str)> = text
+        .lines()
+        .map(str::trim)
+        .filter_map(|l| l.strip_prefix("import "))
+        .map(|l| l.trim_start_matches("static ").trim_end_matches(';').trim())
+        .map(|l| match l.split_once(" as ") {
+            Some((path, alias)) => (path.trim(), alias.trim()),
+            None => (l, l.rsplit('.').next().unwrap_or(l)),
+        })
+        .collect();
+    let start = line.trim_start();
+    if start.starts_with("package ") || (start.starts_with("import ") && !imports.iter().any(|(_, n)| *n == name)) {
+        return format!("{name} is part of a package name.");
+    }
+    if !start.starts_with("import ") && !matches!(receiver(line, at), Receiver::None) {
+        return format!("{lead} It's a member of a library type, and {LIBRARY}.");
+    }
+    if let Some((path, _)) = imports.iter().find(|(_, n)| *n == name) {
+        return match path.rsplit_once('.') {
+            Some((package, _)) => format!("{lead} It's imported from {package}: a library, and {LIBRARY}."),
+            None => format!("{lead} It's imported from a library, and {LIBRARY}."),
+        };
+    }
+    let wild: Vec<&str> = imports.iter().map(|(p, _)| *p).filter(|p| p.ends_with(".*")).take(3).collect();
+    let mut from = "the Kotlin or Java standard library".to_string();
+    if !wild.is_empty() {
+        from.push_str(&format!(", or from {}", wild.join(", ")));
+    }
+    if name.as_bytes().first().is_some_and(u8::is_ascii_uppercase) {
+        format!("{lead} No import names it, so it comes from {from}, and {LIBRARY}.")
+    } else {
+        format!("{lead} No import names it: it comes from {from}, or it's a local name this editor doesn't follow, such as a loop variable.")
+    }
+}
+
+/// The type of a one-line initialiser, when it can be read off the text with
+/// no doubt worth mentioning: a literal, a constructor call, a comparison.
+pub fn guess_type(init: &str) -> Option<String> {
+    let e = init.trim().trim_end_matches(';').trim();
+    let b = e.as_bytes();
+    if e.is_empty()
+        || matches!(b[b.len() - 1], b'(' | b'{' | b',' | b'=' | b'+' | b'-' | b'*' | b'/' | b'&' | b'|' | b'.')
+    {
+        return None;
+    }
+    if e == "true" || e == "false" {
+        return Some("Boolean".to_string());
+    }
+    // Brackets and quotes balance, and what is outside them all.
+    let (mut depth, mut quote, mut top, mut skip) = (0i32, false, String::new(), false);
+    for c in e.chars() {
+        if std::mem::take(&mut skip) {
+            continue;
+        }
+        match c {
+            '\\' if quote => skip = true,
+            '"' => {
+                quote = !quote;
+                top.push('"');
+            }
+            _ if quote => {}
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            _ if depth == 0 => top.push(c),
+            _ => {}
+        }
+        if depth < 0 {
+            return None;
+        }
+    }
+    if depth != 0 || quote {
+        return None;
+    }
+    let first = e.split(|c: char| !is_word(c as u8) || !c.is_ascii()).next().unwrap_or("");
+    if ["if", "when", "try", "return", "throw", "object", "fun"].contains(&first) || top.contains("->") {
+        return None;
+    }
+    // A comparison or a logical operator binds loosest: the whole is a Boolean.
+    if ["==", "!=", "&&", "||", " < ", " > ", "<=", ">=", " in ", " is ", " !is ", " !in "]
+        .iter()
+        .any(|op| top.contains(op))
+        || (e.starts_with('!') && !e.starts_with("!!"))
+    {
+        return Some("Boolean".to_string());
+    }
+    if top == "\"\"" {
+        return Some("String".to_string());
+    }
+    let digits = e.replace('_', "");
+    if !digits.is_empty() && digits.bytes().all(|c| c.is_ascii_digit()) {
+        return Some("Int".to_string());
+    }
+    if let Some(n) = digits.strip_suffix('L').filter(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit())) {
+        let _ = n;
+        return Some("Long".to_string());
+    }
+    let decimal = |n: &str| {
+        n.contains('.')
+            && n.bytes().all(|c| c.is_ascii_digit() || c == b'.')
+            && !n.starts_with('.')
+            && !n.ends_with('.')
+    };
+    if let Some(n) = digits.strip_suffix(['f', 'F']) {
+        if decimal(n) || (!n.is_empty() && n.bytes().all(|c| c.is_ascii_digit())) {
+            return Some("Float".to_string());
+        }
+    }
+    if decimal(&digits) {
+        return Some("Double".to_string());
+    }
+    // `Foo(…)` and nothing after it.
+    if first.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
+        && top == first
+        && e[first.len()..].starts_with('(')
+        && e.ends_with(')')
+    {
+        return Some(first.to_string());
+    }
+    None
+}
+
 /// Whether `text` uses `name` as a whole word.
 pub fn mentions(text: &str, name: &str) -> bool {
     let b = text.as_bytes();
@@ -118,6 +244,54 @@ pub fn mentions(text: &str, name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn says_where_a_name_comes_from() {
+        let text = "package demo.app\n\nimport androidx.compose.runtime.remember\nimport java.util.Date as Day;\nimport kotlinx.coroutines.*\n";
+        let of = |line: &str, name: &str| origin(text, line, line.find(name).unwrap(), name);
+        assert!(of("val x = remember { 1 }", "remember").contains("imported from androidx.compose.runtime:"));
+        assert!(of("val d = Day()", "Day").contains("imported from java.util:"));
+        assert!(of("val l: List<Int>", "List").contains("standard library, or from kotlinx.coroutines.*, and"));
+        assert!(of("items.forEach { }", "forEach").contains("member of a library type"));
+        assert!(of("for (i in 0..n) use(i)", "i").contains("a local name"));
+        assert_eq!(of("import androidx.compose.runtime.remember", "compose"), "compose is part of a package name.");
+        assert!(of("import androidx.compose.runtime.remember", "remember").contains("imported from"));
+        assert_eq!(of("package demo.app", "demo"), "demo is part of a package name.");
+        assert!(origin("", "val l: List<Int>", 7, "List").contains("standard library, and"));
+    }
+
+    #[test]
+    fn types_read_off_an_initialiser() {
+        let t = |e: &str| guess_type(e);
+        assert_eq!(t("beat == state.currentBeat").as_deref(), Some("Boolean"));
+        assert_eq!(t("a.isEmpty() || !b").as_deref(), Some("Boolean"));
+        assert_eq!(t("!done").as_deref(), Some("Boolean"));
+        assert_eq!(t("x is Foo").as_deref(), Some("Boolean"));
+        assert_eq!(t("true").as_deref(), Some("Boolean"));
+        assert_eq!(t("\"a == b\"").as_deref(), Some("String"));
+        assert_eq!(t("5_000").as_deref(), Some("Int"));
+        assert_eq!(t("5L").as_deref(), Some("Long"));
+        assert_eq!(t("0.25f").as_deref(), Some("Float"));
+        assert_eq!(t("2.5").as_deref(), Some("Double"));
+        assert_eq!(t("Success(it)").as_deref(), Some("Success"));
+        assert_eq!(t("Color(0xFF, a == b)").as_deref(), Some("Color"));
+        // Not to be guessed.
+        for e in [
+            "if (a) b else c == d",
+            "list.filter { it == 1 }",
+            "Foo(1).bar",
+            "\"a\" + b",
+            "compute(x)",
+            "when {",
+            "a ==",
+            "x!!",
+            "foo(a == b)",
+            "0xFF",
+            "",
+        ] {
+            assert_eq!(t(e), None, "{e}");
+        }
+    }
 
     #[test]
     fn receivers() {

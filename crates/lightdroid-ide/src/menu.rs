@@ -10,6 +10,77 @@ pub const QUIT: &str = "quit";
 pub const OPEN: &str = "open";
 pub const SETTINGS: &str = "settings";
 
+/// The menus after the app's own, each item an id and its title; an empty
+/// id is a dividing line. They are laid out the way Android developers know
+/// from their IDE, and hold only what this editor does.
+///
+/// The items carry no key equivalents: the editor reads its shortcuts
+/// itself, and a menu that also claimed them would take the keys first.
+pub const MENUS: &[(&str, &[(&str, &str)])] = &[
+    (
+        "File",
+        &[
+            ("new", "New…"),
+            (OPEN, "Open Project…"),
+            ("", ""),
+            ("save_all", "Save All"),
+            ("reload", "Reload All from Disk"),
+            ("", ""),
+            ("close_tab", "Close Tab"),
+        ],
+    ),
+    (
+        // Not quite "Edit": macOS adds AutoFill and Emoji & Symbols to a menu
+        // of exactly that name, and has no setting that keeps both out. The
+        // space at the end does not show.
+        "Edit\u{a0}",
+        &[
+            ("cut", "Cut"),
+            ("copy", "Copy"),
+            ("paste", "Paste"),
+            ("", ""),
+            ("find", "Find…"),
+            ("replace", "Replace…"),
+            ("find_in_files", "Find in Files…"),
+            ("replace_in_files", "Replace in Files…"),
+            ("", ""),
+            ("usages", "Find Usages"),
+        ],
+    ),
+    (
+        "View",
+        &[
+            ("tool_project", "Project"),
+            ("tool_find", "Find"),
+            ("tool_build", "Build"),
+            ("tool_logcat", "Logcat"),
+            ("", ""),
+            ("recent", "Recent Files"),
+            ("structure", "File Structure"),
+        ],
+    ),
+    (
+        "Navigate",
+        &[
+            ("everywhere", "Search Everywhere"),
+            ("class", "Class…"),
+            ("file", "File…"),
+            ("line", "Line…"),
+            ("", ""),
+            ("back", "Back"),
+            ("forward", "Forward"),
+            ("", ""),
+            ("declaration", "Declaration"),
+            ("implementations", "Implementations"),
+        ],
+    ),
+    ("Code", &[("comment", "Comment with Line Comment"), ("index", "Update Index")]),
+    ("Refactor", &[("rename", "Rename…")]),
+    ("Build", &[("build", "Assemble Without Installing")]),
+    ("Run", &[("run", "Install and Run"), ("tests", "Run Tests in Open File"), ("", ""), ("stop", "Stop")]),
+    ("Git", &[("compare", "Compare File with Branch…"), ("compare_project", "Compare Project with Branch…")]),
+];
+
 /// Keeps the menu alive and hands over the ids of chosen items.
 pub struct AppMenu {
     #[cfg(target_os = "macos")]
@@ -23,6 +94,17 @@ impl AppMenu {
         use muda::accelerator::{Accelerator, Code, Modifiers};
         use muda::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 
+        // macOS adds AutoFill, Dictation and Emoji to any menu called Edit
+        // unless the app says, before the menu exists, that it has no use
+        // for them.
+        let defaults = objc2_foundation::NSUserDefaults::standardUserDefaults();
+        for (key, value) in [
+            ("NSDisabledDictationMenuItem", true),
+            ("NSDisabledCharacterPaletteMenuItem", true),
+            ("NSAutoFillHeuristicControllerEnabled", false),
+        ] {
+            defaults.setBool_forKey(value, &objc2_foundation::NSString::from_str(key));
+        }
         let menu = Menu::new();
         let app = Submenu::new(name, true);
         let quit_key = Accelerator::new(Some(Modifiers::SUPER), Code::KeyQ);
@@ -45,11 +127,21 @@ impl AppMenu {
             &MenuItem::with_id(QUIT, format!("Quit {name}"), true, Some(quit_key)),
         ])
         .ok()?;
-        let file = Submenu::new("File", true);
-        file.append_items(&[&MenuItem::with_id(OPEN, "Open Project…", true, None)]).ok()?;
+        menu.append(&app).ok()?;
+        for (title, items) in MENUS {
+            let submenu = Submenu::new(*title, true);
+            for (id, label) in items.iter() {
+                if id.is_empty() {
+                    submenu.append(&PredefinedMenuItem::separator()).ok()?;
+                } else {
+                    submenu.append(&MenuItem::with_id(*id, *label, true, None)).ok()?;
+                }
+            }
+            menu.append(&submenu).ok()?;
+        }
         let window = Submenu::new("Window", true);
         window.append_items(&[&PredefinedMenuItem::minimize(None), &PredefinedMenuItem::fullscreen(None)]).ok()?;
-        menu.append_items(&[&app, &file, &window]).ok()?;
+        menu.append(&window).ok()?;
         menu.init_for_nsapp();
         window.set_as_windows_menu_for_nsapp();
 

@@ -23,6 +23,8 @@ pub struct Theme {
     pub indent_guide: Color32,
 
     // Panels and controls.
+    /// Behind the panels: the toolbar, the status bar and the gaps between.
+    pub bg_window: Color32,
     pub bg_panel: Color32,
     pub bg_faint: Color32,
     pub bg_code_block: Color32,
@@ -76,12 +78,13 @@ const DEFAULT: Theme = Theme {
     name: "Default",
     key: "default",
     dark: true,
+    bg_window: rgb(0x1e2025),
     bg_editor: rgb(0x282c34),
     bg_current_line: rgb(0x2c313c),
     bg_match: rgb(0x5c4a1a),
-    selection: rgb(0x2e436e),
-    line_number: rgb(0x4b5059),
-    indent_guide: rgb(0x3a3f4b),
+    selection: rgb(0x404859),
+    line_number: rgb(0x495162),
+    indent_guide: rgb(0x3b4048),
     bg_panel: rgb(0x2b2d30),
     bg_faint: rgb(0x313338),
     bg_code_block: rgb(0x21252b),
@@ -97,16 +100,16 @@ const DEFAULT: Theme = Theme {
     added: rgb(0x7fc06e),
     modified: rgb(0xd19a66),
     text: rgb(0xabb2bf),
-    keyword: rgb(0xc678dd),
-    string: rgb(0xe5c07b),
+    keyword: rgb(0xac66d1),
+    string: rgb(0x98c379),
     comment: rgb(0x5c6370),
     number: rgb(0xd19a66),
-    annotation: rgb(0xe5a84b),
+    annotation: rgb(0xe5c07b),
     function: rgb(0x61afef),
-    type_name: rgb(0x8cbdee),
-    property: rgb(0x93d397),
-    parameter: rgb(0xd4b098),
-    named_argument: rgb(0x61afef),
+    type_name: rgb(0x86b8ea),
+    property: rgb(0x74e06c),
+    parameter: rgb(0xd19a66),
+    named_argument: rgb(0xd19a66),
     prose: rgb(0xc8ccd4),
     heading: rgb(0xe6e8ec),
     quote_bar: rgb(0x4b5263),
@@ -123,6 +126,7 @@ const IDE_DARK: Theme = Theme {
     name: "IDE Dark",
     key: "ide-dark",
     dark: true,
+    bg_window: rgb(0x1e1f22),
     bg_editor: rgb(0x2b2b2b),
     bg_current_line: rgb(0x323232),
     bg_match: rgb(0x32593d),
@@ -170,6 +174,7 @@ const IDE_LIGHT: Theme = Theme {
     name: "IDE Light",
     key: "ide-light",
     dark: false,
+    bg_window: rgb(0xe9ebf0),
     bg_editor: rgb(0xffffff),
     bg_current_line: rgb(0xf5f8fe),
     bg_match: rgb(0xfcd47e),
@@ -258,6 +263,21 @@ fn apply(ctx: &egui::Context) {
     v.widgets.inactive.bg_fill = t.widget;
     v.widgets.hovered.weak_bg_fill = t.widget_hover;
     v.widgets.hovered.bg_fill = t.widget_hover;
+    // One shape for every control, and no outlines on idle ones.
+    let round = egui::CornerRadius::same(6);
+    for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active] {
+        w.corner_radius = round;
+    }
+    v.widgets.open.corner_radius = round;
+    // Fields are set into the surface they are on, with a fine edge; on a
+    // button that edge is the button's own colour and does not show.
+    v.text_edit_bg_color = Some(t.bg_window);
+    v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, t.line);
+    v.widgets.hovered.bg_stroke = egui::Stroke::NONE;
+    v.widgets.active.bg_stroke = egui::Stroke::new(1.0, t.accent);
+    v.window_corner_radius = egui::CornerRadius::same(10);
+    v.menu_corner_radius = egui::CornerRadius::same(8);
+    v.window_stroke = egui::Stroke::new(1.0, t.line);
     ctx.set_theme(mode);
     ctx.set_visuals_of(mode, v);
 }
