@@ -68,7 +68,7 @@ yourself. Nobody independent has reviewed its security.
 
 | Area | What it does | How to check |
 |---|---|---|
-| Network | Opens no connections: no telemetry, no update checks, no accounts, no AI service. It never starts a browser: a web link clicked in a Markdown file is copied to the clipboard. | `grep -rn "std::net" crates` finds nothing, and `cargo tree --target aarch64-apple-darwin` lists no HTTP, TLS or socket library. Or watch the app in a network monitor. |
+| Network | Opens no connections: no telemetry, no update checks, no accounts, no AI service. It never starts a browser, and the library that could is left out of the build: a web link clicked in a Markdown file is copied to the clipboard. | `grep -rn "std::net" crates` finds nothing, and `cargo tree --target aarch64-apple-darwin` lists no HTTP, TLS, socket or browser-launching library. Or watch the app in a network monitor. |
 | Your code | Read, indexed and searched on your Mac only. The index is a SQLite file in `.lightdroid/` inside the project, which git ignores and which is safe to delete. | `git status` in your project after a session shows only your own edits. |
 | Files it writes | Only what you edit, that index, and its settings in the usual per-user application folder. Paths taken from the index are refused unless they stay inside the project. | Search the code for `in_project`. |
 | Programs it starts | The project's `./gradlew` (or the command you configured) for Install and Test; `adb`, `emulator` and `aapt2` from the Android SDK; `git` to read committed files, branches and what is ignored, never to fetch or push; macOS `open` for Reveal in Finder, Open in Terminal and Open in Android Studio. | Search the code for `Command::new`. |

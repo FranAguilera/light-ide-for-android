@@ -61,6 +61,12 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           ./release.sh "$BUMP"
+          # Stop here, before the long build, if GitHub already has this tag.
+          tag="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          if [ -n "$(git ls-remote --tags origin "refs/tags/$tag")" ]; then
+            echo "::error::GitHub already has the tag $tag. Delete it there, or release a different version."
+            exit 1
+          fi
 
       # Started by a pushed tag: the commit and tag exist; check them.
       - name: Tag matches the version in Cargo.toml, and the checks pass
@@ -95,7 +101,14 @@ jobs:
       # Only now, with the checks passed and the app built.
       - name: Push the release commit and tag
         if: github.event_name == 'workflow_dispatch'
-        run: git push origin HEAD:main "v$VERSION"
+        # --atomic: the commit and the tag go up together or not at all. If
+        # main moved while this ran (a pull request was merged), nothing is
+        # pushed and the release can simply be run again.
+        run: |
+          if ! git push --atomic origin HEAD:main "v$VERSION"; then
+            echo "::error::Nothing was pushed. If main changed while this ran, run the release again."
+            exit 1
+          fi
 
       # Records, in GitHub's public log, that this exact file was built by this
       # workflow from this commit: `gh attestation verify <zip> --repo <repo>`.
