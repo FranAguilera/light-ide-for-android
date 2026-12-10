@@ -6,10 +6,11 @@ A small, fast editor and code navigator for Android projects, for macOS. It
 opens big Kotlin and Java repositories in seconds because it never runs a
 Gradle sync, and it has no network code at all.
 
-I built it because Android Studio takes minutes to become usable on the large
-monorepo I work on, and most of the time I only want to read code, jump around
-and make a small change. It keeps the Android Studio keys (double Shift, ⌘O,
-⌘B, ⌥F7), so there is nothing new to learn.
+It is designed for big Android repositories, where a full IDE takes a long
+time to sync and index before you can do anything. Reading code, jumping
+around and making small changes should not have to wait for that. It keeps
+the Android Studio keys (double Shift, ⌘O, ⌘B, ⌥F7), so there is nothing new
+to learn.
 
 ![The editor with a Kotlin class open, the project tree on the left and the usages of an interface listed below](docs/screenshots/editor-usages.png)
 
@@ -47,8 +48,8 @@ which takes well under a second.
 It does not replace Android Studio. There is no code completion, no type
 checking, no debugger and no Compose preview. Names are matched from the
 text, so find usages can list a same-named function of another class that
-Android Studio would rule out. When I need an exact answer I still open
-Android Studio. [What it gets wrong](#what-it-gets-wrong) has the details.
+Android Studio would rule out. For an exact answer, Android Studio is still
+the tool. [What it gets wrong](#what-it-gets-wrong) has the details.
 
 ## How it works
 
@@ -60,8 +61,8 @@ from `build.gradle(.kts)` files, and the Install and Test buttons run
 
 ## Privacy and security
 
-I wanted an editor I could trust with code that is not allowed to leave the
-machine, so it has no network code: no telemetry, no account, no update
+It is meant for code that is not allowed to leave the machine, so it has no
+network code: no telemetry, no account, no update
 check, no AI service. Below is what it does, with a way to check each point
 yourself. Nobody independent has reviewed its security.
 
@@ -375,5 +376,5 @@ Android when you need them fast.
 
 Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
-Not affiliated with or endorsed by Google. Android is a trademark of Google
-LLC.
+Android and Android Studio are trademarks of Google LLC. This project is not
+affiliated with or endorsed by Google.
