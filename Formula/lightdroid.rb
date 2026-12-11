@@ -54,8 +54,11 @@ class Lightdroid < Formula
       Open a project with:
         lightdroid path/to/android/repo
 
-      To also have the app in your Applications folder:
-        ln -sfn "#{opt_prefix}/Light IDE for Android.app" ~/Applications/
+      To also have the app in the Applications folder of your home folder
+      (this replaces a copy that ./install.sh put there):
+        mkdir -p ~/Applications
+        rm -rf ~/Applications/"Light IDE for Android.app"
+        ln -s "#{opt_prefix}/Light IDE for Android.app" ~/Applications/
     EOS
   end
 

@@ -110,8 +110,9 @@ and, for the Install button, the Android SDK.
 ./install.sh
 ```
 
-Then open **Light IDE for Android** from `~/Applications` (or Spotlight),
-choose **File → Open Project…** and pick your Android project's folder. It is
+Then open **Light IDE for Android** from `~/Applications`, the Applications
+folder inside your home folder, not the main one (in Finder: **Go → Go to
+Folder…** and type `~/Applications`), or from Spotlight. Then choose **File → Open Project…** and pick your Android project's folder. It is
 indexed straight away, and reopened the next time you start the app. The
 project's name at the top left of the window opens another one.
 
