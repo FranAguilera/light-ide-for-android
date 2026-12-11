@@ -183,14 +183,34 @@ fn add(job: &mut LayoutJob, font: &FontId, range: std::ops::Range<usize>, color:
         TextFormat {
             font_id: font.clone(),
             color,
-            line_height: Some((font.size * LINE_HEIGHT).round()),
+            line_height: Some((font.size * line_height()).round()),
             ..Default::default()
         },
     ));
 }
 
 /// Row height as a multiple of the font size.
-pub const LINE_HEIGHT: f32 = 1.5;
+/// The family the editor's text is set in: the theme's font for code.
+pub const CODE_FAMILY: &str = "lightdroid-editor";
+
+pub fn code_font(size: f32) -> FontId {
+    FontId::new(size, eframe::egui::FontFamily::Name(CODE_FAMILY.into()))
+}
+
+/// Takes the property colour off the name that starts at byte `start`: one
+/// still being typed, which may turn out to be a call or anything else.
+pub fn unfinished(job: &mut LayoutJob, start: usize) {
+    for section in &mut job.sections {
+        if section.byte_range.start.0 == start && section.format.color == theme().property {
+            section.format.color = theme().text;
+        }
+    }
+}
+
+/// The height of a line of code, in font sizes: the theme's.
+pub fn line_height() -> f32 {
+    theme().line_spacing
+}
 
 fn is_xml_name(b: u8) -> bool {
     b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':') || b >= 0x80
@@ -806,6 +826,52 @@ pub fn highlight(text: &str, syntax: Syntax, font: &FontId) -> LayoutJob {
     }
     add(&mut job, font, at..text.len(), theme().text);
     job
+}
+
+/// The names written in the code of Kotlin or Java source, not those in
+/// comments or strings: where each is, and whether it follows a dot.
+pub fn names(text: &str, syntax: Syntax) -> Vec<(std::ops::Range<usize>, bool)> {
+    let mut out = Vec::new();
+    let mut after_dot = false;
+    for t in tokenize(text, syntax) {
+        if t.kind == Kind::Ident && !text[t.start..].starts_with('`') {
+            out.push((t.start..t.end, after_dot));
+        }
+        if t.kind != Kind::Newline {
+            after_dot = t.kind == Kind::Punct(b'.');
+        }
+    }
+    out
+}
+
+/// Whether byte `at` is in code, not inside a comment or a string.
+pub fn in_code(text: &str, syntax: Syntax, at: usize) -> bool {
+    for t in tokenize(text, syntax) {
+        if t.start >= at {
+            break;
+        }
+        if at > t.end || !matches!(t.kind, Kind::Comment | Kind::Str) {
+            continue;
+        }
+        let body = &text.as_bytes()[t.start..t.end];
+        // Just past one that is closed is code again.
+        let closed = match t.kind {
+            Kind::Comment => !body.starts_with(b"//") && body.len() >= 4 && body.ends_with(b"*/"),
+            _ => body.len() >= 2 && body[body.len() - 1] == body[0],
+        };
+        return at == t.end && closed;
+    }
+    true
+}
+
+/// The keywords of the language, in order.
+pub fn keywords(syntax: Syntax) -> &'static [&'static str] {
+    match syntax {
+        Syntax::Kotlin => KOTLIN,
+        Syntax::Java => JAVA,
+        Syntax::Groovy => GROOVY,
+        _ => &[],
+    }
 }
 
 /// Whether `word` is a keyword of the language.

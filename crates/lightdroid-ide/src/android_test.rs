@@ -420,3 +420,62 @@ fn fuzz_device_output_on_token_soup() {
         }
     }
 }
+
+#[test]
+fn a_resource_is_named_by_r_its_kind_and_its_name() {
+    let text = "x.setSmallIcon(R.drawable.tuner_icon)\nval s = getString(R.string.app_name) + BR.string.no + R.id";
+    let at = |word: &str, plus: usize| text[..text.find(word).unwrap()].chars().count() + plus;
+    let found = |kind: &str, name: &str| Some((kind.to_string(), name.to_string()));
+    for plus in [0, 5, "tuner_icon".len()] {
+        assert_eq!(resource_at(text, at("tuner_icon", plus)), found("drawable", "tuner_icon"), "{plus}");
+    }
+    assert_eq!(resource_at(text, at("app_name", 3)), found("string", "app_name"));
+    // The kind and the R themselves, another class ending in R, and plain names.
+    for (word, plus) in
+        [("drawable", 2), ("R.drawable", 0), ("no +", 1), ("setSmallIcon", 3), ("getString", 0), ("id", 2)]
+    {
+        assert_eq!(resource_at(text, at(word, plus)), None, "{word}");
+    }
+    assert_eq!(resource_at("", 0), None);
+    assert_eq!(resource_at("R.drawable.é", 99), found("drawable", "é"));
+    assert_eq!(resource_at("R..a", 4), None);
+    assert_eq!(resource_at(".a", 2), None);
+}
+
+#[test]
+fn a_resource_is_found_in_the_module_of_the_code() {
+    let root = std::env::temp_dir().join(format!("lightdroid-res-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let put = |rel: &str, text: &str| {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        path
+    };
+    let code = put("app/src/main/java/a/Main.kt", "");
+    let icon = put("app/src/main/res/drawable/icon.xml", "<vector/>");
+    put("app/src/debug/res/drawable/icon.xml", "<vector/>");
+    let dense = put("app/src/main/res/mipmap-hdpi/launcher.png", "");
+    let only_debug = put("app/src/debug/res/layout/panel.xml", "<View/>");
+    let values = put(
+        "app/src/main/res/values/things.xml",
+        "<resources>\n    <string name=\"app_name\">App</string>\n    <color name=\"app_name\">#fff</color>\n  \
+         <style name=\"Theme.App\" parent=\"x\"/>\n    <item name=\"lift\" type=\"dimen\">2dp</item>\n    \
+         <string-array name=\"days\"/>\n</resources>\n",
+    );
+    put("other/src/main/res/drawable/elsewhere.xml", "<vector/>");
+    let find = |kind: &str, name: &str| find_resource(&code, kind, name);
+    assert_eq!(find("drawable", "icon"), Some((icon, None)), "the main one first");
+    assert_eq!(find("mipmap", "launcher"), Some((dense, None)));
+    assert_eq!(find("layout", "panel"), Some((only_debug, None)));
+    assert_eq!(find("string", "app_name"), Some((values.clone(), Some(2))));
+    assert_eq!(find("color", "app_name"), Some((values.clone(), Some(3))));
+    assert_eq!(find("style", "Theme_App"), Some((values.clone(), Some(4))));
+    assert_eq!(find("dimen", "lift"), Some((values.clone(), Some(5))));
+    assert_eq!(find("array", "days"), Some((values, Some(6))));
+    for (kind, name) in [("drawable", "elsewhere"), ("drawable", "ico"), ("string", "app"), ("id", "icon"), ("", "")] {
+        assert_eq!(find(kind, name), None, "{kind} {name}");
+    }
+    assert_eq!(find_resource(Path::new("/nowhere/Main.kt"), "drawable", "icon"), None);
+    std::fs::remove_dir_all(&root).unwrap();
+}

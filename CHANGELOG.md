@@ -9,9 +9,54 @@ the notes on the GitHub release page.
 
 ### Added
 
+- Experimental: names are suggested as you type in Kotlin and Java files. The
+  list has the names written in the file, keywords, and the project's
+  classes, objects and top-level functions; taking one of those adds its
+  import. After a dot only the names the file already uses after a dot are
+  offered, as nothing knows the type on the left. It can be turned off in
+  Settings.
+- Compare takes a commit as well as a branch. The list has the commits that
+  changed the file, or the latest of the project, searched by message or id;
+  anything else typed is read as a revision: a commit id, a tag, `HEAD~2`.
+  Only what this Mac has is read: nothing is fetched.
+- **Import Colour Scheme…** under ⚙ Settings → Theme takes an `.icls` editor
+  colour scheme from Android Studio or IntelliJ IDEA: the ones found on this
+  Mac are listed by name, or pick a file. Its colours, font and line spacing
+  are used for the code; what is around the code stays IDE Dark or IDE Light.
+- Go to declaration on `R.drawable.icon`, `R.layout.…`, `R.string.…` and the
+  like opens the resource in the module's `res` folders.
+- ⌘ + scroll wheel (or a pinch) over the Build, Find and Logcat panel changes
+  the size of its text.
+- Right-click a folder of a test source set in the Project panel and
+  **Run 'Tests in …'** runs every test under it; on a test file it runs that
+  file. It uses the test command from Settings with the folder's package in
+  place of the class, and lists each test with its class in the Build panel.
+
 ### Changed
 
+- The tab of the open file stands out: its name is brighter and has a line
+  under it. Every tab has its file's icon, the cross shows only on the open
+  tab and the one pointed at, and a middle click closes a tab.
+- A comparison opens in a tab of its own beside the file's tab, and stays
+  until it is closed.
+- A new installation starts in the IDE Dark theme. The theme it used to
+  start in is now called Evergreen, and whoever had it keeps it. Its code is
+  set in Monaco with more room between the lines.
+- **Open In → Android Studio** is offered only when Android Studio is
+  installed.
+- In the Find panel, pointing at a "maybe" result says what is unsure.
+- The Index button is gone from the toolbar. The index already updates on
+  open, on save and when files change on disk, and the status bar says how
+  far it is. **Code → Update Index** is still there to ask for it.
+- A Kotlin or Java file opens at its first declaration, with the licence
+  comment, the package and the imports scrolled out above it. Opening a file
+  at a place, as go to declaration does, is as before.
+
 ### Fixed
+
+- A name still being typed after a dot is no longer coloured as a property.
+- The list of Search Everywhere, Go to Class and Go to File showed only two
+  or three results at a time.
 
 ## [0.3.0] - 2026-12-11
 [0.3.0]: https://github.com/FranAguilera/light-ide-for-android/compare/v0.2.0...v0.3.0

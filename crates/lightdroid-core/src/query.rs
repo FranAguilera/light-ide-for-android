@@ -213,6 +213,33 @@ impl Index {
         self.symbols(&clauses.join(" AND "), args, limit)
     }
 
+    /// Top-level declarations whose name starts with `prefix`, whichever
+    /// case its first letter is in, in name order: what can be written at
+    /// that point of a file and imported. Members and nested types are left
+    /// out, as they are reached through their owner.
+    pub fn names_starting(&self, prefix: &str, limit: usize) -> Result<Vec<SymbolHit>> {
+        let Some(first) = prefix.chars().next() else { return Ok(Vec::new()) };
+        let rest = &prefix[first.len_utf8()..];
+        let mut spellings: Vec<String> =
+            [first.to_uppercase().to_string(), first.to_lowercase().to_string()].map(|f| f + rest).into();
+        spellings.dedup();
+        // A range of the name index, read in order, so that a prefix a large
+        // share of the names have stops at enough of them.
+        let sql = format!(
+            "SELECT {SYMBOL_COLS} FROM symbols s INDEXED BY symbols_owner JOIN files f ON f.id = s.file_id \
+             WHERE s.name >= ?1 AND s.name < ?2 AND s.container = '' ORDER BY s.name LIMIT {limit}"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let mut hits = Vec::new();
+        for from in spellings {
+            // Past every name that starts with it.
+            let to = format!("{from}{}", char::MAX);
+            let rows = stmt.query_map([&from, &to], symbol_hit)?;
+            hits.extend(rows.collect::<rusqlite::Result<Vec<_>>>()?);
+        }
+        Ok(hits)
+    }
+
     /// Types that name `name` as a direct supertype.
     pub fn impls(&self, name: &str, module: Option<&str>) -> Result<Vec<SymbolHit>> {
         let mut clauses = vec!["s.id IN (SELECT symbol_id FROM supertypes WHERE name = ?)".to_string()];

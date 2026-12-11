@@ -134,7 +134,7 @@ impl Side {
 
     pub fn line(&mut self, ui: &egui::Ui, i: usize, syntax: Syntax, size: f32) -> std::sync::Arc<egui::Galley> {
         if self.job.as_ref().is_none_or(|(s, _)| *s != size) {
-            self.job = Some((size, highlight::highlight(&self.text, syntax, &FontId::monospace(size))));
+            self.job = Some((size, highlight::highlight(&self.text, syntax, &highlight::code_font(size))));
         }
         let (whole, range) = (&self.job.as_ref().unwrap().1, self.lines[i].clone());
         let first = whole.sections.partition_point(|s| s.byte_range.end.0 <= range.start);
@@ -205,7 +205,7 @@ impl Compare {
     pub fn new(path: PathBuf, syntax: Syntax, branch: &str, here: &str, base: Option<String>, local: &str) -> Self {
         let left_title = match base {
             Some(_) => branch.to_string(),
-            None => format!("{branch}  (the file is not on this branch)"),
+            None => format!("{branch}  (the file is not there)"),
         };
         let base = base.unwrap_or_default();
         let diffs = diffs(&base, local);
@@ -350,7 +350,7 @@ impl Compare {
     /// Names the two sides and divides the space left between them. Returns
     /// where the editor goes: the right side.
     pub fn layout(&mut self, ui: &mut egui::Ui, size: f32) -> egui::Rect {
-        let row_h = (size * highlight::LINE_HEIGHT).round();
+        let row_h = (size * highlight::line_height()).round();
         let full = ui.available_rect_before_wrap();
         let centre = full.center().x.round();
         let titles = ui.allocate_exact_size(egui::vec2(full.width(), row_h), Sense::hover()).0;
@@ -451,7 +451,7 @@ impl Compare {
                 egui::pos2(left.left() + gutter - 12.0, y + row_h / 2.0),
                 Align2::RIGHT_CENTER,
                 (i + 1).to_string(),
-                FontId::monospace(size * 0.92),
+                highlight::code_font(size * 0.92),
                 theme().line_number,
             );
             let galley = self.left.line(ui, i, self.syntax, size);

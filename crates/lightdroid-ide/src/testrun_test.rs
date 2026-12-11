@@ -443,3 +443,101 @@ fn fuzz_reports_on_tag_soup() {
         let _ = kind(&xml);
     }
 }
+
+#[test]
+fn a_folder_of_a_test_source_set_stands_for_its_package() {
+    let of = |path: &str| folder(Path::new(path));
+    assert_eq!(of("/p/app/src/test/kotlin/com/example/ui"), Some((Kind::Unit, "com.example.ui".to_string())));
+    assert_eq!(of("app/src/test/java/a"), Some((Kind::Unit, "a".to_string())));
+    assert_eq!(of("app/src/testDebug/kotlin/a/b"), Some((Kind::Unit, "a.b".to_string())));
+    assert_eq!(of("app/src/androidTest/kotlin/a/b"), Some((Kind::Instrumented, "a.b".to_string())));
+    // The source set and its language folder: every test, no package.
+    assert_eq!(of("app/src/test"), Some((Kind::Unit, String::new())));
+    assert_eq!(of("app/src/test/kotlin"), Some((Kind::Unit, String::new())));
+    assert_eq!(of("app/src/androidTest"), Some((Kind::Instrumented, String::new())));
+    // A project kept in a folder called src: the source set is the last one.
+    assert_eq!(of("/Users/me/src/project/app/src/test/kotlin/a"), Some((Kind::Unit, "a".to_string())));
+    for path in ["app/src/main/kotlin/a", "app/src", "app/test/kotlin/a", "app", "", "/src/main/test"] {
+        assert_eq!(of(path), None, "{path}");
+    }
+}
+
+#[test]
+fn the_menu_names_what_it_would_run() {
+    let label = |path: &str, is_dir| run_label(Path::new(path), is_dir);
+    assert_eq!(label("/p/app/src/test/kotlin/com/example/ui", true).as_deref(), Some("Run 'Tests in 'ui''"));
+    assert_eq!(label("/p/app/src/test", true).as_deref(), Some("Run 'Tests in 'test''"));
+    assert_eq!(label("/p/app/src/test/kotlin/a/PitchTest.kt", false).as_deref(), Some("Run 'PitchTest'"));
+    assert_eq!(label("/p/app/src/test/kotlin/a/Fakes.kt", false).as_deref(), Some("Run 'Fakes'"));
+    assert_eq!(label("/p/app/src/main/kotlin/a/PitchTest.kt", false).as_deref(), Some("Run 'PitchTest'"));
+    assert_eq!(label("/p/app/src/main/kotlin/a", true), None);
+    assert_eq!(label("/p/app/src/main/kotlin/a/Pitch.kt", false), None);
+    assert_eq!(label("/p/app/src/test/resources/data.json", false), None);
+    assert_eq!(label("/p/app", true), None);
+    assert_eq!(label("/", true), None);
+}
+
+#[test]
+fn a_folder_runs_the_tests_of_its_package() {
+    let root = scratch("folder-tests");
+    std::fs::create_dir_all(root.join("app/src/test/kotlin/com/example/ui")).unwrap();
+    std::fs::create_dir_all(root.join("app/src/androidTest/kotlin/com/example")).unwrap();
+    std::fs::create_dir_all(root.join("lib/src/test/java/a b")).unwrap();
+    std::fs::write(root.join("app/build.gradle.kts"), "android {}\n").unwrap();
+    std::fs::write(root.join("lib/build.gradle"), "plugins { id 'java-library' }\n").unwrap();
+    let run = |template: &str, dir: &str| folder_command(template, &root, &root.join(dir));
+    let line = |template: &str, dir: &str| run(template, dir).map(|(line, _)| line);
+
+    assert_eq!(
+        run(UNIT, "app/src/test/kotlin/com/example/ui"),
+        Some(("./gradlew :app:testDebugUnitTest --tests com.example.ui.*".to_string(), "com.example.ui.*".to_string()))
+    );
+    // The whole source set: every test of the module.
+    assert_eq!(line(UNIT, "app/src/test/kotlin").as_deref(), Some("./gradlew :app:testDebugUnitTest --tests *"));
+    assert_eq!(line(UNIT, "app/src/test").as_deref(), Some("./gradlew :app:testDebugUnitTest --tests *"));
+    assert_eq!(line(UNIT, "lib/src/test/java").as_deref(), Some("./gradlew :lib:test --tests *"));
+    // A name with a space stays one word of the command.
+    assert_eq!(line(UNIT, "lib/src/test/java/a b").as_deref(), Some("./gradlew :lib:test --tests \"a b.*\""));
+    assert_eq!(words(&line(UNIT, "lib/src/test/java/a b").unwrap()).last().map(String::as_str), Some("a b.*"));
+
+    // On a device the runner is told the package, or nothing for all of them.
+    assert_eq!(
+        line(INSTRUMENTED, "app/src/androidTest/kotlin/com/example").as_deref(),
+        Some(
+            "./gradlew :app:connectedDebugAndroidTest \
+             -Pandroid.testInstrumentationRunnerArguments.package=com.example"
+        )
+    );
+    assert_eq!(
+        line(INSTRUMENTED, "app/src/androidTest/kotlin").as_deref(),
+        Some("./gradlew :app:connectedDebugAndroidTest")
+    );
+
+    // A command of the user's own: the class's place takes the package.
+    assert_eq!(
+        line("run {dir} {file} --only {class}", "app/src/test/kotlin/com/example").as_deref(),
+        Some("run app app/src/test/kotlin/com/example --only com.example.*")
+    );
+    // Nowhere to say which tests, or no tests there.
+    assert_eq!(run("bazel test //{dir}:all", "app/src/test/kotlin/com/example"), None);
+    assert_eq!(run("", "app/src/test/kotlin"), None);
+    assert_eq!(run(UNIT, "app/src/main/kotlin"), None);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_report_for_a_package_names_each_test_with_its_class() {
+    let xml = r#"<testsuite>
+  <testcase name="adds" classname="com.example.ui.FormTest" time="0.01"/>
+  <testcase name="draws" classname="com.example.ui.common.PictureTest" time="0.02"><failure message="boom"/></testcase>
+  <testcase name="saves" classname="com.example.data.StoreTest" time="0.03"/>
+  <testcase name="bare" time="0.04"/>
+</testsuite>"#;
+    let names = |class: &str| parse_report(xml, class).into_iter().map(|c| c.name).collect::<Vec<_>>();
+    assert_eq!(names("com.example.ui.*"), ["FormTest.adds", "PictureTest.draws", "bare"]);
+    assert_eq!(names("*"), ["FormTest.adds", "PictureTest.draws", "StoreTest.saves", "bare"]);
+    assert_eq!(names("com.example.data.*"), ["StoreTest.saves", "bare"]);
+    assert_eq!(names("com.example.ui.FormTest"), ["adds", "bare"], "one class: as before");
+    assert_eq!(names("com.nothing.*"), ["bare"]);
+    assert_eq!(parse_report(xml, "com.example.ui.*")[1].failure.as_deref(), Some("boom"));
+}

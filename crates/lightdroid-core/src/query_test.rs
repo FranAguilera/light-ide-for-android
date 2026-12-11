@@ -817,3 +817,39 @@ fn fuzz_incremental_index_answers_like_a_full_index() {
         }
     }
 }
+
+#[test]
+fn names_starting_finds_top_level_declarations_by_prefix() {
+    let (_p, idx) = indexed("names-starting");
+    let all = |prefix: &str| -> Vec<String> {
+        idx.names_starting(prefix, 50).unwrap().iter().map(|h| format!("{} {}", h.kind, h.name)).collect()
+    };
+    let payment = all("Pay");
+    assert!(!payment.is_empty(), "the sample has names that start with Pay");
+    assert!(payment.iter().all(|n| n.split(' ').nth(1).unwrap().starts_with("Pay")), "{payment:?}");
+    // The first letter in either case; the rest as written.
+    assert_eq!(all("pay"), payment);
+    assert!(all("PAY").is_empty());
+    assert!(all("").is_empty());
+    assert!(all("NoSuchName").is_empty());
+    assert!(all("%").is_empty() && all("_").is_empty() && all("'").is_empty());
+}
+
+#[test]
+fn names_starting_leaves_out_members_and_stops_at_the_limit() {
+    let p = Project::new("names-members");
+    p.write("settings.gradle.kts", "include(\":app\")\n");
+    p.write("app/build.gradle.kts", "");
+    p.write(
+        "app/src/main/kotlin/a/Loader.kt",
+        "package a\n\nclass Loader {\n    fun load() {}\n    class LoadState\n}\n\nfun loadAll() {}\nval loaded = 1\n",
+    );
+    p.write("app/src/main/java/b/LoadJava.java", "package b;\n\npublic class LoadJava {\n    void loadIt() {}\n}\n");
+    p.index();
+    let idx = p.open();
+    let names = |limit| -> Vec<String> {
+        idx.names_starting("load", limit).unwrap().iter().map(|h| format!("{}.{}", h.package, h.name)).collect()
+    };
+    assert_eq!(names(50), ["b.LoadJava", "a.Loader", "a.loadAll", "a.loaded"]);
+    assert_eq!(names(1), ["b.LoadJava", "a.loadAll"], "the limit is for each spelling");
+}

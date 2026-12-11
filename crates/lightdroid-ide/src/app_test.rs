@@ -1056,3 +1056,97 @@ fn names_answered_from_the_file_alone() {
     assert!(!local("map", Syntax::Kotlin));
     assert!(hover_is_local(text, Syntax::Kotlin, 3, 3), "nothing selected");
 }
+
+fn commit(id: &str, subject: &str) -> Commit {
+    Commit { id: id.to_string(), when: "2 days ago".to_string(), subject: subject.to_string() }
+}
+
+#[test]
+fn the_compare_list_has_the_branches_and_commits_that_match() {
+    let branches = [("main".to_string(), false), ("fix/login".to_string(), false)];
+    let commits = [commit("a1b2c3d", "Fix the login screen"), commit("9f8e7d6", "Add a tuner")];
+    let all = targets(&branches, &commits, "");
+    assert_eq!(all.len(), 4);
+    assert_eq!(all[0], Target::Branch("main".to_string(), false));
+    assert_eq!(all[3], Target::Commit(commit("9f8e7d6", "Add a tuner")));
+    // By a branch's name, a commit's message or its id, in either case.
+    assert_eq!(
+        targets(&branches, &commits, "LOGIN"),
+        [Target::Branch("fix/login".to_string(), false), Target::Commit(commit("a1b2c3d", "Fix the login screen"))]
+    );
+    assert_eq!(targets(&branches, &commits, " 9f8 "), [Target::Commit(commit("9f8e7d6", "Add a tuner"))]);
+    // Nothing in the list: what was typed is offered as a revision.
+    assert_eq!(targets(&branches, &commits, " HEAD~2 "), [Target::Typed("HEAD~2".to_string())]);
+    assert_eq!(targets(&[], &[], ""), []);
+    assert_eq!(targets(&[], &[], "   "), []);
+}
+
+#[test]
+fn commits_are_read_from_the_log() {
+    let log = "a1b2c3d\t2 days ago\tFix the login\tscreen\n9f8e7d6\t3 weeks ago\t\n\nnot a commit\tx\ty\nabc\n";
+    assert_eq!(
+        parse_commits(log),
+        [
+            ("a1b2c3d".to_string(), "2 days ago".to_string(), "Fix the login\tscreen".to_string()),
+            ("9f8e7d6".to_string(), "3 weeks ago".to_string(), String::new()),
+        ]
+    );
+    assert!(parse_commits("").is_empty());
+}
+
+#[test]
+fn only_one_plain_revision_is_handed_to_git() {
+    for typed in ["a1b2c3d", "HEAD~2", "HEAD^", "v0.3.0", "fix/login", "main@{1}"] {
+        assert!(is_revision(typed), "{typed}");
+    }
+    for typed in ["", "-n", "--output=/tmp/x", "main..dev", "a b", "main:file", "a\nb", "a\tb", "a\0b"] {
+        assert!(!is_revision(typed), "{typed:?}");
+    }
+}
+
+#[test]
+fn a_file_is_compared_with_a_commit_of_its_repository() {
+    let dir = std::env::temp_dir().join(format!("lightdroid-commits-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    let git = |args: &[&str]| {
+        let run = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&run.stderr));
+    };
+    let (file, other) = (dir.join("src/A.kt"), dir.join("src/B.kt"));
+    git(&["init", "--quiet"]);
+    std::fs::write(&file, "class A\n").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "--quiet", "-m", "Add A"]);
+    std::fs::write(&other, "class B\n").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "--quiet", "-m", "Add B"]);
+    std::fs::write(&file, "class A { val x = 1 }\n").unwrap();
+    git(&["commit", "--quiet", "-am", "Give A a value"]);
+
+    let subjects = |list: Vec<(String, String, String)>| list.into_iter().map(|c| c.2).collect::<Vec<_>>();
+    assert_eq!(subjects(commits(&dir, true)), ["Give A a value", "Add B", "Add A"]);
+    // For a file, only the commits that changed it.
+    let of_file = commits(&file, false);
+    assert_eq!(subjects(of_file.clone()), ["Give A a value", "Add A"]);
+    let first = &of_file[1].0;
+    assert_eq!(file_at(&file, first).as_deref(), Some("class A\n"));
+    assert_eq!(resolve_revision(&dir, "HEAD~2").as_ref(), Some(first));
+    assert_eq!(resolve_revision(&dir, first).as_ref(), Some(first));
+    assert_eq!(resolve_revision(&dir, "HEAD").as_ref(), Some(&of_file[0].0));
+    assert_eq!(file_at(&other, first), None, "B was not there yet");
+    let changed = changed_files(&dir, first).unwrap();
+    assert_eq!(changed, [('M', "src/A.kt".to_string()), ('A', "src/B.kt".to_string())]);
+    for unknown in ["nothing-called-this", "0000000", "--help", "HEAD~9", ""] {
+        assert_eq!(resolve_revision(&dir, unknown), None, "{unknown:?}");
+    }
+    assert!(commits(&std::env::temp_dir().join("lightdroid-no-such-folder/A.kt"), false).is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

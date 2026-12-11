@@ -62,6 +62,8 @@ pub enum TreeAction {
     RevealInFinder(PathBuf),
     OpenInTerminal(PathBuf),
     OpenInAndroidStudio(PathBuf),
+    /// Run the tests of this file, or every test under this folder.
+    RunTests(PathBuf),
     /// List what differs from another branch, in the whole project.
     CompareBranch,
     Reload,
@@ -185,7 +187,7 @@ fn declared(text: &str, stem: &str, fallback: Icon) -> Icon {
     fallback
 }
 
-fn file_icon(path: &Path) -> Icon {
+pub fn file_icon(path: &Path) -> Icon {
     let fallback = match path.extension().and_then(|e| e.to_str()) {
         Some("kt") => Icon::Kotlin,
         Some("java") => Icon::Java,
@@ -447,7 +449,7 @@ impl Tree {
     }
 }
 
-fn file_color(name: &str) -> Color32 {
+pub fn file_color(name: &str) -> Color32 {
     match name.rsplit('.').next().unwrap_or("") {
         "kt" | "kts" => theme().icon_purple,
         "java" => theme().icon_orange,
@@ -461,7 +463,7 @@ const ROW: f32 = 23.0;
 
 /// Draws a row's icon around `c`: a folder, a letter in a ring for what a
 /// source file declares, or a small page.
-fn paint_icon(painter: &egui::Painter, c: egui::Pos2, icon: Icon, file: Color32) {
+pub fn paint_icon(painter: &egui::Painter, c: egui::Pos2, icon: Icon, file: Color32) {
     let p = |dx: f32, dy: f32| egui::pos2(c.x + dx, c.y + dy);
     let letter = |ch: char, color: Color32| {
         painter.circle_stroke(c, 7.0, egui::Stroke::new(1.2, color));
@@ -598,6 +600,18 @@ fn menu(ui: &mut egui::Ui, node: &Node, is_project: bool) -> Option<TreeAction> 
     let dir = if node.is_dir { path.clone() } else { path.parent().unwrap_or(&path).to_path_buf() };
     let mut action = None;
     ui.set_min_width(220.0);
+    let tests = crate::testrun::ENABLED.load(Ordering::Relaxed);
+    if let Some(label) = crate::testrun::run_label(&path, node.is_dir).filter(|_| tests) {
+        let mut text = egui::text::LayoutJob::default();
+        let font = egui::TextStyle::Button.resolve(ui.style());
+        for (part, ink) in [("▶  ", theme().green), (label.as_str(), ui.visuals().text_color())] {
+            text.append(part, 0.0, egui::TextFormat::simple(font.clone(), ink));
+        }
+        if ui.button(text).clicked() {
+            action = Some(TreeAction::RunTests(path.clone()));
+        }
+        ui.separator();
+    }
     ui.menu_button("New", |ui| {
         ui.set_min_width(190.0);
         let in_res = dir.components().any(|c| c.as_os_str() == "res");
@@ -670,13 +684,14 @@ fn menu(ui: &mut egui::Ui, node: &Node, is_project: bool) -> Option<TreeAction> 
         if ui.button("Terminal").clicked() {
             action = Some(TreeAction::OpenInTerminal(dir.clone()));
         }
-        if ui.button("Android Studio").clicked() {
+        // Only where there is one to open it in.
+        if crate::android::has_studio() && ui.button("Android Studio").clicked() {
             action = Some(TreeAction::OpenInAndroidStudio(path.clone()));
         }
     });
     if is_project {
         ui.menu_button("Git", |ui| {
-            if ui.button("Compare with Branch…").clicked() {
+            if ui.button("Compare with Branch or Commit…").clicked() {
                 action = Some(TreeAction::CompareBranch);
             }
         });

@@ -5,6 +5,7 @@
 mod android;
 mod app;
 mod compare;
+mod complete;
 mod edit;
 mod fileops;
 #[cfg(test)]
@@ -14,6 +15,7 @@ mod markdown;
 mod menu;
 mod preview;
 mod problems;
+mod scheme;
 mod scope;
 mod testrun;
 mod theme;

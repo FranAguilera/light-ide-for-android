@@ -362,7 +362,7 @@ fn says_what_is_compared() {
     assert_eq!((c.title().as_str(), c.right_title.as_str()), ("Compared with main", "feature (Local)"));
     // A file the branch does not have: every local line is new.
     let c = compare(None, "a\nb\n");
-    assert_eq!(c.title(), "Compared with main  (the file is not on this branch)");
+    assert_eq!(c.title(), "Compared with main  (the file is not there)");
     assert_eq!((c.diffs.clone(), c.left.len()), (vec![diff(0..0, 0..2)], 0));
     let c = Compare::new(PathBuf::from("a.xml"), Syntax::Xml, "main", "", Some(String::new()), "");
     assert_eq!((c.right_title.as_str(), c.diffs.len(), c.path.to_str()), ("Local", 0, Some("a.xml")));

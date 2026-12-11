@@ -235,12 +235,7 @@ fn xml_colours() {
     let font = FontId::monospace(13.0);
     let src = "<!-- note -->\n<LinearLayout android:id=\"@+id/a\" style='s'>\n  text\n</LinearLayout>";
     let job = highlight(src, Syntax::Xml, &font);
-    let color_of = |word: &str| {
-        job.sections
-            .iter()
-            .find(|s| &job.text[s.byte_range.start.0..s.byte_range.end.0] == word)
-            .map(|s| s.format.color)
-    };
+    let color_of = |word: &str| section(&job, word);
     assert_eq!(color_of("<!-- note -->"), Some(theme().comment));
     assert_eq!(color_of("<LinearLayout"), Some(theme().type_name));
     assert_eq!(color_of("android:"), Some(theme().keyword));
@@ -289,8 +284,15 @@ fn colour_of(src: &str, syntax: Syntax, needle: &str) -> Color32 {
 }
 
 /// The colour of the section that is exactly `word`.
+/// The colour of the piece that is `word`. In a theme where what follows
+/// or goes before has the same colour they are one piece, which holds it.
 fn section(job: &LayoutJob, word: &str) -> Option<Color32> {
-    job.sections.iter().find(|s| &job.text[s.byte_range.start.0..s.byte_range.end.0] == word).map(|s| s.format.color)
+    let piece = |s: &&eframe::egui::text::LayoutSection| &job.text[s.byte_range.start.0..s.byte_range.end.0];
+    let first = |fits: &dyn Fn(&str) -> bool| job.sections.iter().find(|s| fits(piece(s)));
+    first(&|p| p == word)
+        .or_else(|| first(&|p| p.starts_with(word)))
+        .or_else(|| first(&|p| p.contains(word)))
+        .map(|s| s.format.color)
 }
 
 const ALL: [Syntax; 5] = [Syntax::Kotlin, Syntax::Java, Syntax::Groovy, Syntax::Xml, Syntax::Plain];
@@ -676,7 +678,7 @@ fn plain_text_is_one_colour() {
     assert_eq!(job.sections.len(), 1);
     assert_eq!(job.sections[0].format.color, theme().text);
     assert_eq!(job.sections[0].format.font_id, FontId::monospace(13.0));
-    assert_eq!(job.sections[0].format.line_height, Some((13.0 * LINE_HEIGHT).round()));
+    assert_eq!(job.sections[0].format.line_height, Some((13.0 * line_height()).round()));
     for syntax in ALL {
         assert!(tiled("", syntax, "empty").sections.is_empty());
         assert_eq!(tiled(" \n\t", syntax, "blank").sections.len(), 1);
@@ -1247,4 +1249,25 @@ fn fuzz_unclosed_marks_are_inside_the_text_and_start_what_they_name() {
             }
         }
     }
+}
+
+#[test]
+fn a_name_still_being_typed_after_a_dot_is_not_yet_a_property() {
+    let src = "fun f() {\n    super.onC\n    a.size\n}\n";
+    let font = FontId::monospace(13.0);
+    let at = src.find("onC").unwrap();
+    let mut job = highlight(src, Syntax::Kotlin, &font);
+    assert_eq!(section(&job, "onC"), Some(theme().property));
+    unfinished(&mut job, at);
+    assert_eq!(section(&job, "size"), Some(theme().property), "only the one being typed");
+    let typed = job.sections.iter().find(|s| s.byte_range.start.0 == at).unwrap();
+    assert_eq!(typed.format.color, theme().text);
+    assert_eq!(job.text, src);
+    // Anything that is not a property keeps its colour.
+    let mut job = highlight(src, Syntax::Kotlin, &font);
+    let before: Vec<_> = job.sections.iter().map(|s| s.format.color).collect();
+    for start in [0, src.find("f()").unwrap(), at + 1, src.len(), src.len() + 9] {
+        unfinished(&mut job, start);
+    }
+    assert_eq!(job.sections.iter().map(|s| s.format.color).collect::<Vec<_>>(), before);
 }

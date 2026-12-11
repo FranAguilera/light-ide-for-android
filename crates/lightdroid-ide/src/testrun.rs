@@ -3,6 +3,10 @@
 //! anything else.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+
+/// Whether tests are run from the editor at all: a setting.
+pub static ENABLED: AtomicBool = AtomicBool::new(true);
 
 /// Default command for tests that run on the computer.
 pub const UNIT: &str = "./gradlew {module}:{test} --tests {class}";
@@ -30,6 +34,33 @@ pub fn kind(rel: &str) -> Option<Kind> {
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
     let named = stem.ends_with("Test") || stem.ends_with("Tests");
     (source_set.starts_with("test") || named).then_some(Kind::Unit)
+}
+
+/// The test source set a folder is in, or is: `src/test…` or
+/// `src/androidTest…`, at any depth. With it, the package the folder stands
+/// for, empty for the source set itself and its `kotlin` or `java` folder.
+pub fn folder(path: &Path) -> Option<(Kind, String)> {
+    let parts: Vec<String> = path.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect();
+    // The last one: a project can itself be kept in a folder called `src`.
+    let set = (1..parts.len())
+        .rev()
+        .find(|i| parts[i - 1] == "src" && (parts[*i].starts_with("test") || parts[*i].starts_with("androidTest")))?;
+    let kind = if parts[set].starts_with("androidTest") { Kind::Instrumented } else { Kind::Unit };
+    let package = parts.get(set + 2..).unwrap_or_default().join(".");
+    Some((kind, package))
+}
+
+/// What the tree's menu calls running the tests of a row, when it holds any.
+pub fn run_label(path: &Path, is_dir: bool) -> Option<String> {
+    let name = path.file_name()?.to_string_lossy();
+    if is_dir {
+        folder(path).map(|_| format!("Run 'Tests in '{name}''"))
+    } else {
+        let stem = path.file_stem()?.to_string_lossy();
+        let code = matches!(path.extension().and_then(|e| e.to_str()), Some("kt" | "java"));
+        let named = kind(&name).is_some();
+        (code && (named || path.parent().and_then(folder).is_some())).then(|| format!("Run '{stem}'"))
+    }
 }
 
 /// The directory of the module a file belongs to, relative to the project:
@@ -131,6 +162,34 @@ pub fn class_name(file: &Path, text: &str) -> String {
 /// module is named from its Gradle build ([`gradle_root`]); `{dir}` and
 /// `{file}` are from the project folder.
 pub fn command(template: &str, root: &Path, file: &Path, text: &str) -> String {
+    fill(template, root, file, &class_name(file, text))
+}
+
+/// The command that runs every test under a folder of a test source set,
+/// with what it asks for in place of a class: `package.*`, or `*` for the
+/// whole source set. Nothing when the folder holds no tests, or when the
+/// template names no class, so there is nowhere to say which tests.
+pub fn folder_command(template: &str, root: &Path, dir: &Path) -> Option<(String, String)> {
+    let (_, package) = folder(dir)?;
+    if !template.contains("{class}") {
+        return None;
+    }
+    let tests = if package.is_empty() { "*".to_string() } else { format!("{package}.*") };
+    // On a device the runner takes a package under another name, and
+    // nothing at all for every test.
+    const ON_DEVICE: &str = "RunnerArguments.class={class}";
+    let line = if !template.contains(ON_DEVICE) {
+        fill(template, root, dir, &quoted(&tests))
+    } else if package.is_empty() {
+        let kept: Vec<&str> = template.split(' ').filter(|word| !word.contains(ON_DEVICE)).collect();
+        fill(&kept.join(" "), root, dir, "")
+    } else {
+        fill(&template.replace(ON_DEVICE, "RunnerArguments.package={class}"), root, dir, &quoted(&package))
+    };
+    Some((line, tests))
+}
+
+fn fill(template: &str, root: &Path, file: &Path, class: &str) -> String {
     let dir = module_dir(root, file);
     let dir_text = dir.to_string_lossy().replace('\\', "/");
     let gradle = gradle_root(root, file);
@@ -146,7 +205,7 @@ pub fn command(template: &str, root: &Path, file: &Path, text: &str) -> String {
     template
         .replace("{module}", &quoted(&module))
         .replace("{test}", if android { "testDebugUnitTest" } else { "test" })
-        .replace("{class}", &class_name(file, text))
+        .replace("{class}", class)
         .replace("{dir}", &quoted(&dir_text))
         .replace("{file}", &quoted(&rel))
 }
@@ -222,8 +281,11 @@ fn attr(tag: &str, name: &str) -> Option<String> {
     )
 }
 
-/// The tests of `class` in a JUnit XML report.
+/// The tests of `class` in a JUnit XML report. A `class` that ends in `*`
+/// stands for every class that starts with what is before it, and each test
+/// is then named with its class.
 pub fn parse_report(xml: &str, class: &str) -> Vec<Case> {
+    let many = class.strip_suffix('*');
     let mut cases = Vec::new();
     let mut rest = xml;
     while let Some(at) = rest.find("<testcase ") {
@@ -237,14 +299,18 @@ pub fn parse_report(xml: &str, class: &str) -> Vec<Case> {
             let end = rest[tag_end..].find("</testcase>").map_or(rest.len(), |at| tag_end + at);
             &rest[tag_end..end]
         };
-        if attr(tag, "classname").is_none_or(|c| c == class) {
+        let of = attr(tag, "classname");
+        if of.as_ref().is_none_or(|c| many.map_or(c == class, |start| c.starts_with(start))) {
             let failure = ["<failure", "<error"].iter().find_map(|open| {
                 let from = body.find(open)?;
                 let failure_tag = &body[from..from + body[from..].find('>')?];
                 Some(attr(failure_tag, "message").or_else(|| attr(failure_tag, "type")).unwrap_or_default())
             });
             cases.push(Case {
-                name: attr(tag, "name").unwrap_or_default(),
+                name: match of.as_deref().filter(|_| many.is_some()).and_then(|c| c.rsplit('.').next()) {
+                    Some(short) => format!("{short}.{}", attr(tag, "name").unwrap_or_default()),
+                    None => attr(tag, "name").unwrap_or_default(),
+                },
                 seconds: attr(tag, "time").unwrap_or_default(),
                 failure,
                 skipped: body.contains("<skipped"),
