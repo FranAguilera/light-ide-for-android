@@ -4,9 +4,6 @@ on:
   pull_request:
   push:
     branches: [main]
-  schedule:
-    # Mondays: catches new dependency advisories even when nothing changed.
-    - cron: "0 6 * * 1"
 
 permissions:
   contents: read

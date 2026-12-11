@@ -1,6 +1,9 @@
 # Light IDE for Android
 
 [![CI](https://github.com/FranAguilera/light-ide-for-android/actions/workflows/ci.yml/badge.svg)](https://github.com/FranAguilera/light-ide-for-android/actions/workflows/ci.yml)
+[![Dependency audit](https://github.com/FranAguilera/light-ide-for-android/actions/workflows/audit.yml/badge.svg)](https://github.com/FranAguilera/light-ide-for-android/actions/workflows/audit.yml)
+[![Release](https://img.shields.io/github/v/release/FranAguilera/light-ide-for-android)](https://github.com/FranAguilera/light-ide-for-android/releases/latest)
+[![License](https://img.shields.io/github/license/FranAguilera/light-ide-for-android)](LICENSE)
 
 A small, fast editor and code navigator for Android projects, for macOS. It
 opens big Kotlin and Java repositories in seconds because it never runs a
@@ -16,7 +19,8 @@ to learn.
 
 Opening [Now in Android](https://github.com/android/nowinandroid) with no
 index yet, in real time: the 310 files are indexed before the first second is
-over, then go to class and find usages.
+over, then go to class and find usages. The clip is a GIF at 12 frames a
+second, so the app itself moves more smoothly than it does here.
 
 ![The project opens, "Indexing…" in the status bar turns into "310 files · 37 modules" at once, a class is found by name and opened, and its interface's usages are listed](docs/screenshots/open-project.gif)
 
@@ -25,6 +29,8 @@ over, then go to class and find usages.
 | ![A card under a type name showing its declaration and module](docs/screenshots/hover-card.png) | ![A changed file beside its version on another branch, with the list of changed files on the left](docs/screenshots/compare-branch.png) |
 | Vector drawables and SVG next to their code | Go to class or function |
 | ![A vector drawable's XML beside its picture](docs/screenshots/drawable-preview.png) | ![The go-to-class search box](docs/screenshots/go-to-class.png) |
+| IDE Light | Evergreen, or the colour scheme you use in Android Studio |
+| ![The editor in the IDE Light theme](docs/screenshots/theme-light.png) | ![The editor in the Evergreen theme](docs/screenshots/theme-evergreen.png) |
 
 <sub>The project in the screenshots is [Now in Android](https://github.com/android/nowinandroid) (© Google, Apache 2.0).</sub>
 
@@ -89,8 +95,8 @@ not have to take any of it on trust.
 | Programs it starts | The project's `./gradlew` (or the command you configured) for Install and Test; `adb`, `emulator` and `aapt2` from the Android SDK; `git` to read committed files, branches and what is ignored, never to fetch or push; macOS `open` for Reveal in Finder, Open in Terminal and Open in Android Studio. | Search the code for `Command::new`. |
 | Files it reads outside the project | Only when you open **Import Colour Scheme…**: the names of the colour scheme files in the settings folders of Android Studio and IntelliJ IDEA, and the one you pick. | Search the code for `schemes_in_ides`. |
 | Git | Local only. Branches and commits are compared as they are on this Mac; remote branches are not listed. | |
-| Supply chain | You build it yourself from source. Every dependency is pinned by version and checksum in `Cargo.lock`, and checked against the [RustSec advisory database](https://rustsec.org) on every pull request and every merge to `main`. The same check also runs once a week, to catch advisories published when nothing changed. | The CI badge at the top, or `cargo audit` locally. |
-| Releases | A release is the tagged source and its notes; no built app is attached. The release build, which proves the tag compiles, downloads its dependencies first and then compiles with the network refused. | [Checking that a build was not tampered with](#checking-that-a-build-was-not-tampered-with) |
+| Supply chain | You build it yourself from source. Every dependency is pinned by version and checksum in `Cargo.lock`, and checked against the [RustSec advisory database](https://rustsec.org) on every pull request and every merge to `main`. The same check also runs once a week, to catch advisories published when nothing changed. | The **Dependency audit** badge at the top, or `cargo audit` locally. |
+| Releases | A release is the tagged source and its notes; no built app is attached. With it come the source as an archive, the list of every dependency (an SPDX SBOM), their SHA-256 checksums, and GitHub's signed statement that the archive was made by this repository's release workflow. The release build, which proves the tag compiles, downloads its dependencies first and then compiles with the network refused. | [Checking that a build was not tampered with](#checking-that-a-build-was-not-tampered-with) |
 | Updates | None are downloaded. You update by pulling the repository and running `./install.sh`, or with `brew upgrade`. | |
 
 Gradle, adb and the emulator use the network as they always do.
@@ -119,10 +125,12 @@ project, and `lightdroid` alone reopens the last one.
 ### With Homebrew
 
 The repository is its own tap. Homebrew builds the tagged source on your Mac,
-so nothing prebuilt is downloaded. It is the heavier way in: Homebrew installs
-its Rust toolchain for the build, with the packages that needs (LLVM among
-them), and asks for up-to-date Xcode Command Line Tools. `./install.sh` above
-needs only Rust.
+so no prebuilt app is downloaded. The formula names the release's tag and the
+commit it is on, and Homebrew refuses the tag if it has been moved. The
+compiler is the Rust version pinned in `rust-toolchain.toml`, the same one
+`./install.sh` and CI use: Homebrew installs `rustup`, which fetches and
+verifies that version into the build folder. It also asks for up-to-date
+Xcode Command Line Tools. `./install.sh` above needs only Rust.
 
 ```bash
 brew tap franaguilera/lightdroid https://github.com/FranAguilera/light-ide-for-android
@@ -213,10 +221,10 @@ tests), Copy Path, Reveal in Finder and Rename File. A file shows in one pane
 at a time; clicking a pane, or the tab of its file, moves the keyboard there.
 
 There are three colour themes under ⚙ Settings (also **Settings…**, ⌘, in the
-menu bar). **IDE Dark**, the one it starts with, and **IDE Light** follow the
-classic dark and light colours of JetBrains-style IDEs. **Evergreen**, the
-one in the screenshots above, has One Dark's colours with green properties,
-set in Monaco with more room between the lines.
+menu bar). **IDE Dark**, the one it starts with and the one in the
+screenshots above, and **IDE Light** follow the classic dark and light
+colours of JetBrains-style IDEs. **Evergreen** has One Dark's colours with
+green properties, set in Monaco with more room between the lines.
 
 **Import Colour Scheme…** there takes an `.icls` editor colour scheme from
 Android Studio or IntelliJ IDEA: the schemes found on this Mac are listed by
@@ -355,19 +363,22 @@ Everything is built on your own machine; CI only repeats the same steps.
 | `./install.sh` | Builds the release binaries and installs `lightdroid` and the app |
 | `./bundle.sh` | Wraps a built editor binary in the macOS app bundle; used by `install.sh`, the release workflow and the Homebrew formula |
 | `./check.sh` | Format, lint, tests and (if `cargo-audit` is installed) dependency advisories |
-| `./release.sh minor` | Raises the version (`patch`, `minor`, `major`, or an exact one such as `0.2.0`), moves the **Unreleased** notes in `CHANGELOG.md` under it, points the Homebrew formula at the new tag, runs `check.sh`, commits and tags, then runs `install.sh`. It does not push |
+| `./release.sh minor` | Raises the version (`patch`, `minor`, `major`, or an exact one such as `0.2.0`), moves the **Unreleased** notes in `CHANGELOG.md` under it, runs `check.sh`, commits and tags, points the Homebrew formula at the new tag and its commit in a second commit, then runs `install.sh`. It does not push |
 | `./changelog.sh` | Used by the release: `stamp` a version, or print its `notes` |
 
 On GitHub, every pull request and every push to `main` runs `./check.sh`
-(`.github/workflows/ci.yml`), dependency advisories included. It also runs
-once a week, so an advisory published while nothing changes is still seen.
+(`.github/workflows/ci.yml`), dependency advisories included. The advisories
+alone are also checked on every push to `main` and once a week
+(`.github/workflows/audit.yml`), so one published while nothing changes is
+still seen, and has a badge of its own at the top.
 
 To release, open **Actions → Release → Run workflow** on GitHub, on `main`,
 and choose `patch`, `minor` or `major` (`.github/workflows/release.yml`). It
 runs `release.sh` there, builds the app, and only if everything passed pushes
 the tag and creates the release page, with that version's section of
 [CHANGELOG.md](CHANGELOG.md) as the notes. It then opens a pull request,
-"Release x.y.z", that brings the version bump to `main`: merge it with a
+"Release x.y.z", that brings the version bump, and the Homebrew formula
+pointed at the new tag and its commit, to `main`: merge it with a
 merge commit, since Homebrew reads the formula from `main`. When you change
 something, add a line under **Unreleased** there; a release with nothing
 listed is refused. Running `./release.sh` on a Mac and pushing the tag does
@@ -378,7 +389,7 @@ the same through the same workflow.
 The release is the source, and the strongest check is to build it yourself:
 `./install.sh` and Homebrew both compile the tagged commit on your machine.
 What goes into that build is fixed: the Rust version in `rust-toolchain.toml`
-(used by `install.sh` and CI; Homebrew uses its own Rust), and every dependency
+(used by `install.sh`, CI and the Homebrew formula), and every dependency
 at the exact version and checksum recorded in `Cargo.lock`, which the build
 refuses to change (`--locked`). The release workflow goes one step further:
 it downloads the dependencies first, then builds with the network refused
@@ -386,7 +397,29 @@ it downloads the dependencies first, then builds with the network refused
 
 A release has no app to download: macOS refuses to open a downloaded app
 that Apple has not signed off, and one built on your own Mac opens without
-that question.
+that question. No checksum of a built app is published either: two Macs do
+not produce the same bytes, so it would match nobody's build.
+
+What a release does carry can be checked without trusting its page. With the
+[GitHub CLI](https://cli.github.com), for version 0.4.0:
+
+```bash
+gh release download v0.4.0 -R FranAguilera/light-ide-for-android
+```
+
+```bash
+shasum -a 256 -c checksums.txt
+```
+
+```bash
+gh attestation verify light-ide-for-android-0.4.0.tar.gz -R FranAguilera/light-ide-for-android
+```
+
+The first fetches the source archive, `light-ide-for-android-0.4.0.spdx.json`
+(every dependency with its version and licence) and `checksums.txt`. The last
+asks GitHub's public record whether that exact archive was made by this
+repository's release workflow. The Homebrew formula has a check of its own:
+it names the commit the tag must be on.
 
 To sign a build with your own Developer ID, name the identity when installing,
 then notarize the app with Apple's `notarytool`:

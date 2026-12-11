@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Cuts a release on this machine: sets the version, moves the "Unreleased"
 # notes in CHANGELOG.md under it, runs every check, commits and tags, then
+# points the Homebrew formula at the tagged commit in a second commit, and
 # builds and installs the app.
 # Nothing is pushed; the last lines say how.
 #
@@ -43,14 +44,23 @@ fi
 sed -i.bak -E "s/^version = \"[^\"]+\"/version = \"$version\"/" Cargo.toml
 rm Cargo.toml.bak
 cargo metadata --format-version 1 >/dev/null   # brings Cargo.lock in line
-# The Homebrew formula builds the tag this release creates.
-sed -i.bak -E "s/tag: \"v[^\"]+\"/tag: \"$tag\"/" Formula/lightdroid.rb
-rm Formula/lightdroid.rb.bak
 
 ./check.sh
 
 git commit -am "Release $version"
 git tag -a "$tag" -m "Light IDE for Android $version"
+
+# The Homebrew formula builds the tag this release creates, and names the
+# commit the tag is on, so a tag moved afterwards is refused. A commit cannot
+# hold its own id, so this is a commit of its own, after the tagged one.
+commit=$(git rev-parse "$tag^{commit}")
+sed -i.bak -E "s/tag: \"v[^\"]+\"/tag: \"$tag\"/; s/revision: \"[0-9a-f]+\"/revision: \"$commit\"/" Formula/lightdroid.rb
+rm Formula/lightdroid.rb.bak
+if ! grep -q "tag: \"$tag\"" Formula/lightdroid.rb || ! grep -q "revision: \"$commit\"" Formula/lightdroid.rb; then
+    echo "Formula/lightdroid.rb was not brought to $tag ($commit)." >&2
+    exit 1
+fi
+git commit -am "Point the Homebrew formula at $tag"
 if [ -n "${RELEASE_CI:-}" ]; then
     exit 0
 fi
