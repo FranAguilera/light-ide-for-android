@@ -5,6 +5,7 @@ use crate::fileops;
 use crate::highlight::{self, Syntax};
 use crate::markdown;
 use crate::preview;
+use crate::problems;
 use crate::scope;
 use crate::testrun;
 use crate::theme::{self, theme};
@@ -37,6 +38,57 @@ fn hash_of(text: &str) -> u64 {
     text.hash(&mut h);
     h.finish()
 }
+
+/// The red underlines of a file, and what they are worked out from.
+#[derive(Default)]
+struct Problems {
+    /// Whether the parser can be believed on this file. Known once git has
+    /// said what the committed version is: when the parser already faults
+    /// that one, which compiles, its marks here would be false alarms.
+    /// Unpaired brackets are marked whatever this says.
+    believed: Option<bool>,
+    /// The hash of the text last seen, and when it changed.
+    seen: (u64, f64),
+    /// The syntax marks for the text with this hash.
+    syntax: Option<(u64, Vec<Underline>)>,
+    /// What the last build said about this file.
+    build: Vec<problems::BuildError>,
+    /// Where those are in the text with this hash.
+    built: Option<(u64, Vec<Underline>)>,
+}
+
+/// One underline: a char range, the line it is on (from 0), what to say.
+struct Underline {
+    range: (usize, usize),
+    line: usize,
+    message: String,
+}
+
+fn marks_of(list: &Option<(u64, Vec<Underline>)>) -> &[Underline] {
+    list.as_ref().map(|(_, marks)| marks.as_slice()).unwrap_or_default()
+}
+
+fn underlines(text: &str, marks: Vec<problems::Mark>) -> Vec<Underline> {
+    let ranges: Vec<_> = marks.iter().map(|m| m.range.clone()).collect();
+    let chars = char_ranges(text, &ranges);
+    let (mut line, mut at) = (0, 0);
+    marks
+        .into_iter()
+        .zip(chars)
+        .map(|(mark, range)| {
+            line += text.as_bytes()[at..mark.range.start].iter().filter(|b| **b == b'\n').count();
+            at = mark.range.start;
+            Underline { range, line, message: mark.message }
+        })
+        .collect()
+}
+
+/// How long the text has to be left alone before its syntax is marked:
+/// half a statement is not a mistake while it is being typed.
+const SYNTAX_PAUSE: f64 = 0.8;
+
+/// No more build errors than this are kept.
+const MOST_BUILD_ERRORS: usize = 500;
 
 struct Buffer {
     path: PathBuf,
@@ -85,6 +137,7 @@ struct Buffer {
     /// for the text with this hash and the cursor at this char.
     same: Option<SameName>,
     hover: Hover,
+    problems: Problems,
     /// Something to say at the cursor: the text, the cursor's char when it
     /// was said, and when it goes (0 until it has been shown).
     note: Option<(String, usize, f64)>,
@@ -271,7 +324,10 @@ impl LogcatView {
             let hit = match term {
                 LogTerm::Text(t) => process.contains(t) || tag.contains(t) || message.contains(t),
                 LogTerm::Tag(t) => tag.contains(t),
-                LogTerm::Package(t) if t == "mine" => self.app.as_ref().is_some_and(|app| is_app(&process, app)),
+                // By the name as the device spells it: an id can have capitals.
+                LogTerm::Package(t) if t == "mine" => {
+                    self.app.as_ref().is_some_and(|app| is_app(self.process(line.pid), app))
+                }
                 LogTerm::Package(t) => process.contains(t),
                 LogTerm::Message(t) => message.contains(t),
                 LogTerm::Crash => android::is_crash(line.level, parts.as_ref().map_or("", |p| p.tag)),
@@ -522,6 +578,8 @@ pub struct App {
 
     bottom: BottomTab,
     log: Vec<String>,
+    /// The errors the last build printed about source files.
+    build_errors: Vec<problems::BuildError>,
     find_title: String,
     /// What the Find rows were looked up for, lit up in each row.
     find_needle: String,
@@ -648,6 +706,7 @@ impl App {
             index_status: String::new(),
             bottom: BottomTab::Build,
             log: Vec::new(),
+            build_errors: Vec::new(),
             find_title: String::new(),
             find_needle: String::new(),
             find_rows: Vec::new(),
@@ -847,6 +906,10 @@ impl App {
             }
             return;
         }
+        if self.root.as_deref().is_some_and(|root| leads_outside(root, path)) {
+            self.push_log(format!("{} is a link that leads outside the project: not opened", path.display()));
+            return;
+        }
         // A PNG has a tab like any file, with the picture where the text would be.
         let mut bitmap = None;
         if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")) {
@@ -879,6 +942,13 @@ impl App {
         let rel = self.rel(path);
         // Git can be slow in a big repository, so it is asked in the background.
         let base = None;
+        let mut problems = Problems {
+            build: self.build_errors.iter().filter(|e| e.path == path).cloned().collect(),
+            ..Default::default()
+        };
+        for error in &mut problems.build {
+            error.text = problems::line_text(&text, error.line);
+        }
         if !is_picture {
             self.fetch_base(path);
         }
@@ -908,6 +978,7 @@ impl App {
             scroll_to: None,
             same: None,
             hover: Hover::default(),
+            problems,
             note: None,
             kept: (0, 0),
         });
@@ -934,7 +1005,24 @@ impl App {
         if let Some(choices) = android::ambiguous_task(&line) {
             self.task_choices = Some(choices);
         }
+        if let Some(mut error) = problems::build_error(&line).filter(|_| self.build_errors.len() < MOST_BUILD_ERRORS) {
+            self.build_errors.push(error.clone());
+            if let Some(buf) = self.tabs.iter_mut().find(|b| b.path == error.path) {
+                error.text = problems::line_text(&buf.text, error.line);
+                buf.problems.build.push(error);
+                buf.problems.built = None;
+            }
+        }
         self.push_log(line);
+    }
+
+    /// A new build starts: what the last one said no longer holds.
+    fn forget_build_errors(&mut self) {
+        self.build_errors.clear();
+        for buf in &mut self.tabs {
+            buf.problems.build.clear();
+            buf.problems.built = None;
+        }
     }
 
     fn push_log(&mut self, line: String) {
@@ -1063,6 +1151,8 @@ impl App {
                 }
                 Msg::Base(path, base) => {
                     if let Some(buf) = self.tabs.iter_mut().find(|b| b.path == path) {
+                        buf.problems.believed = Some(base.as_deref().is_none_or(|b| !problems::faulted(b, buf.syntax)));
+                        buf.problems.syntax = None;
                         buf.base = base;
                         buf.changes = None;
                     }
@@ -1137,6 +1227,7 @@ impl App {
         }
         self.save_all();
         self.log.clear();
+        self.forget_build_errors();
         self.task_choices = None;
         self.show_tool(BottomTab::Build);
         self.last_run_ok = None;
@@ -1234,6 +1325,7 @@ impl App {
             let _ = buf.save();
         }
         self.log.clear();
+        self.forget_build_errors();
         self.task_choices = None;
         self.show_tool(BottomTab::Build);
         self.last_run_ok = None;
@@ -2460,8 +2552,7 @@ impl App {
         }
         if kind == NewKind::Directory {
             // `a.b.c` under a source root is a package: nested folders.
-            let nested = if fileops::package_of(dir).is_some() { name.replace('.', "/") } else { name.to_string() };
-            let target = dir.join(nested);
+            let target = dir.join(fileops::directory(name, fileops::package_of(dir).is_some())?);
             if target.exists() {
                 return Err(format!("{} already exists", target.display()));
             }
@@ -3673,6 +3764,7 @@ impl App {
         match self.bottom {
             BottomTab::Build => {
                 let mut copy = None;
+                let mut open_error = None;
                 egui::ScrollArea::both().id_salt("log").auto_shrink(false).stick_to_bottom(true).show_rows(
                     ui,
                     row_h,
@@ -3698,7 +3790,23 @@ impl App {
                             } else {
                                 theme().text
                             };
-                            ui.label(RichText::new(line).monospace().color(color)).context_menu(|ui| {
+                            // An error about a file of the project opens it there.
+                            let place = problems::build_error(line)
+                                .filter(|e| self.root.as_ref().is_some_and(|root| e.path.starts_with(root)));
+                            let mut shown = RichText::new(line).monospace().color(color);
+                            let mut label = egui::Label::new(shown.clone());
+                            if place.is_some() {
+                                shown = shown.underline();
+                                label = egui::Label::new(shown).sense(Sense::click());
+                            }
+                            let mut row = ui.add(label);
+                            if let Some(error) = place {
+                                row = row.on_hover_cursor(egui::CursorIcon::PointingHand);
+                                if row.clicked() {
+                                    open_error = Some((error.path, error.line, error.col.unwrap_or(1)));
+                                }
+                            }
+                            row.context_menu(|ui| {
                                 if ui.button("Copy Line").clicked() {
                                     copy = Some(line.clone());
                                     ui.close();
@@ -3713,6 +3821,9 @@ impl App {
                 );
                 if let Some(text) = copy {
                     ui.ctx().copy_text(text);
+                }
+                if let Some((path, line, col)) = open_error {
+                    self.open_file(&path, Some((line, col)));
                 }
             }
             BottomTab::Logcat => self.logcat_rows(ui, row_h),
@@ -4005,11 +4116,13 @@ impl App {
         let Some(here) = self.tabs.get(self.active).and_then(|b| b.path.parent().map(Path::to_path_buf)) else {
             return;
         };
-        if !file.is_empty() {
-            let target = here.join(file);
-            if target.is_file() {
-                self.open_file(&target, None);
-            }
+        // A document only gets to open files of its own project.
+        let within = self.root.clone().unwrap_or_else(|| here.clone());
+        match link_target(&within, &here, file) {
+            Some(target) if target.is_file() => self.open_file(&target, None),
+            Some(_) => {}
+            None if file.is_empty() => {}
+            None => self.push_log(format!("Link not followed, it leaves the project: {url}")),
         }
     }
 
@@ -4886,6 +4999,7 @@ fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, size: f32) -> Option<Nav> {
         scroll_to,
         same,
         hover,
+        problems,
         note,
         kept,
         ..
@@ -5048,8 +5162,60 @@ fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, size: f32) -> Option<Nav> {
             // A card for the name the pointer rests on.
             let (pointer, pressed, still) =
                 ui.input(|i| (i.pointer.hover_pos(), i.pointer.any_down(), i.pointer.time_since_last_movement()));
+
+            // Red underlines: what the last build said, and where the text
+            // is not valid syntax once it has been left alone for a moment.
+            let now = ui.input(|i| i.time);
+            if problems.seen.0 != text_hash {
+                // A file just opened has not been typed in: no wait.
+                let since = if problems.seen.0 == 0 { now - SYNTAX_PAUSE } else { now };
+                problems.seen = (text_hash, since);
+            }
+            if problems.built.as_ref().is_none_or(|(h, _)| *h != text_hash) {
+                problems.built = Some((text_hash, underlines(text, problems::build_marks(text, &problems.build))));
+            }
+            let rested = now - problems.seen.1;
+            if problems.syntax.as_ref().is_none_or(|(h, _)| *h != text_hash) {
+                if rested >= SYNTAX_PAUSE {
+                    let believed = problems.believed == Some(true);
+                    // The committed version, once it is known to be sound.
+                    let base = base.as_deref().filter(|_| believed);
+                    let marks = problems::syntax_marks(text, syntax, believed, base);
+                    problems.syntax = Some((text_hash, underlines(text, marks)));
+                } else {
+                    problems.syntax = None;
+                    ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(SYNTAX_PAUSE - rested + 0.02));
+                }
+            }
+            let marked = || marks_of(&problems.built).iter().chain(marks_of(&problems.syntax));
+            let mut said: Option<(egui::Rect, &str)> = None;
+            for mark in marked() {
+                let rect = word_rect(mark.range.0, mark.range.1);
+                if !clip.intersects(rect) {
+                    continue;
+                }
+                squiggle(ui.painter(), rect, theme().red);
+                if said.is_none() && pointer.is_some_and(|p| rect.expand(2.0).contains(p)) && !pressed {
+                    said = Some((rect, &mark.message));
+                }
+            }
+            if let Some((rect, message)) = said.filter(|_| out.response.response.hovered()) {
+                egui::Area::new(id.with("problem"))
+                    .order(egui::Order::Tooltip)
+                    .fixed_pos(rect.left_bottom() + egui::vec2(0.0, 4.0))
+                    .interactable(false)
+                    .show(ui.ctx(), |ui| {
+                        egui::Frame::popup(ui.style()).show(ui, |ui| {
+                            ui.set_max_width(520.0);
+                            ui.label(RichText::new(message).color(theme().red).size(size * 0.9));
+                        });
+                    });
+            }
+            let on_problem = said.is_some();
+            let marked_lines: Vec<usize> = marked().map(|m| m.line).collect();
+
             let over = pointer
-                .filter(|p| out.response.response.hovered() && !pressed && !edited && clip.contains(*p))
+                .filter(|p| out.response.response.hovered() && !pressed && !edited && !on_problem && clip.contains(*p))
                 .and_then(|p| {
                     let at = usize::from(out.galley.cursor_from_pos(p - out.galley_pos).index);
                     let (a, b) = word_range(text, at)?;
@@ -5104,7 +5270,6 @@ fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, size: f32) -> Option<Nav> {
 
             // What a lookup had to say, under the cursor, for a few seconds
             // or until the cursor moves.
-            let now = ui.input(|i| i.time);
             if let Some((_, _, until)) = note.as_mut().filter(|n| n.2 == 0.0) {
                 *until = now + 6.0;
             }
@@ -5141,7 +5306,13 @@ fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, size: f32) -> Option<Nav> {
                     Align2::RIGHT_TOP,
                     (i + 1).to_string(),
                     FontId::monospace(size * 0.92),
-                    if current { theme().text } else { theme().line_number },
+                    if marked_lines.contains(&i) {
+                        theme().red
+                    } else if current {
+                        theme().text
+                    } else {
+                        theme().line_number
+                    },
                 );
                 // What changed since the last commit: green for new lines,
                 // orange for edited ones and where lines were removed.
@@ -5564,7 +5735,47 @@ fn in_project(rel: &str) -> bool {
     !rel.is_empty() && Path::new(rel).components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
 }
 
+/// Whether `path`, a file of the project by its name, is in truth somewhere
+/// else: a symbolic link, or inside a linked folder, that points out of
+/// `root`. A cloned project could carry one to any file on the machine.
+fn leads_outside(root: &Path, path: &Path) -> bool {
+    path.starts_with(root) && path.canonicalize().is_ok_and(|real| !real.starts_with(root))
+}
+
+/// Where a link in a document in `here` leads, when that is inside `within`.
+/// Worked out from the names alone: `..` may climb, but not out.
+fn link_target(within: &Path, here: &Path, link: &str) -> Option<PathBuf> {
+    use std::path::Component;
+    if link.is_empty() {
+        return None;
+    }
+    let mut target = PathBuf::new();
+    for part in here.join(link).components() {
+        match part {
+            Component::ParentDir => {
+                if !target.pop() {
+                    return None;
+                }
+            }
+            Component::CurDir => {}
+            other => target.push(other),
+        }
+    }
+    target.starts_with(within).then_some(target)
+}
+
 /// Byte ranges, in ascending order, as char ranges.
+/// A wavy line along the bottom of `rect`: something is wrong here.
+fn squiggle(painter: &egui::Painter, rect: egui::Rect, color: Color32) {
+    const STEP: f32 = 2.0;
+    let y = rect.bottom() - 1.5;
+    let width = rect.width().max(STEP * 2.0);
+    let points: Vec<egui::Pos2> = (0..=(width / STEP).ceil() as usize)
+        .map(|i| egui::pos2(rect.left() + i as f32 * STEP, if i % 2 == 0 { y + 1.2 } else { y - 1.2 }))
+        .collect();
+    painter.add(egui::Shape::line(points, egui::Stroke::new(1.0, color)));
+}
+
 fn char_ranges(text: &str, bytes: &[std::ops::Range<usize>]) -> Vec<(usize, usize)> {
     let (mut chars, mut at) = (0, 0);
     let mut count_to = |to: usize| {
@@ -6516,211 +6727,5 @@ fn setup_style(ctx: &egui::Context, saved: Option<String>) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reads_changed_files() {
-        let files = parse_name_status("M\0app/a.kt\0A\0app/new file.kt\0D\0gone.kt\0T\0link\0");
-        let expected = [('M', "app/a.kt"), ('A', "app/new file.kt"), ('D', "gone.kt"), ('M', "link")];
-        assert_eq!(files, expected.map(|(status, path)| (status, path.to_string())));
-        assert!(parse_name_status("").is_empty());
-    }
-
-    #[test]
-    fn log_filter() {
-        use LogTerm::*;
-        assert_eq!(
-            log_terms("Tuner -chatty tag:Audio is:crash package:mine tag:"),
-            vec![
-                (false, Text("tuner".into())),
-                (true, Text("chatty".into())),
-                (false, Tag("audio".into())),
-                (false, Crash),
-                (false, Package("mine".into())),
-            ]
-        );
-        let mut log = LogcatView { app: Some("dev.app".into()), ..Default::default() };
-        log.push(vec![
-            "12-10 01:23:45.678   500   501 I ActivityManager: Start proc 900:dev.app.debug/u0a1 for top-activity"
-                .into(),
-            "12-10 01:23:45.700   900   901 D Tuner   : pitch 440".into(),
-            "12-10 01:23:45.800   900   901 E AndroidRuntime: FATAL EXCEPTION: main".into(),
-            "12-10 01:23:45.900   777   778 E AndroidRuntime: FATAL EXCEPTION: other".into(),
-        ]);
-        // Only the app's own lines, named from the system's start line.
-        assert_eq!(log.shown, vec![1, 2]);
-        assert_eq!(log.unknown, vec![500, 777]);
-        let shown = |log: &mut LogcatView, filter: &str, all: bool| {
-            (log.filter, log.all_apps) = (filter.to_string(), all);
-            log.refilter();
-            log.shown.clone()
-        };
-        assert_eq!(shown(&mut log, "is:crash", false), vec![2]);
-        assert_eq!(shown(&mut log, "is:crash", true), vec![2, 3]);
-        assert_eq!(shown(&mut log, "-is:crash", false), vec![1]);
-        assert_eq!(shown(&mut log, "tuner 440", true), vec![1]);
-        assert_eq!(shown(&mut log, "package:mine -tag:tuner", true), vec![2]);
-        assert_eq!(shown(&mut log, "-package:mine", false), vec![0, 3]);
-        log.asking = std::mem::take(&mut log.unknown);
-        log.name_processes(vec![(500, "system_server".into())]);
-        assert_eq!((log.process(500), log.process(777)), ("system_server", ""));
-        assert!(is_app("dev.app:sync", "dev.app") && !is_app("dev.apple", "dev.app"));
-        let row = log_row(&log.lines[1].text, "dev.app.debug");
-        assert_eq!(row, format!("12-10 01:23:45.700  D  {:<28}  Tuner: pitch 440", "dev.app.debug"));
-        assert!(log_row(&log.lines[3].text, "").contains("pid 777"));
-    }
-
-    #[test]
-    fn index_paths_stay_in_the_project() {
-        assert!(in_project("app/src/main/Foo.kt"));
-        assert!(in_project("./settings.gradle.kts"));
-        for rel in ["", "/etc/hosts", "../other/Foo.kt", "app/../../Foo.kt", "~/../x"] {
-            assert!(!in_project(rel), "{rel}");
-        }
-    }
-
-    #[test]
-    fn enter_before_a_closing_bracket() {
-        let press = |text: &str, at: usize| {
-            let (insert, closing, e) = enter_edit(text, Syntax::Kotlin, at, at);
-            format!("{}{insert}|{closing}{}", &text[..at], &text[e..])
-        };
-        // The case from the editor: `)` right before the `}`.
-        let text = "    if (a != B.C) {\n        throw D(E.F)}\n";
-        let at = text.find(")}").unwrap() + 1;
-        assert_eq!(press(text, at), "    if (a != B.C) {\n        throw D(E.F)\n    |}\n");
-        let spaced = "    if (a) {\n        b()  }\n";
-        assert_eq!(press(spaced, spaced.find("  }").unwrap()), "    if (a) {\n        b()\n    |}\n");
-        // A call's own bracket, to the level of the call.
-        let call = "    foo(\n        a, b)\n";
-        assert_eq!(press(call, call.find("b)").unwrap() + 1), "    foo(\n        a, b\n    |)\n");
-        // Between a fresh pair, and with no bracket ahead, as before.
-        assert_eq!(press("    f {}", 7), "    f {\n        |\n    }");
-        assert_eq!(press("    val a = 1", 13), "    val a = 1\n    |");
-    }
-
-    #[test]
-    fn branches_are_read_from_refs() {
-        let refs = "refs/heads/main\nrefs/remotes/origin/HEAD\nrefs/remotes/origin/main\nrefs/heads/fix/login\n";
-        assert_eq!(
-            parse_branches(refs),
-            [("main".to_string(), false), ("origin/main".to_string(), true), ("fix/login".to_string(), false)]
-        );
-    }
-
-    #[test]
-    fn shift_twice_opens_search() {
-        let shift = |down: bool| {
-            let mods = Modifiers { shift: down, ..Default::default() };
-            let key = egui::Event::Key {
-                key: Key::ShiftLeft,
-                physical_key: None,
-                pressed: down,
-                repeat: false,
-                modifiers: mods,
-            };
-            [key, egui::Event::ModifiersChanged(mods)]
-        };
-        let tap = || [shift(true), shift(false)].concat();
-        let (mut down, mut last) = (false, None);
-        assert!(!double_shift(&tap(), &mut down, &mut last));
-        assert!(double_shift(&tap(), &mut down, &mut last));
-        // Both taps arriving in one frame count too.
-        assert!(double_shift(&[tap(), tap()].concat(), &mut down, &mut last));
-        // Shift, a letter, Shift is typing, not a double tap.
-        let (mut down, mut last) = (false, None);
-        double_shift(&tap(), &mut down, &mut last);
-        double_shift(&[egui::Event::Text("a".into())], &mut down, &mut last);
-        assert!(!double_shift(&tap(), &mut down, &mut last));
-    }
-
-    #[test]
-    fn ligatures_are_renamed() {
-        // One table, GSUB at 28, whose feature list at 28 + 10 has three features.
-        let mut font = vec![0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0];
-        font.extend_from_slice(b"GSUB");
-        font.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 28, 0, 0, 0, 40]);
-        font.extend_from_slice(&[0, 1, 0, 0, 0, 0, 0, 10, 0, 0]);
-        font.extend_from_slice(&[0, 3]);
-        for tag in [b"calt", b"case", b"liga"] {
-            font.extend_from_slice(tag);
-            font.extend_from_slice(&[0, 0]);
-        }
-        without_ligatures(&mut font);
-        assert_eq!(&font[40..44], b"cal0");
-        assert_eq!(&font[46..50], b"case");
-        assert_eq!(&font[52..56], b"lig0");
-        // Too short to be a font: left alone, no panic.
-        without_ligatures(&mut [0, 1, 0, 0, 0, 9]);
-    }
-
-    #[test]
-    fn watched_paths() {
-        let yes = [
-            "app/src/main/java/a/Foo.kt",
-            "build.gradle.kts",
-            ".git/HEAD",
-            ".git/refs/heads/main",
-            "app/src/main/java/a/build/Foo.kt",
-        ];
-        let no = [
-            "app/build/tmp/x.class",
-            ".lightdroid/index.db-wal",
-            ".git/index.lock",
-            ".git/objects/ab/cd",
-            ".gradle/8.0/x",
-            "bazel-out/k8/x",
-        ];
-        for path in yes {
-            assert!(worth_watching(Path::new(path)), "{path}");
-        }
-        for path in no {
-            assert!(!worth_watching(Path::new(path)), "{path}");
-        }
-    }
-
-    #[test]
-    fn cursor_maths() {
-        let text = "ab\ncdé f\n\nxyz";
-        assert_eq!(line_col(text, 0), (1, 1));
-        assert_eq!(line_col(text, 3), (2, 1));
-        assert_eq!(line_col(text, 6), (2, 4));
-        assert_eq!(char_index(text, 2, 1), 3);
-        assert_eq!(char_index(text, 2, 99), 8);
-        assert_eq!(char_index(text, 4, 2), 11);
-        assert_eq!(char_index(text, 99, 1), text.chars().count());
-        for i in 0..text.chars().count() {
-            let (l, c) = line_col(text, i);
-            assert_eq!(char_index(text, l, c), i);
-        }
-        assert_eq!(word_at(text, 4).as_deref(), Some("cdé"));
-        assert_eq!(word_at(text, 6).as_deref(), Some("cdé"));
-        assert_eq!(word_at(text, 9), None);
-        assert_eq!(word_at("foo.bar_baz(1)", 5).as_deref(), Some("bar_baz"));
-        assert_eq!(word_at("x = 42", 5), None);
-    }
-
-    #[test]
-    fn file_matching() {
-        let files: Vec<String> = [
-            "app/src/main/java/a/UserProfileViewModel.kt",
-            "app/src/test/java/a/UserProfileViewModelTest.kt",
-            "app/src/main/res/layout/fragment_settings.xml",
-            "app/build.gradle",
-            "settings.gradle",
-            "feature/pay/build.gradle",
-        ]
-        .map(String::from)
-        .to_vec();
-        let found = |q: &str| -> Vec<&str> {
-            match_files(&files, q, 10).into_iter().map(|s| s.rsplit('/').next().unwrap()).collect()
-        };
-        assert_eq!(found("userprofileviewmodel"), ["UserProfileViewModel.kt", "UserProfileViewModelTest.kt"]);
-        assert_eq!(found("fragment_s"), ["fragment_settings.xml"]);
-        assert_eq!(found("upvm")[0], "UserProfileViewModel.kt");
-        assert_eq!(found("build.gradle").len(), 2);
-        assert_eq!(match_files(&files, "pay/build", 10), [&files[5]]);
-        assert!(found("zzz").is_empty() && found("").is_empty());
-    }
-}
+#[path = "./app_test.rs"]
+mod app_test;

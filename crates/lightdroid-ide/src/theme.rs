@@ -283,27 +283,5 @@ fn apply(ctx: &egui::Context) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn keys_are_distinct_and_the_first_is_the_default() {
-        assert_eq!(ALL[0].key, "default");
-        for (i, a) in ALL.iter().enumerate() {
-            assert!(ALL.iter().skip(i + 1).all(|b| b.key != a.key && b.name != a.name));
-        }
-    }
-
-    /// Code has to stay readable on its background in every theme.
-    #[test]
-    fn text_contrasts_with_the_editor() {
-        let luma = |c: Color32| 0.299 * c.r() as f32 + 0.587 * c.g() as f32 + 0.114 * c.b() as f32;
-        for t in ALL {
-            let bg = luma(t.bg_editor);
-            for c in [t.text, t.keyword, t.string, t.number, t.function, t.type_name, t.property, t.parameter] {
-                assert!((luma(c) - bg).abs() > 60.0, "{}: {c:?}", t.name);
-            }
-            assert_eq!(luma(t.text) > bg, t.dark, "{}", t.name);
-        }
-    }
-}
+#[path = "./theme_test.rs"]
+mod theme_test;

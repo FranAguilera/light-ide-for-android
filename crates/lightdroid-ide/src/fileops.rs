@@ -1,7 +1,7 @@
 //! What "New" in the project tree writes: file names and starting contents.
 
 use crate::tree::NewKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub fn label(kind: NewKind) -> &'static str {
     match kind {
@@ -35,6 +35,20 @@ pub fn package_of(dir: &Path) -> Option<String> {
     let parts: Vec<String> = dir.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect();
     let root = parts.iter().rposition(|p| p == "java" || p == "kotlin")?;
     parts[..root].iter().any(|p| p == "src").then(|| parts[root + 1..].join("."))
+}
+
+/// The folders a new directory called `name` makes, below the one it is made
+/// in: `a.b.c` is a package when `package` is set, nested folders. A name
+/// that would land anywhere else (`..`, an absolute path, `.cache` as a
+/// package) is refused.
+pub fn directory(name: &str, package: bool) -> Result<PathBuf, String> {
+    use std::path::Component;
+    let nested = PathBuf::from(if package { name.replace('.', "/") } else { name.to_string() });
+    let mut parts = nested.components().peekable();
+    if parts.peek().is_none() || !parts.all(|c| matches!(c, Component::Normal(_))) {
+        return Err(format!("“{name}” is not a name for a folder here"));
+    }
+    Ok(nested.components().collect())
 }
 
 /// File name and contents for a new file called `name` in `dir`.
@@ -99,36 +113,5 @@ pub fn template(kind: NewKind, name: &str, dir: &Path) -> Result<(String, String
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn packages_and_templates() {
-        let src = Path::new("/p/app/src/main/java/com/example/data");
-        assert_eq!(package_of(src).as_deref(), Some("com.example.data"));
-        assert_eq!(package_of(Path::new("/p/app/src/main/kotlin")).as_deref(), Some(""));
-        assert_eq!(package_of(Path::new("/p/app/src/main/res/layout")), None);
-        assert_eq!(package_of(Path::new("/p/java/tools")), None, "not below src");
-
-        let (file, text) = template(NewKind::KotlinDataClass, "User", src).unwrap();
-        assert_eq!((file.as_str(), text.as_str()), ("User.kt", "package com.example.data\n\ndata class User(\n)\n"));
-        let (file, text) = template(NewKind::KotlinInterface, "Repo.kt", src).unwrap();
-        assert_eq!((file.as_str(), text.as_str()), ("Repo.kt", "package com.example.data\n\ninterface Repo {\n}\n"));
-        let (file, text) = template(NewKind::JavaClass, "Old", src).unwrap();
-        assert_eq!(
-            (file.as_str(), text.as_str()),
-            ("Old.java", "package com.example.data;\n\npublic class Old {\n}\n")
-        );
-        let (_, text) = template(NewKind::KotlinFile, "Util", Path::new("/p/scripts")).unwrap();
-        assert_eq!(text, "", "no package outside a source root");
-        assert!(template(NewKind::KotlinClass, "9lives", src).is_err());
-        assert!(template(NewKind::KotlinClass, "a/b", src).is_err());
-
-        let (file, text) =
-            template(NewKind::XmlResource, "strings", Path::new("/p/app/src/main/res/values-night")).unwrap();
-        assert_eq!(file, "strings.xml");
-        assert!(text.ends_with("<resources>\n</resources>\n"));
-        let (file, text) = template(NewKind::File, "notes.md", src).unwrap();
-        assert_eq!((file.as_str(), text.as_str()), ("notes.md", ""));
-    }
-}
+#[path = "./fileops_test.rs"]
+mod fileops_test;

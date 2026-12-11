@@ -44,7 +44,9 @@ pub fn toggle_comment(text: &mut String, line: u32) -> bool {
 
 pub fn duplicate_line(text: &mut String, line: u32) -> bool {
     let Some((start, end)) = line_bounds(text, line) else { return false };
-    let copy = format!("\n{}", &text[start..end]);
+    // The last line of a Windows file has no line break of its own to copy.
+    let windows = end == text.len() && !text[start..end].ends_with('\r') && text[..start].ends_with("\r\n");
+    let copy = format!("{}{}", if windows { "\r\n" } else { "\n" }, &text[start..end]);
     text.insert_str(end, &copy);
     true
 }
@@ -54,7 +56,9 @@ pub fn delete_line(text: &mut String, line: u32) -> bool {
     if end < text.len() {
         text.replace_range(start..end + 1, "");
     } else if start > 0 {
-        text.replace_range(start - 1..end, "");
+        // The break before the last line goes with it: both bytes of a Windows one.
+        let windows = !text[start..end].ends_with('\r') && text[..start].ends_with("\r\n");
+        text.replace_range(start - if windows { 2 } else { 1 }..end, "");
     } else {
         text.clear();
     }
@@ -424,181 +428,5 @@ pub fn search_files(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn line_edits() {
-        let mut t = "a\n    val x = 1\n\nlast".to_string();
-        assert!(toggle_comment(&mut t, 2));
-        assert_eq!(t, "a\n    // val x = 1\n\nlast");
-        assert!(toggle_comment(&mut t, 2));
-        assert_eq!(t, "a\n    val x = 1\n\nlast");
-        assert!(!toggle_comment(&mut t, 3), "blank lines are left alone");
-        assert!(!toggle_comment(&mut t, 9));
-        let mut c = "//x".to_string();
-        assert!(toggle_comment(&mut c, 1));
-        assert_eq!(c, "x");
-
-        assert!(duplicate_line(&mut t, 2));
-        assert_eq!(t, "a\n    val x = 1\n    val x = 1\n\nlast");
-        assert!(delete_line(&mut t, 2));
-        assert_eq!(t, "a\n    val x = 1\n\nlast");
-        assert!(delete_line(&mut t, 4));
-        assert_eq!(t, "a\n    val x = 1\n");
-        assert!(delete_line(&mut t, 1));
-        assert_eq!(t, "    val x = 1\n");
-        let mut one = "only".to_string();
-        assert!(delete_line(&mut one, 1));
-        assert_eq!(one, "");
-    }
-
-    #[test]
-    fn find_wraps_and_is_smart_case() {
-        let t = "Foo foo FOO é foo";
-        assert_eq!(find(t, "foo", 0, true, Opts::default()), Some((0, 3)));
-        assert_eq!(find(t, "foo", 1, true, Opts::default()), Some((4, 7)));
-        assert_eq!(find(t, "foo", 16, true, Opts::default()), Some((0, 3)), "wraps to the start");
-        assert_eq!(find(t, "foo", 4, false, Opts::default()), Some((0, 3)));
-        assert_eq!(find(t, "foo", 0, false, Opts::default()), Some((15, 18)), "wraps to the end");
-        assert_eq!(find(t, "FOO", 0, true, Opts::default()), Some((8, 11)), "capitals match exactly");
-        assert_eq!(find(t, "nope", 0, true, Opts::default()), None);
-        assert_eq!(find(t, "", 0, true, Opts::default()), None);
-        assert_eq!(count(t, "foo", Opts::default()), 4);
-        assert_eq!(count(t, "Foo", Opts::default()), 1);
-        assert_eq!(char_of_byte(t, 15), 14);
-        assert_eq!(byte_of_char(t, 14), 15);
-    }
-
-    #[test]
-    fn searches_files() {
-        let dir = std::env::temp_dir().join(format!("lightdroid-edit-test-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("sub")).unwrap();
-        std::fs::write(dir.join("a.kt"), "val x = 1\n  fun payNow() {}\n").unwrap();
-        std::fs::write(dir.join("sub/b.xml"), "<Pay android:id=\"@+id/pay\" />\n").unwrap();
-        std::fs::write(dir.join("c.png"), "pay").unwrap();
-        let files: Vec<String> = ["a.kt", "sub/b.xml", "c.png", "missing.kt"].map(String::from).to_vec();
-        let (hits, capped) = search_files(&dir, &files, "pay", Opts::default(), 100, &AtomicBool::new(false));
-        assert!(!capped);
-        assert_eq!(
-            hits.iter().map(|h| (h.rel.as_str(), h.line, h.col)).collect::<Vec<_>>(),
-            [("a.kt", 2, 7), ("sub/b.xml", 1, 2)]
-        );
-        assert_eq!(hits[0].text, "fun payNow() {}");
-        let (hits, _) = search_files(&dir, &files, "Pay", Opts::default(), 100, &AtomicBool::new(false));
-        assert_eq!(hits.len(), 1, "capital letter makes it exact");
-        let (hits, capped) = search_files(&dir, &files, "pay", Opts::default(), 1, &AtomicBool::new(false));
-        assert!(capped && hits.len() == 1);
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn options_scope_and_replace() {
-        let t = "pay Pay payNow repay pay_x pay";
-        let words = Opts { words: true, ..Default::default() };
-        let exact = Opts { case: true, ..Default::default() };
-        assert_eq!(count(t, "pay", Opts::default()), 6);
-        assert_eq!(count(t, "pay", words), 3, "pay, Pay and the last pay");
-        assert_eq!(count(t, "pay", exact), 5);
-        assert_eq!(count(t, "pay", Opts { case: true, words: true }), 2);
-        assert_eq!(
-            replace_all(t, "pay", "bill", Opts { case: true, words: true }),
-            ("bill Pay payNow repay pay_x bill".to_string(), 2)
-        );
-        assert_eq!(replace_all("aaa", "aa", "b", exact), ("ba".to_string(), 1));
-        assert_eq!(replace_all(t, "", "x", exact).1, 0);
-
-        assert!(in_scope("app/src/A.kt", "", ""));
-        assert!(in_scope("app/src/A.kt", "app/src", "*.kt"));
-        assert!(in_scope("app/src/A.kt", "app/", "*.xml, *.KT"));
-        assert!(!in_scope("app/src/A.kt", "app/sr", "*"));
-        assert!(!in_scope("app/src/A.kt", "lib", ""));
-        assert!(!in_scope("app/src/A.kt", "", "*.xml"));
-        assert!(in_scope("app/build.gradle", "", "build*"));
-
-        let dir = std::env::temp_dir().join(format!("lightdroid-replace-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("a.kt"), "class Pay\nval p = Pay()\nval payer = 1\n").unwrap();
-        std::fs::write(dir.join("b.kt"), "nothing here\n").unwrap();
-        let files: Vec<String> = ["a.kt", "b.kt", "gone.kt"].map(String::from).to_vec();
-        let (changed, total, failed) = replace_in_files(&dir, &files, "Pay", "Bill", Opts { case: true, words: true });
-        assert_eq!((changed, total, failed.len()), (1, 2, 0));
-        assert_eq!(std::fs::read_to_string(dir.join("a.kt")).unwrap(), "class Bill\nval p = Bill()\nval payer = 1\n");
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn enter_and_changes() {
-        let t = "class A {\n    val x = 1\n\tfun f() {\n}";
-        assert_eq!(newline_indent(t, 9), "\n    ", "deeper after an opening brace");
-        assert_eq!(newline_indent(t, 23), "\n    ", "same indentation");
-        assert_eq!(newline_indent(t, 14), "\n    ", "cursor in the middle of a line");
-        assert_eq!(newline_indent(t, 34), "\n\t\t", "tabs stay tabs");
-        assert_eq!(newline_indent(t, t.len()), "\n");
-        assert_eq!(newline_indent("", 0), "\n");
-        let blank = "class A {\n    val x = 1\n\n}";
-        assert_eq!(newline_indent(blank, 24), "\n    ", "an empty line follows the code above");
-        assert_eq!(newline_indent("fun f() {\n\n}", 10), "\n    ");
-    }
-
-    #[test]
-    fn renames_only_the_places_given() {
-        let text = "val ok = Success()\nval other = Result.Success\nSuccess.also { Success }\n";
-        // The first line, and the second Success of the third.
-        let (out, n) = rename_at(text, &[(1, 10), (3, 16)], "Success", "Done");
-        assert_eq!(out, "val ok = Done()\nval other = Result.Success\nSuccess.also { Done }\n");
-        assert_eq!(n, 2);
-        // The same place twice counts once; a line without the name is skipped.
-        let (out, n) = rename_at("a\nfoo(foo)\n", &[(2, 1), (2, 1), (1, 1), (9, 1)], "foo", "bar");
-        assert_eq!((out.as_str(), n), ("a\nbar(foo)\n", 1));
-        // Part of a longer name is not the name.
-        assert_eq!(rename_at("fooBar", &[(1, 1)], "foo", "x").1, 0);
-        // Columns count characters, not bytes.
-        assert_eq!(rename_at("é(foo)", &[(1, 3)], "foo", "x").0, "é(x)");
-    }
-
-    #[test]
-    fn a_closing_bracket_ahead_is_found() {
-        let text = "    if (a) {\n        throw B(c) }\n    }\n";
-        let at = text.find(" }").unwrap();
-        assert_eq!(closer_ahead(text, at), Some(at + 1));
-        assert_eq!(closer_ahead(text, at + 1), Some(at + 1));
-        // Inside the call, the call's own bracket.
-        assert_eq!(closer_ahead(text, text.find("c)").unwrap() + 1), Some(text.find("c)").unwrap() + 1));
-        // Not with code in between, nor on a line with nothing before.
-        assert_eq!(closer_ahead(text, text.find("B(").unwrap()), None);
-        assert_eq!(closer_ahead(text, text.rfind("    }").unwrap() + 4), None);
-        assert_eq!(indent_at(text, at), "        ");
-        assert_eq!(indent_at(text, 6), "    ");
-        assert_eq!(indent_at("a", 1), "");
-    }
-
-    #[test]
-    fn brackets_and_quotes_come_in_pairs() {
-        assert_eq!(auto_pair("if (x) ", 7, '{'), Some(("{}", 1)));
-        assert_eq!(auto_pair("foo", 3, '('), Some(("()", 1)));
-        assert_eq!(auto_pair("f()", 2, ')'), Some(("", 1)), "typing the closing half steps over it");
-        assert_eq!(auto_pair("f(x", 1, '('), None, "not in front of a word");
-        assert_eq!(auto_pair("val s = ", 8, '"'), Some(("\"\"", 1)));
-        assert_eq!(auto_pair("val s = \"\"", 9, '"'), Some(("", 1)));
-        assert_eq!(auto_pair("// don", 6, '\''), None, "an apostrophe");
-        assert_eq!(auto_pair("val s = \"\"", 10, '"'), None, "a raw string being opened");
-        assert_eq!(auto_pair("x", 1, 'a'), None);
-
-        assert!(empty_pair("f()", 2));
-        assert!(!empty_pair("f(x)", 2));
-
-        let t = "    if (x) {}";
-        assert_eq!(newline_closing(t, 12, 12).as_deref(), Some("\n    "), "the brace gets its own line");
-        assert_eq!(newline_closing("f(a)", 2, 2), None);
-        assert_eq!(newline_closing("x = 1", 5, 5), None);
-
-        use Change::*;
-        let base = "a\nb\nc\nd\n";
-        assert_eq!(line_changes(base, base), vec![Same; 5]);
-        assert_eq!(line_changes(base, "a\nb\nnew\nc\nd\n"), [Same, Same, Added, Same, Same, Same]);
-        assert_eq!(line_changes(base, "a\nB\nc\nd\n"), [Same, Modified, Same, Same, Same]);
-        assert_eq!(line_changes(base, "a\nc\nd\n"), [Same, RemovedAbove, Same, Same]);
-        assert_eq!(line_changes(base, "a\nb\nc\n"), [Same, Same, Same, RemovedAbove]);
-    }
-}
+#[path = "./edit_test.rs"]
+mod edit_test;

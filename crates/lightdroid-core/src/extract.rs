@@ -215,9 +215,15 @@ impl<'a> Ctx<'a> {
     }
 
     fn symbol(&mut self, name_node: Node, kind: &'static str, supers: Vec<String>) {
+        // Without backticks, as references are. A half-typed declaration has
+        // a name node with nothing in it.
+        let name = self.text(name_node).trim_matches('`');
+        if name.is_empty() {
+            return;
+        }
         let p = name_node.start_position();
         self.out.symbols.push(Symbol {
-            name: self.text(name_node).to_string(),
+            name: name.to_string(),
             kind,
             line: p.row as u32 + 1,
             col: p.column as u32 + 1,
@@ -249,6 +255,10 @@ impl<'a> Ctx<'a> {
     }
 
     fn reference_named(&mut self, node: Node, name: String, kind: RefKind) {
+        // A half-typed import has no name yet.
+        if name.is_empty() {
+            return;
+        }
         let p = node.start_position();
         self.out.refs.push(Ref { name, kind, line: p.row as u32 + 1, col: p.column as u32 + 1 });
     }
@@ -307,7 +317,7 @@ fn enter_kotlin(c: &mut Ctx, node: Node) -> bool {
         "class_declaration" | "object_declaration" | "companion_object" => {
             let kind = kotlin_type_kind(c, node);
             let name_node = node.child_by_field_name("name");
-            let name = name_node.map_or("Companion", |n| c.text(n)).to_string();
+            let name = name_node.map_or("Companion", |n| c.text(n).trim_matches('`')).to_string();
             if c.fn_depth == 0 {
                 let supers = kotlin_supers(c, node);
                 match name_node {
@@ -697,10 +707,13 @@ fn java_type_name(c: &Ctx, t: Node) -> Option<String> {
 fn java_identifier(c: &mut Ctx, node: Node) {
     let Some(&parent) = c.above.last() else { return };
     if parent.child_by_field_name("name") == Some(node) {
-        if parent.kind() == "method_invocation" {
-            c.reference(node, RefKind::Call);
+        match parent.kind() {
+            "method_invocation" => c.reference(node, RefKind::Call),
+            // `@Foo` and `@Foo(...)` use the annotation type.
+            "marker_annotation" | "annotation" => c.reference(node, RefKind::Type),
+            // Otherwise a declared name.
+            _ => {}
         }
-        // Otherwise a declared name.
         return;
     }
     if matches!(parent.kind(), "scoped_identifier" | "package_declaration" | "import_declaration") {
@@ -758,167 +771,5 @@ pub fn dump_tree(lang: Lang, src: &[u8]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn names(idx: &FileIndex, kind: &str) -> Vec<String> {
-        idx.symbols
-            .iter()
-            .filter(|s| s.kind == kind)
-            .map(|s| if s.container.is_empty() { s.name.clone() } else { format!("{}.{}", s.container, s.name) })
-            .collect()
-    }
-
-    fn refs(idx: &FileIndex, kind: RefKind) -> Vec<String> {
-        idx.refs.iter().filter(|r| r.kind == kind).map(|r| r.name.clone()).collect()
-    }
-
-    const KOTLIN: &str = r#"
-package com.example.pay
-
-import com.example.core.Logger
-import com.example.core.net.*
-import javax.inject.Inject as Inj
-
-interface PaymentRepository : BaseRepository<Payment>, Closeable {
-    fun pay(amount: Money): Result<Receipt>
-}
-
-sealed class State { object Idle : State(); data class Done(val id: String) : State() }
-
-enum class Mode { FAST, SLOW }
-
-typealias Handler = (Payment) -> Unit
-
-class RealPaymentRepository @Inject constructor(
-    private val api: PaymentApi,
-    logger: Logger,
-) : PaymentRepository, core.Base(api) {
-    val cache = mutableMapOf<String, Payment>()
-
-    override fun pay(amount: Money): Result<Receipt> {
-        val local = api.charge(amount)
-        fun helper() {}
-        Logger.log("x")
-        return Result.success(Receipt(local.id))
-    }
-
-    companion object {
-        const val TAG = "Repo"
-        fun create(): PaymentRepository = object : PaymentRepository {
-            override fun pay(amount: Money) = TODO()
-        }
-    }
-}
-
-fun String.toMoney(): Money = Money(this)
-"#;
-
-    #[test]
-    fn kotlin_declarations() {
-        let idx = Parsers::new().extract(Lang::Kotlin, KOTLIN.as_bytes());
-        assert_eq!(idx.package, "com.example.pay");
-        assert_eq!(names(&idx, "interface"), ["PaymentRepository"]);
-        assert_eq!(names(&idx, "class"), ["State", "State.Done", "RealPaymentRepository"]);
-        assert_eq!(names(&idx, "enum"), ["Mode"]);
-        assert_eq!(names(&idx, "enum entry"), ["Mode.FAST", "Mode.SLOW"]);
-        assert_eq!(names(&idx, "typealias"), ["Handler"]);
-        assert_eq!(
-            names(&idx, "object"),
-            ["State.Idle", format!("RealPaymentRepository.Companion.{ANONYMOUS}").as_str()]
-        );
-        assert_eq!(names(&idx, "companion object"), ["RealPaymentRepository.Companion"]);
-        assert_eq!(
-            names(&idx, "fun"),
-            ["PaymentRepository.pay", "RealPaymentRepository.pay", "RealPaymentRepository.Companion.create", "toMoney"]
-        );
-        assert_eq!(
-            names(&idx, "property"),
-            [
-                "State.Done.id",
-                "RealPaymentRepository.api",
-                "RealPaymentRepository.cache",
-                "RealPaymentRepository.Companion.TAG"
-            ]
-        );
-    }
-
-    #[test]
-    fn kotlin_supertypes() {
-        let idx = Parsers::new().extract(Lang::Kotlin, KOTLIN.as_bytes());
-        let supers = |name: &str| idx.symbols.iter().find(|s| s.name == name).map(|s| s.supers.clone()).unwrap();
-        assert_eq!(supers("PaymentRepository"), ["BaseRepository", "Closeable"]);
-        assert_eq!(supers("RealPaymentRepository"), ["PaymentRepository", "Base"]);
-        assert_eq!(supers("Idle"), ["State"]);
-        assert_eq!(supers("Done"), ["State"]);
-        assert_eq!(supers(ANONYMOUS), ["PaymentRepository"]);
-    }
-
-    #[test]
-    fn kotlin_references() {
-        let idx = Parsers::new().extract(Lang::Kotlin, KOTLIN.as_bytes());
-        assert_eq!(refs(&idx, RefKind::Import), ["Logger", "Inject"]);
-        let types = refs(&idx, RefKind::Type);
-        for t in ["Money", "Receipt", "PaymentApi", "Payment", "PaymentRepository", "Inject"] {
-            assert!(types.iter().any(|x| x == t), "missing type ref {t}: {types:?}");
-        }
-        let calls = refs(&idx, RefKind::Call);
-        for t in ["charge", "log", "success", "Receipt", "Money", "TODO"] {
-            assert!(calls.iter().any(|x| x == t), "missing call {t}: {calls:?}");
-        }
-        let names = refs(&idx, RefKind::Name);
-        for t in ["Logger", "Result"] {
-            assert!(names.iter().any(|x| x == t), "missing name ref {t}: {names:?}");
-        }
-        // Declared names are not references.
-        assert!(!types.iter().any(|x| x == "RealPaymentRepository"));
-    }
-
-    const JAVA: &str = r#"
-package com.example.legacy;
-
-import com.example.pay.PaymentRepository;
-import java.util.*;
-
-public class LegacyRepo extends BaseRepo<Payment> implements PaymentRepository, java.io.Closeable {
-    private static final String TAG = "x";
-    private final Map<String, Payment> cache = new HashMap<>();
-
-    public LegacyRepo(Api api) { super(api); }
-
-    @Override
-    public Receipt pay(Money amount) {
-        Runnable r = new Runnable() { public void run() {} };
-        Logger.log(TAG);
-        return api.charge(amount);
-    }
-
-    interface Callback extends Listener { void done(); }
-    enum Kind { A, B }
-}
-"#;
-
-    #[test]
-    fn java_extraction() {
-        let idx = Parsers::new().extract(Lang::Java, JAVA.as_bytes());
-        assert_eq!(idx.package, "com.example.legacy");
-        assert_eq!(names(&idx, "class"), ["LegacyRepo"]);
-        assert_eq!(names(&idx, "interface"), ["LegacyRepo.Callback"]);
-        assert_eq!(names(&idx, "enum"), ["LegacyRepo.Kind"]);
-        assert_eq!(names(&idx, "enum entry"), ["LegacyRepo.Kind.A", "LegacyRepo.Kind.B"]);
-        assert_eq!(names(&idx, "fun"), ["LegacyRepo.pay", "LegacyRepo.Callback.done"]);
-        assert_eq!(names(&idx, "property"), ["LegacyRepo.TAG", "LegacyRepo.cache"]);
-        let supers = |name: &str| idx.symbols.iter().find(|s| s.name == name).map(|s| s.supers.clone()).unwrap();
-        assert_eq!(supers("LegacyRepo"), ["BaseRepo", "PaymentRepository", "Closeable"]);
-        assert_eq!(supers("Callback"), ["Listener"]);
-        assert_eq!(supers(ANONYMOUS), ["Runnable"]);
-        assert_eq!(refs(&idx, RefKind::Import), ["PaymentRepository"]);
-        let calls = refs(&idx, RefKind::Call);
-        assert!(calls.contains(&"log".to_string()) && calls.contains(&"charge".to_string()));
-        let types = refs(&idx, RefKind::Type);
-        for t in ["Payment", "Money", "Receipt", "HashMap", "Api"] {
-            assert!(types.iter().any(|x| x == t), "missing type ref {t}: {types:?}");
-        }
-        assert!(refs(&idx, RefKind::Name).contains(&"Logger".to_string()));
-    }
-}
+#[path = "./extract_test.rs"]
+mod extract_test;

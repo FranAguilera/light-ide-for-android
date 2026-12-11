@@ -104,9 +104,11 @@ pub fn pack_files(files: &[(u32, u32)]) -> Vec<u8> {
 pub fn unpack_files(data: &[u8]) -> Vec<(u32, u32)> {
     let mut out = Vec::new();
     let mut pos = 0;
-    let mut last = 0;
+    let mut last = 0u32;
     while let (Some(gap), Some(count)) = (get(data, &mut pos), get(data, &mut pos)) {
-        last += gap;
+        // A damaged list can add up past the largest file number: stop there.
+        let Some(file) = last.checked_add(gap) else { break };
+        last = file;
         out.push((last, count));
     }
     out
@@ -142,48 +144,5 @@ pub fn merge(old: &[(u32, u32)], changes: &[(u32, u32)]) -> Vec<(u32, u32)> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn r(name: &str, kind: RefKind, line: u32, col: u32) -> Ref {
-        Ref { name: name.to_string(), kind, line, col }
-    }
-
-    #[test]
-    fn file_record_round_trip() {
-        let refs =
-            [r("Foo", RefKind::Type, 3, 9), r("bar", RefKind::Call, 300, 70_000), r("Foo", RefKind::Import, 1, 1)];
-        let grouped = group(&refs);
-        assert_eq!(grouped.len(), 2);
-        assert_eq!(grouped[0].count, 2);
-        let mut record = Vec::new();
-        for (i, g) in grouped.iter().enumerate() {
-            push_group(&mut record, 1000 + i as u32, &g.body);
-        }
-        let back: Vec<_> = groups(&record).map(|(id, body)| (id, usages(body).collect::<Vec<_>>())).collect();
-        assert_eq!(
-            back,
-            vec![
-                (1000, vec![(RefKind::Type, 3, 9), (RefKind::Import, 1, 1)]),
-                (1001, vec![(RefKind::Call, 300, 70_000)]),
-            ]
-        );
-    }
-
-    #[test]
-    fn file_list_round_trip_and_merge() {
-        let files = vec![(2, 1), (9, 40), (70_000, 3)];
-        assert_eq!(unpack_files(&pack_files(&files)), files);
-        // 9 is removed, 2 is removed then added again, 5 and 80_000 are new.
-        let merged = merge(&files, &[(2, 0), (2, 7), (5, 1), (9, 0), (80_000, 2)]);
-        assert_eq!(merged, vec![(2, 7), (5, 1), (70_000, 3), (80_000, 2)]);
-        assert_eq!(merge(&[], &[(4, 0)]), vec![]);
-    }
-
-    #[test]
-    fn damaged_records_stop_cleanly() {
-        assert_eq!(groups(&[5, 200]).count(), 0);
-        assert_eq!(usages(&[1]).count(), 0);
-        assert_eq!(unpack_files(&[0x80]), vec![]);
-    }
-}
+#[path = "./packed_test.rs"]
+mod packed_test;

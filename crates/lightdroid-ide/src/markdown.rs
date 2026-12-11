@@ -320,54 +320,5 @@ pub fn show(ui: &mut egui::Ui, blocks: &[Block], size: f32) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn blocks() {
-        let md = "# Title\n\nFirst line\nsecond line.\n\n- one\n  wrapped\n  - nested\n1. first\n- [x] done\n\n\
-                  > quoted\n> more\n\n```bash\n./install.sh\n# not a heading\n```\n\n| Key | Action |\n|---|---|\n| ⌘O | Open |\n\n---\n#hashtag";
-        assert_eq!(
-            parse(md),
-            vec![
-                Block::Heading(1, "Title".into()),
-                Block::Paragraph("First line second line.".into()),
-                Block::Item(0, "•".into(), "one wrapped".into()),
-                Block::Item(1, "•".into(), "nested".into()),
-                Block::Item(0, "1.".into(), "first".into()),
-                Block::Item(0, "☑".into(), "done".into()),
-                Block::Quote("quoted more".into()),
-                Block::Code("./install.sh\n# not a heading".into()),
-                Block::Table(vec![vec!["Key".into(), "Action".into()], vec!["⌘O".into(), "Open".into()]]),
-                Block::Rule,
-                Block::Paragraph("#hashtag".into()),
-            ]
-        );
-    }
-
-    #[test]
-    fn inline_spans() {
-        assert_eq!(
-            spans("Run `lightdroid index` in **bold** and *it* or _it_, see [docs](https://x.y/z \"t\") ~~old~~."),
-            vec![
-                Span::Text("Run ".into()),
-                Span::Code("lightdroid index".into()),
-                Span::Text(" in ".into()),
-                Span::Bold("bold".into()),
-                Span::Text(" and ".into()),
-                Span::Italic("it".into()),
-                Span::Text(" or ".into()),
-                Span::Italic("it".into()),
-                Span::Text(", see ".into()),
-                Span::Link("docs".into(), "https://x.y/z".into()),
-                Span::Text(" ".into()),
-                Span::Strike("old".into()),
-                Span::Text(".".into()),
-            ]
-        );
-        // Not emphasis: identifiers, arithmetic, an unclosed mark.
-        assert_eq!(spans("snake_case_name and 2 * 3 * 4"), vec![Span::Text("snake_case_name and 2 * 3 * 4".into())]);
-        assert_eq!(spans("a `b"), vec![Span::Text("a `b".into())]);
-        assert_eq!(spans("![logo](a.png)"), vec![Span::Italic("[image: logo]".into())]);
-    }
-}
+#[path = "./markdown_test.rs"]
+mod markdown_test;

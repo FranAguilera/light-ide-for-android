@@ -113,8 +113,12 @@ pub fn gradle_build_for(root: &Path, open_file: Option<&Path>, tasks: &str) -> R
 /// The class the file declares, with its package.
 pub fn class_name(file: &Path, text: &str) -> String {
     let stem = file.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
-    let package =
-        text.lines().find_map(|l| l.trim().strip_prefix("package ")).map(|p| p.trim().trim_end_matches(';').trim());
+    // Only the name: a `;` or a comment after it is not part of it, and
+    // nothing else on the line gets to be a word of the command.
+    let package = text.lines().find_map(|l| l.trim().strip_prefix("package ")).map(|p| {
+        let p = p.trim_start();
+        &p[..p.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.')).unwrap_or(p.len())]
+    });
     match package {
         Some(p) if !p.is_empty() => format!("{p}.{stem}"),
         _ => stem.to_string(),
@@ -140,11 +144,58 @@ pub fn command(template: &str, root: &Path, file: &Path, text: &str) -> String {
         .any(|build| build.contains("android"));
     let rel = file.strip_prefix(root).unwrap_or(file).to_string_lossy().replace('\\', "/");
     template
-        .replace("{module}", &module)
+        .replace("{module}", &quoted(&module))
         .replace("{test}", if android { "testDebugUnitTest" } else { "test" })
         .replace("{class}", &class_name(file, text))
-        .replace("{dir}", &dir_text)
-        .replace("{file}", &rel)
+        .replace("{dir}", &quoted(&dir_text))
+        .replace("{file}", &quoted(&rel))
+}
+
+/// `value` as it goes into a command line: in quotes when it has a space in
+/// it, so that [`words`] keeps it in one piece.
+fn quoted(value: &str) -> String {
+    let plain = !value.contains(|c: char| c.is_whitespace() || c == '"' || c == '\'');
+    if plain {
+        value.to_string()
+    } else if !value.contains('"') {
+        format!("\"{value}\"")
+    } else if !value.contains('\'') {
+        format!("'{value}'")
+    } else {
+        // Both kinds of quote in one name: nothing here can hold it.
+        value.to_string()
+    }
+}
+
+/// The words of a command line. Spaces part them, except inside single or
+/// double quotes, which are taken off. No shell reads the line, so nothing
+/// else in it has a meaning.
+pub fn words(line: &str) -> Vec<String> {
+    let (mut words, mut word, mut open, mut any) = (Vec::new(), String::new(), None, false);
+    for c in line.chars() {
+        match open {
+            Some(quote) if c == quote => open = None,
+            Some(_) => word.push(c),
+            None if c == '"' || c == '\'' => {
+                open = Some(c);
+                any = true;
+            }
+            None if c.is_whitespace() => {
+                if any {
+                    words.push(std::mem::take(&mut word));
+                    any = false;
+                }
+            }
+            None => {
+                word.push(c);
+                any = true;
+            }
+        }
+    }
+    if any {
+        words.push(word);
+    }
+    words
 }
 
 /// One test from a JUnit report.
@@ -182,7 +233,8 @@ pub fn parse_report(xml: &str, class: &str) -> Vec<Case> {
         let body = if tag.ends_with('/') {
             ""
         } else {
-            let end = rest.find("</testcase>").unwrap_or(rest.len());
+            // From the end of the tag: a damaged report can name it earlier.
+            let end = rest[tag_end..].find("</testcase>").map_or(rest.len(), |at| tag_end + at);
             &rest[tag_end..end]
         };
         if attr(tag, "classname").is_none_or(|c| c == class) {
@@ -251,98 +303,5 @@ pub fn report(module: &Path, class: &str, since: std::time::SystemTime) -> Vec<S
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn kinds() {
-        assert_eq!(kind("app/src/test/java/a/FooTest.kt"), Some(Kind::Unit));
-        assert_eq!(kind("app/src/testDebug/java/a/Helpers.kt"), Some(Kind::Unit));
-        assert_eq!(kind("app/src/androidTest/java/a/FooTest.kt"), Some(Kind::Instrumented));
-        assert_eq!(kind("lib/src/main/java/a/Foo.kt"), None);
-        assert_eq!(kind("lib/src/main/java/a/Latest.kt"), None);
-        assert_eq!(kind("app/src/test/resources/data.json"), None);
-    }
-
-    #[test]
-    fn reports() {
-        let xml = r#"<testsuite name="a.FooTest" tests="3">
-  <testcase name="adds &amp; subtracts" classname="a.FooTest" time="0.012"/>
-  <testcase name="fails" classname="a.FooTest" time="0.003">
-    <failure message="expected:&lt;1&gt; but was:&lt;2&gt;" type="java.lang.AssertionError">trace</failure>
-  </testcase>
-  <testcase name="other class" classname="a.BarTest" time="0.1"/>
-</testsuite>"#;
-        let cases = parse_report(xml, "a.FooTest");
-        assert_eq!(cases.len(), 2);
-        assert_eq!(cases[0].name, "adds & subtracts");
-        assert_eq!(cases[0].failure, None);
-        assert_eq!(cases[1].failure.as_deref(), Some("expected:<1> but was:<2>"));
-    }
-
-    #[test]
-    fn commands() {
-        let root = std::env::temp_dir().join(format!("lightdroid-testrun-{}", std::process::id()));
-        let src = root.join("feature/login/src/test/java/a/b");
-        std::fs::create_dir_all(&src).unwrap();
-        std::fs::write(root.join("feature/login/build.gradle.kts"), "plugins { id(\"com.android.library\") }").unwrap();
-        let file = src.join("LoginTest.kt");
-        let text = "package a.b\n\nclass LoginTest";
-        assert_eq!(
-            command(UNIT, &root, &file, text),
-            "./gradlew :feature:login:testDebugUnitTest --tests a.b.LoginTest"
-        );
-        assert_eq!(command("bazel test //{dir}:all", &root, &file, text), "bazel test //feature/login:all");
-        std::fs::write(root.join("feature/login/build.gradle.kts"), "plugins { kotlin(\"jvm\") }").unwrap();
-        assert_eq!(command(UNIT, &root, &file, text), "./gradlew :feature:login:test --tests a.b.LoginTest");
-        std::fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
-    fn gradle_build_in_a_subfolder() {
-        let root = std::env::temp_dir().join(format!("lightdroid-gradle-root-{}", std::process::id()));
-        let module = root.join("platform/jvm/capture");
-        let file = module.join("src/test/kotlin/a/b/FooTest.kt");
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(root.join("platform/jvm/settings.gradle.kts"), "").unwrap();
-        std::fs::write(module.join("build.gradle.kts"), "android {}").unwrap();
-        assert_eq!(gradle_root(&root, &file), root.join("platform/jvm"));
-        assert_eq!(
-            command(UNIT, &root, &file, "package a.b\n"),
-            "./gradlew :capture:testDebugUnitTest --tests a.b.FooTest"
-        );
-        // Without a settings file the project folder is the Gradle build.
-        std::fs::remove_file(root.join("platform/jvm/settings.gradle.kts")).unwrap();
-        assert_eq!(gradle_root(&root, &file), root);
-        assert_eq!(
-            command(UNIT, &root, &file, "package a.b\n"),
-            "./gradlew :platform:jvm:capture:testDebugUnitTest --tests a.b.FooTest"
-        );
-        std::fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
-    fn install_finds_the_gradle_build() {
-        let root = std::env::temp_dir().join(format!("lightdroid-gradle-builds-{}", std::process::id()));
-        for build in ["gradle", "platform/jvm"] {
-            std::fs::create_dir_all(root.join(build)).unwrap();
-            std::fs::write(root.join(build).join("gradlew"), "").unwrap();
-            std::fs::write(root.join(build).join("settings.gradle.kts"), "").unwrap();
-        }
-        std::fs::create_dir_all(root.join("platform/jvm/test-app/src")).unwrap();
-        std::fs::create_dir_all(root.join("build/x")).unwrap();
-        std::fs::write(root.join("build/x/gradlew"), "").unwrap();
-        std::fs::write(root.join("build/x/settings.gradle"), "").unwrap();
-        let (a, b) = (root.join("gradle"), root.join("platform/jvm"));
-        assert_eq!(gradle_builds(&root), [a.clone(), b.clone()]);
-        // By the task's module, then by the open file, else it cannot tell.
-        assert_eq!(gradle_build_for(&root, None, ":test-app:installDebug"), Ok(b.clone()));
-        let file = root.join("platform/jvm/test-app/src/Foo.kt");
-        assert_eq!(gradle_build_for(&root, Some(&file), ":app:installDebug"), Ok(b.clone()));
-        assert_eq!(gradle_build_for(&root, None, ":app:installDebug"), Err(vec![a, b]));
-        // A project with gradlew at the top is used as it is.
-        std::fs::write(root.join("gradlew"), "").unwrap();
-        assert_eq!(gradle_build_for(&root, None, ":app:installDebug"), Ok(root.clone()));
-        std::fs::remove_dir_all(&root).unwrap();
-    }
-}
+#[path = "./testrun_test.rs"]
+mod testrun_test;

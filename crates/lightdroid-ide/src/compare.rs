@@ -22,20 +22,28 @@ pub struct Diff {
 /// The differences between `base` and `new`, by line, in order.
 pub fn diffs(base: &str, new: &str) -> Vec<Diff> {
     use similar::DiffOp;
-    let diff = similar::TextDiff::configure().timeout(std::time::Duration::from_millis(500)).diff_lines(base, new);
+    // Lines are cut here, at `\n` only, as the editor and `Side` count them:
+    // left to itself the library also ends a line at a lone `\r`.
+    let (old_lines, new_lines): (Vec<&str>, Vec<&str>) =
+        (base.split_inclusive('\n').collect(), new.split_inclusive('\n').collect());
+    let diff = similar::TextDiff::configure()
+        .timeout(std::time::Duration::from_millis(500))
+        .diff_slices(&old_lines, &new_lines);
+    // Where each difference is comes from the lengths before it: the place
+    // the library gives for removed lines can be stale once it has tidied up.
+    let (mut old, mut new) = (0, 0);
     diff.ops()
         .iter()
-        .filter_map(|op| match *op {
-            DiffOp::Equal { .. } => None,
-            DiffOp::Delete { old_index, old_len, new_index } => {
-                Some(Diff { old: old_index..old_index + old_len, new: new_index..new_index })
-            }
-            DiffOp::Insert { old_index, new_index, new_len } => {
-                Some(Diff { old: old_index..old_index, new: new_index..new_index + new_len })
-            }
-            DiffOp::Replace { old_index, old_len, new_index, new_len } => {
-                Some(Diff { old: old_index..old_index + old_len, new: new_index..new_index + new_len })
-            }
+        .filter_map(|op| {
+            let (old_len, new_len) = match *op {
+                DiffOp::Equal { len, .. } => (len, len),
+                DiffOp::Delete { old_len, .. } => (old_len, 0),
+                DiffOp::Insert { new_len, .. } => (0, new_len),
+                DiffOp::Replace { old_len, new_len, .. } => (old_len, new_len),
+            };
+            let found = Diff { old: old..old + old_len, new: new..new + new_len };
+            (old, new) = (found.old.end, found.new.end);
+            (!matches!(op, DiffOp::Equal { .. })).then_some(found)
         })
         .collect()
 }
@@ -482,60 +490,5 @@ impl Compare {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn differences_by_line() {
-        let base = "a\nb\nc\nd\n";
-        assert_eq!(diffs(base, "a\nB\nc\nnew\nd\n"), [Diff { old: 1..2, new: 1..2 }, Diff { old: 3..3, new: 3..4 }]);
-        assert_eq!(diffs(base, "a\nd\n"), [Diff { old: 1..3, new: 1..1 }], "a run of removed lines is one difference");
-        assert_eq!(diffs("same\n", "same\n"), []);
-        assert_eq!(diffs("", "new\n"), [Diff { old: 0..0, new: 0..1 }]);
-    }
-
-    #[test]
-    fn the_sides_stay_level() {
-        // Two lines added locally after line 2, one edited at old line 5.
-        let d = [Diff { old: 2..2, new: 2..4 }, Diff { old: 5..6, new: 7..8 }];
-        assert_eq!(left_line(&d, 1.0), 1.0, "before any difference");
-        assert_eq!(left_line(&d, 2.0), 2.0);
-        assert_eq!(left_line(&d, 3.0), 2.0, "added lines have no line on the branch");
-        assert_eq!(left_line(&d, 4.0), 2.0);
-        assert_eq!(left_line(&d, 6.0), 4.0, "after them the branch is two lines behind");
-        assert_eq!(left_line(&d, 7.5), 5.5, "half way through an edited line");
-        assert_eq!(left_line(&d, 10.0), 8.0);
-        assert_eq!(left_line(&[], 3.5), 3.5);
-        // Lines removed locally: the branch jumps over them.
-        let d = [Diff { old: 1..4, new: 1..1 }];
-        assert_eq!(left_line(&d, 0.5), 0.5);
-        assert_eq!(left_line(&d, 1.0), 4.0);
-    }
-
-    #[test]
-    fn a_difference_is_taken_from_the_branch() {
-        let (base, local) = ("a\nb\nc\nd\n", "a\nB\nc\nnew\nd\n");
-        let d = diffs(base, local);
-        assert_eq!(take(base, local, &d[0]), "a\nb\nc\nnew\nd\n", "an edited line goes back");
-        assert_eq!(take(base, local, &d[1]), "a\nB\nc\nd\n", "an added line goes");
-
-        let d = diffs(base, "a\nd\n");
-        assert_eq!(take(base, "a\nd\n", &d[0]), base, "removed lines come back");
-
-        // Taking every difference, last first, gives the branch's file.
-        let local = "x\na\nc\nd\ny";
-        let all = diffs(base, local).iter().rev().fold(local.to_string(), |text, d| take(base, &text, d));
-        assert_eq!(all, base);
-
-        // A branch file with no final line break, taken into the middle.
-        let d = diffs("a\nb", "a\nX\nc\n");
-        assert!(take("a\nb", "a\nX\nc\n", &d[0]).lines().all(|l| l.len() == 1));
-    }
-
-    #[test]
-    fn sides_know_their_lines() {
-        let side = Side::new("one\r\ntwo\n\nlast".to_string());
-        let lines: Vec<&str> = side.lines.iter().map(|r| &side.text[r.clone()]).collect();
-        assert_eq!(lines, ["one", "two", "", "last"]);
-    }
-}
+#[path = "./compare_test.rs"]
+mod compare_test;

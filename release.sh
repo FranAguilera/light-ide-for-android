@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Cuts a release on this machine: sets the version, moves the "Unreleased"
-# notes in CHANGELOG.md under it, runs every check, builds and installs the
-# app, packs it into dist/, then commits and tags.
+# notes in CHANGELOG.md under it, runs every check, commits and tags, then
+# builds and installs the app.
 # Nothing is pushed; the last lines say how.
 #
 # The usual way to release is the "Release" action on GitHub, which runs this
-# script there with RELEASE_CI=1: it then leaves installing and packing out,
-# because the workflow builds the app itself, and pushes the result.
+# script there with RELEASE_CI=1: it then leaves installing out, because the
+# workflow builds the app itself, and pushes the result.
 #
 #   ./release.sh minor     0.1.3 -> 0.2.0   (also: patch, major)
 #   ./release.sh 0.2.0     an exact version
@@ -57,20 +57,8 @@ fi
 
 ./install.sh
 
-if [ "$(uname)" = "Darwin" ]; then
-    app="$HOME/Applications/Light IDE for Android.app"
-    mkdir -p dist
-    zip="dist/Light-IDE-for-Android-$version-macos-$(uname -m).zip"
-    rm -f "$zip"
-    ditto -c -k --keepParent "$app" "$zip"
-    shasum -a 256 "$zip" > "$zip.sha256"
-    echo "Packed $zip"
-fi
-
 echo
 echo "Release $version is committed and tagged here. To publish it:"
 echo "  git push origin HEAD $tag"
 echo "GitHub then creates the release page from the tag, with these notes from CHANGELOG.md:"
 ./changelog.sh notes "$version" | sed 's/^/    /'
-echo "GitHub also attaches the app it builds. To attach the app built here:"
-echo "  gh release upload $tag dist/*$version*"

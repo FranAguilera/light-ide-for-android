@@ -504,7 +504,7 @@ pub fn run_command(
             let _ = tx.send(Msg::Log(line));
             ctx.request_repaint();
         };
-        let mut words = req.gradle_args.split_whitespace();
+        let mut words = crate::testrun::words(&req.gradle_args).into_iter();
         let ok = match words.next() {
             None => {
                 log("no test command set".to_string());
@@ -515,7 +515,7 @@ pub fn run_command(
                 // `./gradlew` means the one in the project.
                 let mut cmd = match program.strip_prefix("./") {
                     Some(local) => Command::new(req.project.join(local)),
-                    None => Command::new(program),
+                    None => Command::new(&program),
                 };
                 cmd.args(words).current_dir(&req.project);
                 if let Some(serial) = &req.serial {
@@ -634,98 +634,5 @@ pub fn ambiguous_task(line: &str) -> Option<(String, Vec<String>)> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reads_logcat_lines() {
-        let line = "12-10 01:23:45.678  1234  5678 E AndroidRuntime: FATAL EXCEPTION: main";
-        assert_eq!(log_level(line), Some('E'));
-        assert_eq!(log_stamp(line), Some("12-10 01:23:45.678"));
-        assert_eq!(log_level("--------- beginning of main"), None);
-        assert_eq!(log_stamp("--------- beginning of main"), None);
-        assert_eq!(log_level("12-10 01:23:45.678  1234  5678 Error here"), None);
-    }
-
-    #[test]
-    fn takes_logcat_lines_apart() {
-        let line = "12-10 01:23:45.678  1234  5678 E AndroidRuntime: FATAL EXCEPTION: main";
-        let parts = log_parts(line).unwrap();
-        assert_eq!((parts.pid, parts.level, parts.tag), (1234, 'E', "AndroidRuntime"));
-        assert_eq!((parts.stamp, parts.message), ("12-10 01:23:45.678", "FATAL EXCEPTION: main"));
-        assert!(is_crash(parts.level, parts.tag));
-        let padded = log_parts("12-10 01:23:45.678   900   901 D Tuner   : pitch 440").unwrap();
-        assert_eq!((padded.tag, padded.message), ("Tuner", "pitch 440"));
-        assert!(!is_crash(padded.level, padded.tag));
-        assert!(is_crash('F', "libc") && is_crash('F', "DEBUG") && !is_crash('W', "AndroidRuntime"));
-        assert_eq!(log_parts("--------- beginning of main"), None);
-        assert_eq!(
-            started_process("Start proc 4321:dev.app.debug/u0a123 for top-activity"),
-            Some((4321, "dev.app.debug"))
-        );
-        assert_eq!(started_process("Killing 4321:dev.app"), None);
-    }
-
-    #[test]
-    fn reads_process_lists_and_app_ids() {
-        let new = "  PID NAME\n    1 init\n 4321 dev.app.debug\n";
-        assert_eq!(parse_processes(new), vec![(1, "init".to_string()), (4321, "dev.app.debug".to_string())]);
-        let old = "USER PID PPID VSIZE RSS WCHAN PC NAME\nu0_a1 4321 1 10 10 0 0 S dev.app\n";
-        assert_eq!(parse_processes(old), vec![(4321, "dev.app".to_string())]);
-        assert_eq!(gradle_value("  applicationId = \"dev.app\"\n", "applicationId").as_deref(), Some("dev.app"));
-        assert_eq!(gradle_value("  applicationId 'dev.app'\n", "applicationId").as_deref(), Some("dev.app"));
-        assert_eq!(gradle_value("  applicationIdSuffix = \".debug\"\n", "applicationId"), None);
-        assert_eq!(gradle_value("  namespace = \"$base.app\"\n", "namespace"), None);
-    }
-
-    #[test]
-    fn parses_adb_devices() {
-        let out = "* daemon started successfully\nList of devices attached\n\
-emulator-5554          device product:sdk_gphone64_arm64 model:sdk_gphone64_arm64 device:emu64a transport_id:1\n\
-R58M12ABCDE            unauthorized usb:1-1 transport_id:2\n\n";
-        let d = parse_devices(out);
-        assert_eq!(d.len(), 2);
-        assert_eq!(
-            (d[0].serial.as_str(), d[0].state.as_str(), d[0].model.as_str()),
-            ("emulator-5554", "device", "sdk_gphone64_arm64")
-        );
-        assert_eq!((d[1].state.as_str(), d[1].model.as_str()), ("unauthorized", "R58M12ABCDE"));
-        assert_eq!(d[1].label(), "R58M12ABCDE (unauthorized)");
-    }
-
-    #[test]
-    fn module_from_task() {
-        assert_eq!(module_dir_of_task(":app:installDebug").as_deref(), Some("app"));
-        assert_eq!(module_dir_of_task("--offline :feature:pay:installInternalDebug").as_deref(), Some("feature/pay"));
-        assert_eq!(module_dir_of_task("installDebug").as_deref(), Some(""));
-        assert_eq!(module_dir_of_task(""), None);
-    }
-}
-
-#[cfg(test)]
-mod install_field {
-    use super::gradle_args_of;
-
-    #[test]
-    fn gradle_or_command() {
-        assert_eq!(gradle_args_of(":app:installDebug").as_deref(), Some(":app:installDebug"));
-        assert_eq!(gradle_args_of("installDebug --offline").as_deref(), Some("installDebug --offline"));
-        assert_eq!(gradle_args_of("./gradlew :app:installProdDebug").as_deref(), Some(":app:installProdDebug"));
-        assert_eq!(gradle_args_of("-p app installDebug").as_deref(), Some("-p app installDebug"));
-        assert_eq!(gradle_args_of("bazel mobile-install //app:app"), None);
-        assert_eq!(gradle_args_of("./tools/install.sh debug"), None);
-        assert_eq!(gradle_args_of("make install"), None);
-        assert_eq!(gradle_args_of("  "), None);
-    }
-
-    #[test]
-    fn flavours_make_install_ambiguous() {
-        let line = "  Cannot locate tasks that match ':app:installDebug' as task 'installDebug' is ambiguous in \
-                    project ':app'. Candidates are: 'installDemoDebug', 'installDemoDebugAndroidTest', \
-                    'installProdDebug', 'installProdDebugAndroidTest'.";
-        let (asked, tasks) = super::ambiguous_task(line).unwrap();
-        assert_eq!(asked, ":app:installDebug");
-        assert_eq!(tasks, [":app:installDemoDebug", ":app:installProdDebug"]);
-        assert_eq!(super::ambiguous_task("BUILD FAILED in 3s"), None);
-    }
-}
+#[path = "./android_test.rs"]
+mod android_test;

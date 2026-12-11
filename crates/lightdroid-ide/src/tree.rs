@@ -688,34 +688,5 @@ fn menu(ui: &mut egui::Ui, node: &Node, is_project: bool) -> Option<TreeAction> 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn icons_follow_the_declaration() {
-        assert_eq!(declared("package a\n\ninterface Repo {\n}", "Repo", Icon::Kotlin), Icon::Interface);
-        assert_eq!(declared("data class Item(val id: Int)", "Item", Icon::Kotlin), Icon::Class);
-        assert_eq!(declared("enum class Mode { A }", "Mode", Icon::Kotlin), Icon::Enum);
-        assert_eq!(declared("public enum Mode { A }", "Mode", Icon::Java), Icon::Enum);
-        assert_eq!(declared("internal object Registry", "Registry", Icon::Kotlin), Icon::Object);
-        assert_eq!(declared("import a.b.Theme\nfun AppTheme() {}", "Theme", Icon::Kotlin), Icon::Kotlin);
-        assert_eq!(folder_icon("java/com/app", Path::new("/nowhere")), Icon::Sources);
-        assert_eq!(folder_icon("androidTest/java", Path::new("/nowhere")), Icon::Tests);
-        assert_eq!(folder_icon("res", Path::new("/nowhere")), Icon::Folder);
-    }
-
-    #[test]
-    fn folders_without_files_are_left_out() {
-        let root = std::env::temp_dir().join(format!("lightdroid-tree-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(root.join("java/com/app/core/dsp")).unwrap();
-        std::fs::create_dir_all(root.join("java/dev/app/core")).unwrap();
-        std::fs::write(root.join("java/dev/app/core/Fft.kt"), "").unwrap();
-        // A hidden file does not make a folder worth showing.
-        std::fs::write(root.join("java/com/app/.DS_Store"), "").unwrap();
-        let nodes = load(&root, &[]);
-        assert_eq!(nodes.len(), 1);
-        assert_eq!(nodes[0].name, "java/dev/app/core");
-        std::fs::remove_dir_all(&root).unwrap();
-    }
-}
+#[path = "./tree_test.rs"]
+mod tree_test;

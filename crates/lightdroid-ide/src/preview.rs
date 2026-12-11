@@ -165,6 +165,10 @@ fn number(value: &str) -> Option<f32> {
 }
 
 fn hex_color(hex: &str) -> Option<Rgba> {
+    // The number reader would take a sign.
+    if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
     let n = u32::from_str_radix(hex, 16).ok()?;
     let (a, r, g, b) = match hex.len() {
         3 => (255, (n >> 8 & 15) * 17, (n >> 4 & 15) * 17, (n & 15) * 17),
@@ -723,8 +727,8 @@ fn length(value: &str) -> Option<f32> {
     let end = value
         .char_indices()
         .find(|(i, c)| {
-            let exponent =
-                matches!(c, 'e' | 'E') && value[i + 1..].starts_with(|n: char| n.is_ascii_digit() || n == '-');
+            let exponent = matches!(c, 'e' | 'E')
+                && value[i + 1..].starts_with(|n: char| n.is_ascii_digit() || n == '-' || n == '+');
             !(c.is_ascii_digit() || matches!(c, '.' | '-' | '+') || exponent)
         })
         .map_or(value.len(), |(i, _)| i);
@@ -762,6 +766,9 @@ const NAMED: &[(&str, [u8; 3])] = &[
 fn web_color(value: &str) -> Option<Rgba> {
     let value = value.trim();
     if let Some(hex) = value.strip_prefix('#') {
+        if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
         let digit = |i: usize| hex.get(i..i + 1).and_then(|d| u8::from_str_radix(d, 16).ok());
         let pair = |i: usize| hex.get(i..i + 2).and_then(|d| u8::from_str_radix(d, 16).ok()).map(|v| v as f32 / 255.0);
         return match hex.len() {
@@ -878,7 +885,9 @@ fn shape_path(tag: &Tag) -> Option<String> {
     match tag.name {
         "path" => tag.get("d").map(str::to_string),
         "rect" => {
-            let (x, y, w, h) = (or0("x"), or0("y"), n("width")?, n("height")?);
+            // A negative size is an error: nothing is drawn.
+            let side = |name: &str| n(name).filter(|v| *v >= 0.0);
+            let (x, y, w, h) = (or0("x"), or0("y"), side("width")?, side("height")?);
             let rx = n("rx").or(n("ry")).unwrap_or(0.0).clamp(0.0, w / 2.0);
             let ry = n("ry").or(n("rx")).unwrap_or(0.0).clamp(0.0, h / 2.0);
             Some(if rx > 0.0 && ry > 0.0 {
@@ -1043,154 +1052,5 @@ pub fn is_vector(xml: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn draws_svg_shapes() {
-        let xml = r##"<?xml version="1.0"?>
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="10 10 100 100" width="100">
-              <defs><linearGradient id="g"><stop offset="0" stop-color="#0000ff"/><stop offset="1" stop-color="#fff"/></linearGradient>
-                <rect width="100" height="100" fill="red"/></defs>
-              <rect x="10" y="10" width="50" height="100" fill="url(#g)"/>
-              <g transform="translate(50 0)" fill="#0f0" style="opacity: 0.5">
-                <circle cx="35" cy="35" r="20"/>
-                <rect x="20" y="70" width="30" height="30" style="fill: rgb(255, 0, 0); opacity: 1"/>
-              </g>
-              <text x="0" y="0" fill="red">words <tspan>more</tspan></text>
-              <line x1="10" y1="109" x2="110" y2="109" stroke="white" stroke-width="2"/>
-            </svg>"##;
-        assert!(is_svg(xml) && !is_vector(xml));
-        let drawing = svg(xml, [9, 9, 9, 255]).unwrap();
-        assert_eq!((drawing.width, drawing.height, drawing.shapes.len()), (100.0, 100.0, 4));
-        let picture = render(&drawing, 100);
-        // The gradient as its first colour, moved by the view box.
-        assert_eq!(at(&picture, 20, 50), [0, 0, 255, 255]);
-        // The group moves the circle and thins it; nothing from defs or text.
-        let circle = at(&picture, 75, 25);
-        assert_eq!((circle[1], circle[0]), (255, 0));
-        assert!((120..=135).contains(&circle[3]), "{circle:?}");
-        assert_eq!(at(&picture, 75, 75)[0], 255);
-        assert_eq!(at(&picture, 75, 55)[3], 0);
-        assert_eq!(at(&picture, 50, 99), [255, 255, 255, 255]);
-    }
-
-    #[test]
-    fn reads_web_colours_and_transforms() {
-        assert_eq!(web_color("#fff"), Some([1.0; 4]));
-        assert_eq!(web_color("#ff000080").map(|c| (c[0], (c[3] * 255.0).round())), Some((1.0, 128.0)));
-        assert_eq!(web_color("rgba(0, 255, 0, 0.5)"), Some([0.0, 1.0, 0.0, 0.5]));
-        assert_eq!(web_color("Navy").map(|c| c[3]), Some(1.0));
-        assert_eq!(web_color("url(#x)"), None);
-        assert_eq!(numbers("0,0 24.5 -3e1"), vec![0.0, 0.0, 24.5, -30.0]);
-        let (x, y) = transform("translate(10, 5) scale(2)").apply((1.0, 1.0));
-        assert_eq!((x, y), (12.0, 7.0));
-        let (x, y) = transform("rotate(90 1 1)").apply((2.0, 1.0));
-        assert!((x - 1.0).abs() < 1e-5 && (y - 2.0).abs() < 1e-5);
-    }
-
-    fn at(picture: &Picture, x: usize, y: usize) -> [u8; 4] {
-        let i = (y * picture.width + x) * 4;
-        [picture.rgba[i], picture.rgba[i + 1], picture.rgba[i + 2], picture.rgba[i + 3]]
-    }
-
-    #[test]
-    fn reads_tags_and_colours() {
-        let found = tags("<?xml version='1.0'?><!-- a > b --><a x:k=\"1>2\" n='v'><b/></a>");
-        let names: Vec<_> = found.iter().map(|t| (t.name, t.kind)).collect();
-        assert_eq!(names, vec![("a", Kind::Open), ("b", Kind::Empty), ("a", Kind::Close)]);
-        assert_eq!((found[0].get("k"), found[0].get("n"), found[0].get("z")), (Some("1>2"), Some("v"), None));
-        assert_eq!(hex_color("f00"), Some([1.0, 0.0, 0.0, 1.0]));
-        assert_eq!(hex_color("80FF0000"), Some([1.0, 0.0, 0.0, 128.0 / 255.0]));
-        assert_eq!(hex_color("12345"), None);
-        let mut colors = Colors::new();
-        read_colors(
-            "<resources><color name=\"brand\">@color/red</color><color name='red'>#FF0000</color></resources>",
-            &mut colors,
-        );
-        let grey = [0.5, 0.5, 0.5, 1.0];
-        assert_eq!(color("@color/brand", &colors, grey, 0), Some([1.0, 0.0, 0.0, 1.0]));
-        assert_eq!(color("?attr/colorControlNormal", &colors, grey, 0), Some(grey));
-        assert_eq!(color("@color/missing", &colors, grey, 0), Some(grey));
-        assert_eq!(color("nonsense", &colors, grey, 0), None);
-        assert_eq!(number("24dp"), Some(24.0));
-        assert_eq!(number("@dimen/x"), None);
-    }
-
-    #[test]
-    fn reads_path_data() {
-        let subs = outlines("M1,2 L3,4 5 6 h2 v-1 z m1 1 l1,0");
-        assert_eq!(subs.len(), 2);
-        assert_eq!(subs[0].points, vec![(1.0, 2.0), (3.0, 4.0), (5.0, 6.0), (7.0, 6.0), (7.0, 5.0)]);
-        assert!(subs[0].closed && !subs[1].closed);
-        // After closing, the pen is back at the start: (1,2), then moved by (1,1).
-        assert_eq!(subs[1].points, vec![(2.0, 3.0), (3.0, 3.0)]);
-        // Numbers that run together, and an arc whose flags touch.
-        assert_eq!(outlines("M.5.5L1-1")[0].points, vec![(0.5, 0.5), (1.0, -1.0)]);
-        let arc = &outlines("M0,0 a5 5 0 014 4")[0].points;
-        let end = *arc.last().unwrap();
-        assert!((end.0 - 4.0).abs() < 1e-4 && (end.1 - 4.0).abs() < 1e-4 && arc.len() > 3);
-        // Every point of a half circle is its radius from the centre.
-        let half = &outlines("M0,5 A5,5 0 0 1 10,5")[0].points;
-        assert!(half.iter().all(|p| (((p.0 - 5.0).powi(2) + (p.1 - 5.0).powi(2)).sqrt() - 5.0).abs() < 1e-3));
-        let curve = &outlines("M0,0 C0,10 10,10 10,0 S20,-10 20,0")[0].points;
-        assert_eq!((curve.len(), *curve.last().unwrap()), (1 + 2 * CURVE_STEPS, (20.0, 0.0)));
-        // Nonsense stops the reading and keeps what came before.
-        assert_eq!(outlines("M0,0 L1,1 L x")[0].points, vec![(0.0, 0.0), (1.0, 1.0)]);
-    }
-
-    const SQUARE: &str = r##"<vector xmlns:android="http://schemas.android.com/apk/res/android"
-        android:width="8dp" android:height="8dp" android:viewportWidth="8" android:viewportHeight="8">
-        <path android:fillColor="#FF0000" android:pathData="M2,2h4v4h-4z"/>
-        <group android:translateX="4">
-            <path android:fillColor="?attr/colorPrimary" android:fillAlpha="0.5" android:pathData="M0,0h2v2h-2z"/>
-        </group>
-    </vector>"##;
-
-    #[test]
-    fn draws_filled_shapes() {
-        let vector = vector(SQUARE, &Colors::new(), [0, 0, 255, 255]).unwrap();
-        assert_eq!((vector.width, vector.height), (8.0, 8.0));
-        let picture = render(&vector, 8);
-        assert_eq!((picture.width, picture.height), (8, 8));
-        assert_eq!(at(&picture, 3, 3), [255, 0, 0, 255]);
-        assert_eq!(at(&picture, 0, 7), [0, 0, 0, 0]);
-        // The group moved its square right, in the colour stood in for the theme's.
-        assert_eq!(at(&picture, 5, 0), [0, 0, 255, 128]);
-        assert_eq!(at(&picture, 1, 0), [0, 0, 0, 0]);
-        // Twice the size: an edge on a pixel boundary stays sharp.
-        let big = render(&vector, 16);
-        assert_eq!((at(&big, 4, 4), at(&big, 3, 4)), ([255, 0, 0, 255], [0, 0, 0, 0]));
-        assert!(super::vector("<shape/>", &Colors::new(), [0; 4]).is_none());
-    }
-
-    #[test]
-    fn draws_holes_strokes_and_tints() {
-        let ring = |fill_type: &str| {
-            format!(
-                "<vector android:width=\"10dp\" android:height=\"10dp\" android:viewportWidth=\"10\" \
-                 android:viewportHeight=\"10\" android:tint=\"#00FF00\"><path android:fillColor=\"#000\" {fill_type} \
-                 android:pathData=\"M0,0h10v10h-10z M3,3h4v4h-4z\"/></vector>"
-            )
-        };
-        // Both squares run the same way round: only even-odd leaves the hole.
-        let solid = render(&vector(&ring(""), &Colors::new(), [0; 4]).unwrap(), 10);
-        let holed = render(&vector(&ring("android:fillType=\"evenOdd\""), &Colors::new(), [0; 4]).unwrap(), 10);
-        assert_eq!((at(&solid, 5, 5), at(&holed, 5, 5)), ([0, 255, 0, 255], [0, 255, 0, 0]));
-        assert_eq!(at(&holed, 1, 1), [0, 255, 0, 255]);
-        let line = "<vector android:width=\"10dp\" android:height=\"10dp\" android:viewportWidth=\"10\" \
-                    android:viewportHeight=\"10\"><path android:strokeColor=\"#FFFFFF\" android:strokeWidth=\"2\" \
-                    android:pathData=\"M0,5 L10,5\"/></vector>";
-        let stroked = render(&vector(line, &Colors::new(), [0; 4]).unwrap(), 10);
-        assert_eq!((at(&stroked, 5, 4), at(&stroked, 5, 5)), ([255; 4], [255; 4]));
-        assert_eq!((at(&stroked, 5, 2), at(&stroked, 5, 7)), ([0; 4], [0; 4]));
-    }
-
-    #[test]
-    fn groups_turn_about_their_pivot() {
-        let tags = tags("<group android:rotation=\"90\" android:pivotX=\"1\" android:pivotY=\"1\"/>");
-        let (x, y) = group_matrix(&tags[0]).apply((2.0, 1.0));
-        assert!((x - 1.0).abs() < 1e-5 && (y - 2.0).abs() < 1e-5);
-        assert!((Matrix([2.0, 0.0, 0.0, 2.0, 5.0, 5.0]).scale() - 2.0).abs() < 1e-6);
-    }
-}
+#[path = "./preview_test.rs"]
+mod preview_test;

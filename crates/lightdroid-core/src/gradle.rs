@@ -63,7 +63,7 @@ pub fn parse_deps(text: &str) -> Vec<RawDep> {
             let after = &rest[pos + "projects.".len()..];
             let acc: String = after.chars().take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '.').collect();
             let acc = acc.trim_end_matches('.');
-            let acc = acc.strip_suffix(".dependencyProject").unwrap_or(acc);
+            let acc = acc.strip_suffix(".dependencyProject").unwrap_or(acc).trim_end_matches('.');
             if before_ok && !acc.is_empty() {
                 out.push(RawDep { config: config.clone(), target: DepTarget::Accessor(acc.to_string()) });
             }
@@ -154,44 +154,5 @@ impl Resolver {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_dependency_styles() {
-        let text = r#"
-dependencies {
-    implementation(project(":core:network"))
-    api project(':core:model')
-    testImplementation(project(path = ":test-utils", configuration = "x"))
-    implementation(projects.feature.paymentsApi)
-    // implementation(project(":ignored"))
-    implementation(libs.okhttp)
-    implementation(project(":dyn-$name"))
-}
-"#;
-        let deps = parse_deps(text);
-        assert_eq!(
-            deps,
-            vec![
-                RawDep { config: "implementation".into(), target: DepTarget::Path(":core:network".into()) },
-                RawDep { config: "api".into(), target: DepTarget::Path(":core:model".into()) },
-                RawDep { config: "testImplementation".into(), target: DepTarget::Path(":test-utils".into()) },
-                RawDep { config: "implementation".into(), target: DepTarget::Accessor("feature.paymentsApi".into()) },
-            ]
-        );
-        let r = Resolver::new([":feature:payments-api", ":core:network"].into_iter());
-        assert_eq!(r.resolve(":app", &deps[3].target), ":feature:payments-api");
-        assert_eq!(r.resolve(":app", &deps[0].target), ":core:network");
-
-        // Flat Gradle names resolve to the nearest directory-named module.
-        let r = Resolver::new([":pay:pay-impl", ":copy:pay:pay-impl", ":copy:app", ":app"].into_iter());
-        let flat = DepTarget::Path(":pay-impl".into());
-        assert_eq!(r.resolve(":app", &flat), ":pay:pay-impl");
-        assert_eq!(r.resolve(":copy:app", &flat), ":copy:pay:pay-impl");
-        assert_eq!(r.resolve(":app", &DepTarget::Accessor("payImpl".into())), ":pay:pay-impl");
-        assert_eq!(r.resolve(":app", &DepTarget::Path(":missing".into())), ":missing");
-        assert_eq!(module_name("core/network"), ":core:network");
-        assert_eq!(module_name(""), ":");
-    }
-}
+#[path = "./gradle_test.rs"]
+mod gradle_test;

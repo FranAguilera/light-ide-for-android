@@ -7,10 +7,13 @@ mod app;
 mod compare;
 mod edit;
 mod fileops;
+#[cfg(test)]
+mod fuzz;
 mod highlight;
 mod markdown;
 mod menu;
 mod preview;
+mod problems;
 mod scope;
 mod testrun;
 mod theme;
