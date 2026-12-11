@@ -9,7 +9,7 @@
 class Lightdroid < Formula
   desc "Light editor and fast code navigation for Android repositories"
   homepage "https://github.com/FranAguilera/light-ide-for-android"
-  url "https://github.com/FranAguilera/light-ide-for-android.git", tag: "v0.1.1"
+  url "https://github.com/FranAguilera/light-ide-for-android.git", tag: "v0.2.0"
   license "Apache-2.0"
   head "https://github.com/FranAguilera/light-ide-for-android.git", branch: "main"
 
