@@ -483,3 +483,7 @@ fn push_module(clauses: &mut Vec<String>, args: &mut Vec<Value>, module: Option<
         args.push(Value::Text(format!("{}:%", like_pattern(&m))));
     }
 }
+
+#[cfg(test)]
+#[path = "./query_test.rs"]
+mod query_test;

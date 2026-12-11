@@ -9,9 +9,64 @@ the notes on the GitHub release page.
 
 ### Added
 
+- Red underlines for broken syntax in Kotlin and Java files, a moment after
+  you stop typing: a string or comment that is never closed, a bracket that
+  is never closed or that nothing opens, and what the parser cannot read.
+  When the mistake is in a change since the last commit, the mark is put on
+  that change. The line's number turns red, and pointing
+  at the underline says what is wrong.
+- The compiler's errors from the last Build, Install or Run Test are
+  underlined in the editor, on the name the compiler pointed at. They are
+  read from the build's own output (Kotlin, KSP, kapt and javac), so there is
+  still no compiler in the editor. A mark follows its line when lines are
+  added above it, and goes when the line is changed or the next build starts.
+- An error line in the Build panel opens the file at that line and column
+  when clicked.
+
 ### Changed
 
+- Many more tests, 471 where there were 68, among them tests that feed
+  random and damaged input to the parsers, the index, the comparison and the
+  editing commands. They need no new dependency and run with `cargo test`.
+- Tests live beside the code they test, in `<name>_test.rs` files.
+- Releases no longer attach a built app. It was not signed by Apple, so
+  macOS refused to open it once downloaded. Install with `./install.sh` or
+  Homebrew, which build it on your Mac.
+
 ### Fixed
+
+- Compare: a line removed after lines were added could be shown, and taken
+  across, at the wrong place; a lone carriage return counted as a line break.
+- Find usages: a name declared in backticks now matches its uses, and
+  annotations used in Java files are found.
+- A half-typed declaration or import no longer puts a nameless entry in the
+  index, and an index file that is damaged is rebuilt instead of failing.
+- Duplicating or deleting the last line of a file with Windows line endings
+  left a broken line ending.
+- Colouring: an unfinished string no longer affects the line after it; Kotlin
+  block comments inside each other end where they should; a string with a
+  quote inside `${…}` is one string, also when the `${…}` runs over several
+  lines; a raw string that ends in more than three quotes ends at the last
+  one; a name in backticks is one name, whatever is in it; a backslash at
+  the end of a line no longer carries a string into the next line.
+- Run Test: a folder or file name with a space in it stays one word of the
+  command. Quotes in a command of your own now group words the same way.
+- Previews: a rectangle with a negative size stopped the preview; `#+ff` was
+  taken for a colour and `1e+3` for 1.
+- Logcat: `package:mine` matches an application id that has capitals.
+- A damaged test report could stop the results from being read.
+
+### Security
+
+- A new folder cannot be made outside the folder it is asked for in: names
+  such as `..` or an absolute path are refused.
+- Run Test takes only the package name from a source file. Before, the rest
+  of that line could add words to the test command.
+- A link in a Markdown file opens files of the project only.
+- A file that is a symbolic link to somewhere outside the project, or lies
+  in a linked folder that is, is not opened: a cloned project could carry
+  one to any file on the machine.
+- A damaged index file can no longer overflow a counter while it is read.
 
 ## [0.2.0] - 2026-12-10
 [0.2.0]: https://github.com/FranAguilera/light-ide-for-android/compare/v0.1.1...v0.2.0
@@ -62,12 +117,12 @@ the notes on the GitHub release page.
 ### Security
 
 - Paths read from the index are refused unless they stay inside the project.
-- The index database is opened with untrusted schema features off.
+- An index file that came with a cloned project is treated as untrusted:
+  SQLite is told not to run views, triggers or functions embedded in it.
 - `./check.sh` checks every dependency against the RustSec advisories when
   `cargo-audit` is installed; `serde` moved off a withdrawn version.
-- The library that starts the web browser is no longer compiled in. The
-  editor never called it; now it is not in the build at all, along with 30
-  other crates that came with it.
+- The UI library's optional browser-opening component is no longer compiled
+  in. The editor never used it; removing it also dropped 30 other crates.
 
 ## [0.1.1] - 2026-12-10
 [0.1.1]: https://github.com/FranAguilera/light-ide-for-android/compare/v0.1.0...v0.1.1

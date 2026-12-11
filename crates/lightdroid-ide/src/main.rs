@@ -13,6 +13,7 @@ mod highlight;
 mod markdown;
 mod menu;
 mod preview;
+mod problems;
 mod scope;
 mod testrun;
 mod theme;

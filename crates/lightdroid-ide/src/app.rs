@@ -5,6 +5,7 @@ use crate::fileops;
 use crate::highlight::{self, Syntax};
 use crate::markdown;
 use crate::preview;
+use crate::problems;
 use crate::scope;
 use crate::testrun;
 use crate::theme::{self, theme};
@@ -37,6 +38,57 @@ fn hash_of(text: &str) -> u64 {
     text.hash(&mut h);
     h.finish()
 }
+
+/// The red underlines of a file, and what they are worked out from.
+#[derive(Default)]
+struct Problems {
+    /// Whether the parser can be believed on this file. Known once git has
+    /// said what the committed version is: when the parser already faults
+    /// that one, which compiles, its marks here would be false alarms.
+    /// Unpaired brackets are marked whatever this says.
+    believed: Option<bool>,
+    /// The hash of the text last seen, and when it changed.
+    seen: (u64, f64),
+    /// The syntax marks for the text with this hash.
+    syntax: Option<(u64, Vec<Underline>)>,
+    /// What the last build said about this file.
+    build: Vec<problems::BuildError>,
+    /// Where those are in the text with this hash.
+    built: Option<(u64, Vec<Underline>)>,
+}
+
+/// One underline: a char range, the line it is on (from 0), what to say.
+struct Underline {
+    range: (usize, usize),
+    line: usize,
+    message: String,
+}
+
+fn marks_of(list: &Option<(u64, Vec<Underline>)>) -> &[Underline] {
+    list.as_ref().map(|(_, marks)| marks.as_slice()).unwrap_or_default()
+}
+
+fn underlines(text: &str, marks: Vec<problems::Mark>) -> Vec<Underline> {
+    let ranges: Vec<_> = marks.iter().map(|m| m.range.clone()).collect();
+    let chars = char_ranges(text, &ranges);
+    let (mut line, mut at) = (0, 0);
+    marks
+        .into_iter()
+        .zip(chars)
+        .map(|(mark, range)| {
+            line += text.as_bytes()[at..mark.range.start].iter().filter(|b| **b == b'\n').count();
+            at = mark.range.start;
+            Underline { range, line, message: mark.message }
+        })
+        .collect()
+}
+
+/// How long the text has to be left alone before its syntax is marked:
+/// half a statement is not a mistake while it is being typed.
+const SYNTAX_PAUSE: f64 = 0.8;
+
+/// No more build errors than this are kept.
+const MOST_BUILD_ERRORS: usize = 500;
 
 struct Buffer {
     path: PathBuf,
@@ -85,6 +137,7 @@ struct Buffer {
     /// for the text with this hash and the cursor at this char.
     same: Option<SameName>,
     hover: Hover,
+    problems: Problems,
     /// Something to say at the cursor: the text, the cursor's char when it
     /// was said, and when it goes (0 until it has been shown).
     note: Option<(String, usize, f64)>,
@@ -525,6 +578,8 @@ pub struct App {
 
     bottom: BottomTab,
     log: Vec<String>,
+    /// The errors the last build printed about source files.
+    build_errors: Vec<problems::BuildError>,
     find_title: String,
     /// What the Find rows were looked up for, lit up in each row.
     find_needle: String,
@@ -651,6 +706,7 @@ impl App {
             index_status: String::new(),
             bottom: BottomTab::Build,
             log: Vec::new(),
+            build_errors: Vec::new(),
             find_title: String::new(),
             find_needle: String::new(),
             find_rows: Vec::new(),
@@ -850,6 +906,10 @@ impl App {
             }
             return;
         }
+        if self.root.as_deref().is_some_and(|root| leads_outside(root, path)) {
+            self.push_log(format!("{} is a link that leads outside the project: not opened", path.display()));
+            return;
+        }
         // A PNG has a tab like any file, with the picture where the text would be.
         let mut bitmap = None;
         if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")) {
@@ -882,6 +942,13 @@ impl App {
         let rel = self.rel(path);
         // Git can be slow in a big repository, so it is asked in the background.
         let base = None;
+        let mut problems = Problems {
+            build: self.build_errors.iter().filter(|e| e.path == path).cloned().collect(),
+            ..Default::default()
+        };
+        for error in &mut problems.build {
+            error.text = problems::line_text(&text, error.line);
+        }
         if !is_picture {
             self.fetch_base(path);
         }
@@ -911,6 +978,7 @@ impl App {
             scroll_to: None,
             same: None,
             hover: Hover::default(),
+            problems,
             note: None,
             kept: (0, 0),
         });
@@ -937,7 +1005,24 @@ impl App {
         if let Some(choices) = android::ambiguous_task(&line) {
             self.task_choices = Some(choices);
         }
+        if let Some(mut error) = problems::build_error(&line).filter(|_| self.build_errors.len() < MOST_BUILD_ERRORS) {
+            self.build_errors.push(error.clone());
+            if let Some(buf) = self.tabs.iter_mut().find(|b| b.path == error.path) {
+                error.text = problems::line_text(&buf.text, error.line);
+                buf.problems.build.push(error);
+                buf.problems.built = None;
+            }
+        }
         self.push_log(line);
+    }
+
+    /// A new build starts: what the last one said no longer holds.
+    fn forget_build_errors(&mut self) {
+        self.build_errors.clear();
+        for buf in &mut self.tabs {
+            buf.problems.build.clear();
+            buf.problems.built = None;
+        }
     }
 
     fn push_log(&mut self, line: String) {
@@ -1066,6 +1151,8 @@ impl App {
                 }
                 Msg::Base(path, base) => {
                     if let Some(buf) = self.tabs.iter_mut().find(|b| b.path == path) {
+                        buf.problems.believed = Some(base.as_deref().is_none_or(|b| !problems::faulted(b, buf.syntax)));
+                        buf.problems.syntax = None;
                         buf.base = base;
                         buf.changes = None;
                     }
@@ -1140,6 +1227,7 @@ impl App {
         }
         self.save_all();
         self.log.clear();
+        self.forget_build_errors();
         self.task_choices = None;
         self.show_tool(BottomTab::Build);
         self.last_run_ok = None;
@@ -1237,6 +1325,7 @@ impl App {
             let _ = buf.save();
         }
         self.log.clear();
+        self.forget_build_errors();
         self.task_choices = None;
         self.show_tool(BottomTab::Build);
         self.last_run_ok = None;
@@ -3675,6 +3764,7 @@ impl App {
         match self.bottom {
             BottomTab::Build => {
                 let mut copy = None;
+                let mut open_error = None;
                 egui::ScrollArea::both().id_salt("log").auto_shrink(false).stick_to_bottom(true).show_rows(
                     ui,
                     row_h,
@@ -3700,7 +3790,23 @@ impl App {
                             } else {
                                 theme().text
                             };
-                            ui.label(RichText::new(line).monospace().color(color)).context_menu(|ui| {
+                            // An error about a file of the project opens it there.
+                            let place = problems::build_error(line)
+                                .filter(|e| self.root.as_ref().is_some_and(|root| e.path.starts_with(root)));
+                            let mut shown = RichText::new(line).monospace().color(color);
+                            let mut label = egui::Label::new(shown.clone());
+                            if place.is_some() {
+                                shown = shown.underline();
+                                label = egui::Label::new(shown).sense(Sense::click());
+                            }
+                            let mut row = ui.add(label);
+                            if let Some(error) = place {
+                                row = row.on_hover_cursor(egui::CursorIcon::PointingHand);
+                                if row.clicked() {
+                                    open_error = Some((error.path, error.line, error.col.unwrap_or(1)));
+                                }
+                            }
+                            row.context_menu(|ui| {
                                 if ui.button("Copy Line").clicked() {
                                     copy = Some(line.clone());
                                     ui.close();
@@ -3715,6 +3821,9 @@ impl App {
                 );
                 if let Some(text) = copy {
                     ui.ctx().copy_text(text);
+                }
+                if let Some((path, line, col)) = open_error {
+                    self.open_file(&path, Some((line, col)));
                 }
             }
             BottomTab::Logcat => self.logcat_rows(ui, row_h),
@@ -4007,11 +4116,13 @@ impl App {
         let Some(here) = self.tabs.get(self.active).and_then(|b| b.path.parent().map(Path::to_path_buf)) else {
             return;
         };
-        if !file.is_empty() {
-            let target = here.join(file);
-            if target.is_file() {
-                self.open_file(&target, None);
-            }
+        // A document only gets to open files of its own project.
+        let within = self.root.clone().unwrap_or_else(|| here.clone());
+        match link_target(&within, &here, file) {
+            Some(target) if target.is_file() => self.open_file(&target, None),
+            Some(_) => {}
+            None if file.is_empty() => {}
+            None => self.push_log(format!("Link not followed, it leaves the project: {url}")),
         }
     }
 
@@ -4888,6 +4999,7 @@ fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, size: f32) -> Option<Nav> {
         scroll_to,
         same,
         hover,
+        problems,
         note,
         kept,
         ..
@@ -5050,8 +5162,60 @@ fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, size: f32) -> Option<Nav> {
             // A card for the name the pointer rests on.
             let (pointer, pressed, still) =
                 ui.input(|i| (i.pointer.hover_pos(), i.pointer.any_down(), i.pointer.time_since_last_movement()));
+
+            // Red underlines: what the last build said, and where the text
+            // is not valid syntax once it has been left alone for a moment.
+            let now = ui.input(|i| i.time);
+            if problems.seen.0 != text_hash {
+                // A file just opened has not been typed in: no wait.
+                let since = if problems.seen.0 == 0 { now - SYNTAX_PAUSE } else { now };
+                problems.seen = (text_hash, since);
+            }
+            if problems.built.as_ref().is_none_or(|(h, _)| *h != text_hash) {
+                problems.built = Some((text_hash, underlines(text, problems::build_marks(text, &problems.build))));
+            }
+            let rested = now - problems.seen.1;
+            if problems.syntax.as_ref().is_none_or(|(h, _)| *h != text_hash) {
+                if rested >= SYNTAX_PAUSE {
+                    let believed = problems.believed == Some(true);
+                    // The committed version, once it is known to be sound.
+                    let base = base.as_deref().filter(|_| believed);
+                    let marks = problems::syntax_marks(text, syntax, believed, base);
+                    problems.syntax = Some((text_hash, underlines(text, marks)));
+                } else {
+                    problems.syntax = None;
+                    ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(SYNTAX_PAUSE - rested + 0.02));
+                }
+            }
+            let marked = || marks_of(&problems.built).iter().chain(marks_of(&problems.syntax));
+            let mut said: Option<(egui::Rect, &str)> = None;
+            for mark in marked() {
+                let rect = word_rect(mark.range.0, mark.range.1);
+                if !clip.intersects(rect) {
+                    continue;
+                }
+                squiggle(ui.painter(), rect, theme().red);
+                if said.is_none() && pointer.is_some_and(|p| rect.expand(2.0).contains(p)) && !pressed {
+                    said = Some((rect, &mark.message));
+                }
+            }
+            if let Some((rect, message)) = said.filter(|_| out.response.response.hovered()) {
+                egui::Area::new(id.with("problem"))
+                    .order(egui::Order::Tooltip)
+                    .fixed_pos(rect.left_bottom() + egui::vec2(0.0, 4.0))
+                    .interactable(false)
+                    .show(ui.ctx(), |ui| {
+                        egui::Frame::popup(ui.style()).show(ui, |ui| {
+                            ui.set_max_width(520.0);
+                            ui.label(RichText::new(message).color(theme().red).size(size * 0.9));
+                        });
+                    });
+            }
+            let on_problem = said.is_some();
+            let marked_lines: Vec<usize> = marked().map(|m| m.line).collect();
+
             let over = pointer
-                .filter(|p| out.response.response.hovered() && !pressed && !edited && clip.contains(*p))
+                .filter(|p| out.response.response.hovered() && !pressed && !edited && !on_problem && clip.contains(*p))
                 .and_then(|p| {
                     let at = usize::from(out.galley.cursor_from_pos(p - out.galley_pos).index);
                     let (a, b) = word_range(text, at)?;
@@ -5106,7 +5270,6 @@ fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, size: f32) -> Option<Nav> {
 
             // What a lookup had to say, under the cursor, for a few seconds
             // or until the cursor moves.
-            let now = ui.input(|i| i.time);
             if let Some((_, _, until)) = note.as_mut().filter(|n| n.2 == 0.0) {
                 *until = now + 6.0;
             }
@@ -5143,7 +5306,13 @@ fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, size: f32) -> Option<Nav> {
                     Align2::RIGHT_TOP,
                     (i + 1).to_string(),
                     FontId::monospace(size * 0.92),
-                    if current { theme().text } else { theme().line_number },
+                    if marked_lines.contains(&i) {
+                        theme().red
+                    } else if current {
+                        theme().text
+                    } else {
+                        theme().line_number
+                    },
                 );
                 // What changed since the last commit: green for new lines,
                 // orange for edited ones and where lines were removed.
@@ -5566,7 +5735,47 @@ fn in_project(rel: &str) -> bool {
     !rel.is_empty() && Path::new(rel).components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
 }
 
+/// Whether `path`, a file of the project by its name, is in truth somewhere
+/// else: a symbolic link, or inside a linked folder, that points out of
+/// `root`. A cloned project could carry one to any file on the machine.
+fn leads_outside(root: &Path, path: &Path) -> bool {
+    path.starts_with(root) && path.canonicalize().is_ok_and(|real| !real.starts_with(root))
+}
+
+/// Where a link in a document in `here` leads, when that is inside `within`.
+/// Worked out from the names alone: `..` may climb, but not out.
+fn link_target(within: &Path, here: &Path, link: &str) -> Option<PathBuf> {
+    use std::path::Component;
+    if link.is_empty() {
+        return None;
+    }
+    let mut target = PathBuf::new();
+    for part in here.join(link).components() {
+        match part {
+            Component::ParentDir => {
+                if !target.pop() {
+                    return None;
+                }
+            }
+            Component::CurDir => {}
+            other => target.push(other),
+        }
+    }
+    target.starts_with(within).then_some(target)
+}
+
 /// Byte ranges, in ascending order, as char ranges.
+/// A wavy line along the bottom of `rect`: something is wrong here.
+fn squiggle(painter: &egui::Painter, rect: egui::Rect, color: Color32) {
+    const STEP: f32 = 2.0;
+    let y = rect.bottom() - 1.5;
+    let width = rect.width().max(STEP * 2.0);
+    let points: Vec<egui::Pos2> = (0..=(width / STEP).ceil() as usize)
+        .map(|i| egui::pos2(rect.left() + i as f32 * STEP, if i % 2 == 0 { y + 1.2 } else { y - 1.2 }))
+        .collect();
+    painter.add(egui::Shape::line(points, egui::Stroke::new(1.0, color)));
+}
+
 fn char_ranges(text: &str, bytes: &[std::ops::Range<usize>]) -> Vec<(usize, usize)> {
     let (mut chars, mut at) = (0, 0);
     let mut count_to = |to: usize| {
@@ -6518,1046 +6727,5 @@ fn setup_style(ctx: &egui::Context, saved: Option<String>) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reads_changed_files() {
-        let files = parse_name_status("M\0app/a.kt\0A\0app/new file.kt\0D\0gone.kt\0T\0link\0");
-        let expected = [('M', "app/a.kt"), ('A', "app/new file.kt"), ('D', "gone.kt"), ('M', "link")];
-        assert_eq!(files, expected.map(|(status, path)| (status, path.to_string())));
-        assert!(parse_name_status("").is_empty());
-    }
-
-    #[test]
-    fn log_filter() {
-        use LogTerm::*;
-        assert_eq!(
-            log_terms("Tuner -chatty tag:Audio is:crash package:mine tag:"),
-            vec![
-                (false, Text("tuner".into())),
-                (true, Text("chatty".into())),
-                (false, Tag("audio".into())),
-                (false, Crash),
-                (false, Package("mine".into())),
-            ]
-        );
-        let mut log = LogcatView { app: Some("dev.app".into()), ..Default::default() };
-        log.push(vec![
-            "12-10 01:23:45.678   500   501 I ActivityManager: Start proc 900:dev.app.debug/u0a1 for top-activity"
-                .into(),
-            "12-10 01:23:45.700   900   901 D Tuner   : pitch 440".into(),
-            "12-10 01:23:45.800   900   901 E AndroidRuntime: FATAL EXCEPTION: main".into(),
-            "12-10 01:23:45.900   777   778 E AndroidRuntime: FATAL EXCEPTION: other".into(),
-        ]);
-        // Only the app's own lines, named from the system's start line.
-        assert_eq!(log.shown, vec![1, 2]);
-        assert_eq!(log.unknown, vec![500, 777]);
-        let shown = |log: &mut LogcatView, filter: &str, all: bool| {
-            (log.filter, log.all_apps) = (filter.to_string(), all);
-            log.refilter();
-            log.shown.clone()
-        };
-        assert_eq!(shown(&mut log, "is:crash", false), vec![2]);
-        assert_eq!(shown(&mut log, "is:crash", true), vec![2, 3]);
-        assert_eq!(shown(&mut log, "-is:crash", false), vec![1]);
-        assert_eq!(shown(&mut log, "tuner 440", true), vec![1]);
-        assert_eq!(shown(&mut log, "package:mine -tag:tuner", true), vec![2]);
-        assert_eq!(shown(&mut log, "-package:mine", false), vec![0, 3]);
-        log.asking = std::mem::take(&mut log.unknown);
-        log.name_processes(vec![(500, "system_server".into())]);
-        assert_eq!((log.process(500), log.process(777)), ("system_server", ""));
-        assert!(is_app("dev.app:sync", "dev.app") && !is_app("dev.apple", "dev.app"));
-        let row = log_row(&log.lines[1].text, "dev.app.debug");
-        assert_eq!(row, format!("12-10 01:23:45.700  D  {:<28}  Tuner: pitch 440", "dev.app.debug"));
-        assert!(log_row(&log.lines[3].text, "").contains("pid 777"));
-    }
-
-    #[test]
-    fn index_paths_stay_in_the_project() {
-        assert!(in_project("app/src/main/Foo.kt"));
-        assert!(in_project("./settings.gradle.kts"));
-        for rel in ["", "/etc/hosts", "../other/Foo.kt", "app/../../Foo.kt", "~/../x"] {
-            assert!(!in_project(rel), "{rel}");
-        }
-    }
-
-    #[test]
-    fn enter_before_a_closing_bracket() {
-        let press = |text: &str, at: usize| {
-            let (insert, closing, e) = enter_edit(text, Syntax::Kotlin, at, at);
-            format!("{}{insert}|{closing}{}", &text[..at], &text[e..])
-        };
-        // The case from the editor: `)` right before the `}`.
-        let text = "    if (a != B.C) {\n        throw D(E.F)}\n";
-        let at = text.find(")}").unwrap() + 1;
-        assert_eq!(press(text, at), "    if (a != B.C) {\n        throw D(E.F)\n    |}\n");
-        let spaced = "    if (a) {\n        b()  }\n";
-        assert_eq!(press(spaced, spaced.find("  }").unwrap()), "    if (a) {\n        b()\n    |}\n");
-        // A call's own bracket, to the level of the call.
-        let call = "    foo(\n        a, b)\n";
-        assert_eq!(press(call, call.find("b)").unwrap() + 1), "    foo(\n        a, b\n    |)\n");
-        // Between a fresh pair, and with no bracket ahead, as before.
-        assert_eq!(press("    f {}", 7), "    f {\n        |\n    }");
-        assert_eq!(press("    val a = 1", 13), "    val a = 1\n    |");
-    }
-
-    #[test]
-    fn branches_are_read_from_refs() {
-        let refs = "refs/heads/main\nrefs/remotes/origin/HEAD\nrefs/remotes/origin/main\nrefs/heads/fix/login\n";
-        assert_eq!(
-            parse_branches(refs),
-            [("main".to_string(), false), ("origin/main".to_string(), true), ("fix/login".to_string(), false)]
-        );
-    }
-
-    #[test]
-    fn shift_twice_opens_search() {
-        let shift = |down: bool| {
-            let mods = Modifiers { shift: down, ..Default::default() };
-            let key = egui::Event::Key {
-                key: Key::ShiftLeft,
-                physical_key: None,
-                pressed: down,
-                repeat: false,
-                modifiers: mods,
-            };
-            [key, egui::Event::ModifiersChanged(mods)]
-        };
-        let tap = || [shift(true), shift(false)].concat();
-        let (mut down, mut last) = (false, None);
-        assert!(!double_shift(&tap(), &mut down, &mut last));
-        assert!(double_shift(&tap(), &mut down, &mut last));
-        // Both taps arriving in one frame count too.
-        assert!(double_shift(&[tap(), tap()].concat(), &mut down, &mut last));
-        // Shift, a letter, Shift is typing, not a double tap.
-        let (mut down, mut last) = (false, None);
-        double_shift(&tap(), &mut down, &mut last);
-        double_shift(&[egui::Event::Text("a".into())], &mut down, &mut last);
-        assert!(!double_shift(&tap(), &mut down, &mut last));
-    }
-
-    #[test]
-    fn ligatures_are_renamed() {
-        // One table, GSUB at 28, whose feature list at 28 + 10 has three features.
-        let mut font = vec![0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0];
-        font.extend_from_slice(b"GSUB");
-        font.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 28, 0, 0, 0, 40]);
-        font.extend_from_slice(&[0, 1, 0, 0, 0, 0, 0, 10, 0, 0]);
-        font.extend_from_slice(&[0, 3]);
-        for tag in [b"calt", b"case", b"liga"] {
-            font.extend_from_slice(tag);
-            font.extend_from_slice(&[0, 0]);
-        }
-        without_ligatures(&mut font);
-        assert_eq!(&font[40..44], b"cal0");
-        assert_eq!(&font[46..50], b"case");
-        assert_eq!(&font[52..56], b"lig0");
-        // Too short to be a font: left alone, no panic.
-        without_ligatures(&mut [0, 1, 0, 0, 0, 9]);
-    }
-
-    #[test]
-    fn watched_paths() {
-        let yes = [
-            "app/src/main/java/a/Foo.kt",
-            "build.gradle.kts",
-            ".git/HEAD",
-            ".git/refs/heads/main",
-            "app/src/main/java/a/build/Foo.kt",
-        ];
-        let no = [
-            "app/build/tmp/x.class",
-            ".lightdroid/index.db-wal",
-            ".git/index.lock",
-            ".git/objects/ab/cd",
-            ".gradle/8.0/x",
-            "bazel-out/k8/x",
-        ];
-        for path in yes {
-            assert!(worth_watching(Path::new(path)), "{path}");
-        }
-        for path in no {
-            assert!(!worth_watching(Path::new(path)), "{path}");
-        }
-    }
-
-    #[test]
-    fn cursor_maths() {
-        let text = "ab\ncdé f\n\nxyz";
-        assert_eq!(line_col(text, 0), (1, 1));
-        assert_eq!(line_col(text, 3), (2, 1));
-        assert_eq!(line_col(text, 6), (2, 4));
-        assert_eq!(char_index(text, 2, 1), 3);
-        assert_eq!(char_index(text, 2, 99), 8);
-        assert_eq!(char_index(text, 4, 2), 11);
-        assert_eq!(char_index(text, 99, 1), text.chars().count());
-        for i in 0..text.chars().count() {
-            let (l, c) = line_col(text, i);
-            assert_eq!(char_index(text, l, c), i);
-        }
-        assert_eq!(word_at(text, 4).as_deref(), Some("cdé"));
-        assert_eq!(word_at(text, 6).as_deref(), Some("cdé"));
-        assert_eq!(word_at(text, 9), None);
-        assert_eq!(word_at("foo.bar_baz(1)", 5).as_deref(), Some("bar_baz"));
-        assert_eq!(word_at("x = 42", 5), None);
-    }
-
-    #[test]
-    fn file_matching() {
-        let files: Vec<String> = [
-            "app/src/main/java/a/UserProfileViewModel.kt",
-            "app/src/test/java/a/UserProfileViewModelTest.kt",
-            "app/src/main/res/layout/fragment_settings.xml",
-            "app/build.gradle",
-            "settings.gradle",
-            "feature/pay/build.gradle",
-        ]
-        .map(String::from)
-        .to_vec();
-        let found = |q: &str| -> Vec<&str> {
-            match_files(&files, q, 10).into_iter().map(|s| s.rsplit('/').next().unwrap()).collect()
-        };
-        assert_eq!(found("userprofileviewmodel"), ["UserProfileViewModel.kt", "UserProfileViewModelTest.kt"]);
-        assert_eq!(found("fragment_s"), ["fragment_settings.xml"]);
-        assert_eq!(found("upvm")[0], "UserProfileViewModel.kt");
-        assert_eq!(found("build.gradle").len(), 2);
-        assert_eq!(match_files(&files, "pay/build", 10), [&files[5]]);
-        assert!(found("zzz").is_empty() && found("").is_empty());
-    }
-
-    use crate::fuzz::Rng;
-
-    /// A directory of this test's own, empty, under the system's temporary one.
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("lightdroid-app-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    #[test]
-    fn changed_files_of_every_status() {
-        let read = |out: &str| parse_name_status(out);
-        let one = |status: &str| read(&format!("{status}\0f\0"))[0].0;
-        assert_eq!(one("A"), 'A');
-        assert_eq!(one("D"), 'D');
-        // Modified, type changed, unmerged, unknown, broken, and scores as renames and copies carry.
-        for status in ["M", "T", "U", "X", "B", "R100", "C075", "MM", "?", "a", "d", "é", " A"] {
-            assert_eq!(one(status), 'M', "{status}");
-        }
-        assert_eq!(one("AD"), 'A', "the first letter decides");
-        // Paths are taken as they are: spaces, line breaks, other alphabets, things that look like statuses.
-        let odd = ["a b/c d.kt", "line\nbreak.kt", "tab\there", "日本/é \u{1F600}.kt", "A", "-D", " ", "a\r"];
-        let out: String = odd.iter().map(|path| format!("M\0{path}\0")).collect();
-        assert_eq!(read(&out), odd.map(|path| ('M', path.to_string())));
-        // Output cut short: a status with no path is dropped, a cut path is all there is of it.
-        assert_eq!(read("M\0a.kt\0D"), [('M', "a.kt".to_string())]);
-        assert_eq!(read("M\0a.kt\0D\0"), [('M', "a.kt".to_string())]);
-        assert_eq!(read("M\0a.kt\0D\0gone"), [('M', "a.kt".to_string()), ('D', "gone".to_string())]);
-        assert_eq!(read("M"), []);
-        assert_eq!(read("\0\0\0"), []);
-        assert_eq!(read("\0\0A\0\0\0x\0\0"), [('A', "x".to_string())], "empty fields are not fields");
-        // Without -z git would quote and end lines: that is one field here, not a file.
-        assert_eq!(read("M\ta.kt\nD\tb.kt\n"), []);
-        // Paths that leave the project are still reported: the caller is the one that drops them.
-        let outside = read("M\0../x\0A\0/etc/hosts\0");
-        assert_eq!(outside.len(), 2);
-        assert!(outside.iter().all(|(_, path)| !in_project(path)));
-    }
-
-    #[test]
-    fn fuzz_name_status_on_random_bytes() {
-        const PIECES: &[&str] = &[
-            "\0",
-            "\0",
-            "A",
-            "D",
-            "M",
-            "R100",
-            "T",
-            "a.kt",
-            "app/",
-            "..",
-            "/",
-            " ",
-            "\n",
-            "\t",
-            "é",
-            "日本",
-            "\u{1F600}",
-        ];
-        const SEED: u64 = 0x61D;
-        let mut rng = Rng::new(SEED);
-        for round in 0..3000 {
-            let note = format!("seed {SEED:#x} round {round}");
-            let out = match rng.below(3) {
-                0 => String::from_utf8_lossy(&rng.bytes(80)).to_string(),
-                1 => rng.text(PIECES, 30),
-                _ => {
-                    let text = rng.text(PIECES, 30);
-                    rng.damage(&text)
-                }
-            };
-            let files = parse_name_status(&out);
-            let fields = out.split('\0').filter(|f| !f.is_empty()).count();
-            assert_eq!(files.len(), fields / 2, "{note}: {out:?}");
-            for (status, path) in &files {
-                assert!(matches!(status, 'A' | 'D' | 'M'), "{note}: {status:?}");
-                assert!(!path.is_empty() && !path.contains('\0') && out.contains(path.as_str()), "{note}: {path:?}");
-            }
-            let _ = parse_branches(&out);
-        }
-    }
-
-    #[test]
-    fn paths_that_look_inside_and_are_not() {
-        let inside = [
-            "a",
-            "a/b/c.kt",
-            "./a",
-            "a/./b",
-            "a//b",
-            "a/",
-            ".",
-            "...",
-            "..a",
-            "a..",
-            "a..b/c",
-            ".hidden/..x",
-            "~",
-            "~root/x",
-            "日本/é.kt",
-            "a b/c",
-            "C:/x",
-            "a\\..\\b",
-        ];
-        for rel in inside {
-            assert!(in_project(rel), "{rel:?}");
-        }
-        let outside = [
-            "",
-            "..",
-            "../",
-            "../a",
-            "./..",
-            "a/..",
-            "a/../b",
-            "a/b/../../..",
-            "a/b/../../../c",
-            "/",
-            "/a",
-            "//a",
-            "/proj/a",
-            "/proj/../proj2/a",
-            ".././a",
-            "a/./../..",
-            "日本/../../x",
-        ];
-        for rel in outside {
-            assert!(!in_project(rel), "{rel:?}");
-        }
-        // Joined to the project, an accepted path is below it and nowhere else:
-        // not in a folder whose name only starts the same way.
-        let root = Path::new("/proj");
-        for rel in inside {
-            let path = root.join(rel);
-            assert!(path.starts_with(root) && !path.starts_with("/project2"), "{rel:?}");
-        }
-        assert!(!Path::new("/project2/a").starts_with(root) && !Path::new("/proj2").starts_with(root));
-    }
-
-    #[test]
-    fn fuzz_no_path_leaves_the_project() {
-        const PIECES: &[&str] = &[
-            "..",
-            "..",
-            ".",
-            "/",
-            "/",
-            "//",
-            "a",
-            "src",
-            "é",
-            "日本",
-            "...",
-            "..a",
-            "a..",
-            " ",
-            "~",
-            "\\",
-            "\u{1F600}",
-            "-",
-        ];
-        const SEED: u64 = 0x9A7B;
-        let mut rng = Rng::new(SEED);
-        let root = Path::new("/proj");
-        let (mut accepted, mut refused) = (0, 0);
-        for round in 0..4000 {
-            let note = format!("seed {SEED:#x} round {round}");
-            let rel = rng.text(PIECES, 8);
-            // Worked out by hand, a step at a time: where the path ends up, and
-            // whether it ever stood above the project on the way.
-            let absolute = rel.starts_with('/');
-            let (mut depth, mut lowest, mut up) = (0i32, 0i32, false);
-            for part in rel.split('/') {
-                match part {
-                    "" | "." => {}
-                    ".." => {
-                        depth -= 1;
-                        up = true;
-                    }
-                    _ => depth += 1,
-                }
-                lowest = lowest.min(depth);
-            }
-            let really_inside = !rel.is_empty() && !absolute && lowest >= 0;
-            if in_project(&rel) {
-                accepted += 1;
-                assert!(really_inside, "{note}: {rel:?} was accepted and leaves the project");
-                let joined = root.join(&rel);
-                assert!(joined.starts_with(root), "{note}: {rel:?} gives {joined:?}");
-                assert!(!joined.components().any(|c| c == std::path::Component::ParentDir), "{note}: {rel:?}");
-            } else {
-                refused += 1;
-                // Refusing is always safe; it is only wrong for a plain path.
-                assert!(rel.is_empty() || absolute || up, "{note}: {rel:?} was refused for no reason");
-            }
-        }
-        assert!(accepted > 200 && refused > 200, "both kinds were tried: {accepted} and {refused}");
-    }
-
-    #[test]
-    fn filter_words_as_typed() {
-        use LogTerm::*;
-        let text = |t: &str| Text(t.to_string());
-        assert_eq!(log_terms(""), []);
-        assert_eq!(log_terms(" \t\n "), []);
-        assert_eq!(log_terms("-"), [], "a minus with nothing to leave out yet");
-        assert_eq!(log_terms("--x"), [(true, text("-x"))]);
-        assert_eq!(log_terms("a-b"), [(false, text("a-b"))], "a minus inside a word is part of it");
-        assert_eq!(
-            log_terms("TAG:Audio Package:Dev.App MESSAGE:Boom IS:CRASH"),
-            [
-                (false, Tag("audio".into())),
-                (false, Package("dev.app".into())),
-                (false, Message("boom".into())),
-                (false, Crash)
-            ]
-        );
-        assert_eq!(
-            log_terms("-tag:a -package:b -message:c -is:crash"),
-            [(true, Tag("a".into())), (true, Package("b".into())), (true, Message("c".into())), (true, Crash)]
-        );
-        // Still being typed: no term yet, and not a word to look for either.
-        assert_eq!(log_terms("tag: package: message: is: is:cra -tag: -is:"), []);
-        assert_eq!(log_terms("tag:a:b"), [(false, Tag("a:b".into()))], "the first colon ends the key");
-        assert_eq!(
-            log_terms("level:error :x x: http://a"),
-            [(false, text("level:error")), (false, text(":x")), (false, text("x:")), (false, text("http://a"))]
-        );
-        // Words part at spaces and nowhere else: quotes do not hold a value together.
-        assert_eq!(log_terms("tag:\"My Tag\""), [(false, Tag("\"my".into())), (false, text("tag\""))]);
-        assert_eq!(
-            log_terms("ÉCOLE 日本 tag:É"),
-            [(false, text("école")), (false, text("日本")), (false, Tag("é".into()))]
-        );
-    }
-
-    /// A log with one line of every level from two apps, and two lines that are not log lines.
-    fn sample_log() -> LogcatView {
-        let mut log = LogcatView { app: Some("dev.App".into()), all_apps: true, ..Default::default() };
-        log.procs.insert(100, "dev.App".into());
-        log.procs.insert(200, "com.other:push".into());
-        log.push(vec![
-            "--------- beginning of main".into(),
-            "01-02 03:04:05.001   100   101 V Audio Engine: frame 1".into(),
-            "01-02 03:04:05.002   100   101 D Net: GET http://x/y: 200".into(),
-            "01-02 03:04:05.003   200   201 I Net: connected".into(),
-            "01-02 03:04:05.004   200   201 W Push: token: stale".into(),
-            "01-02 03:04:05.005   100   101 E AndroidRuntime: FATAL EXCEPTION: main".into(),
-            "\tat dev.app.Main.onCreate(Main.kt:12)".into(),
-            "01-02 03:04:05.006   200   201 F libc: Fatal signal 11 (SIGSEGV)".into(),
-            "01-02 03:04:05.007   200   201 A DEBUG: backtrace:".into(),
-            "01-02 03:04:05.008   300   301 E Net: é 日本 Timeout".into(),
-        ]);
-        log
-    }
-
-    fn shown(log: &mut LogcatView, filter: &str) -> Vec<usize> {
-        log.filter = filter.to_string();
-        log.refilter();
-        assert_eq!(log.applied, (filter.to_string(), log.level, log.all_apps));
-        log.shown.clone()
-    }
-
-    #[test]
-    fn filter_terms_together() {
-        let mut log = sample_log();
-        assert_eq!(log.unknown, [300], "the one process nobody has named");
-        assert_eq!(shown(&mut log, ""), (0..10).collect::<Vec<_>>());
-        // A tag with a space or a colon after it is one tag; the message keeps its own colons.
-        assert_eq!(shown(&mut log, "tag:audio"), [1]);
-        assert_eq!(shown(&mut log, "tag:engine"), [1]);
-        assert_eq!(shown(&mut log, "tag:net"), [2, 3, 9]);
-        assert_eq!(shown(&mut log, "tag:net message:200"), [2]);
-        assert_eq!(shown(&mut log, "message:http://x/y:"), [2]);
-        assert_eq!(shown(&mut log, "message:net"), [], "the tag is not the message");
-        assert_eq!(shown(&mut log, "tag:token"), [], "nor the message the tag");
-        assert_eq!(shown(&mut log, "token"), [4]);
-        assert_eq!(shown(&mut log, "net"), [2, 3, 9], "a plain word looks in the tag");
-        assert_eq!(shown(&mut log, "PUSH"), [3, 4, 7, 8], "and in the name of the app");
-        assert_eq!(shown(&mut log, "package:other"), [3, 4, 7, 8]);
-        assert_eq!(shown(&mut log, "package:mine"), [1, 2, 5]);
-        assert_eq!(shown(&mut log, "-package:mine -package:other"), [0, 6, 9]);
-        assert_eq!(shown(&mut log, "is:crash"), [5, 7, 8]);
-        assert_eq!(shown(&mut log, "is:crash -tag:libc"), [5, 8]);
-        assert_eq!(shown(&mut log, "-is:crash tag:net -connected"), [2, 9]);
-        assert_eq!(shown(&mut log, "日本 timeout é"), [9]);
-        assert_eq!(shown(&mut log, "timeout -日本"), []);
-        // Lines that are not log lines are all message.
-        assert_eq!(shown(&mut log, "beginning"), [0]);
-        assert_eq!(shown(&mut log, "message:main.kt"), [6]);
-        assert_eq!(shown(&mut log, "tag:main"), []);
-        assert_eq!(shown(&mut log, "-tag:x -message:nothing -none"), (0..10).collect::<Vec<_>>());
-        assert_eq!(shown(&mut log, "tag:"), (0..10).collect::<Vec<_>>(), "half a term filters nothing");
-        assert_eq!(log.text().lines().count(), 10);
-    }
-
-    #[test]
-    fn filter_by_level_and_app() {
-        let mut log = sample_log();
-        let by_level: Vec<Vec<usize>> = (0..LOG_LEVELS.len())
-            .map(|level| {
-                log.level = level;
-                shown(&mut log, "")
-            })
-            .collect();
-        assert_eq!(by_level[0], (0..10).collect::<Vec<_>>(), "verbose shows what has no level too");
-        assert_eq!(by_level[1], [2, 3, 4, 5, 7, 8, 9]);
-        assert_eq!(by_level[2], [3, 4, 5, 7, 8, 9]);
-        assert_eq!(by_level[3], [4, 5, 7, 8, 9]);
-        assert_eq!(by_level[4], [5, 7, 8, 9], "error stands for fatal and assert as well");
-        log.level = 3;
-        assert_eq!(shown(&mut log, "tag:net"), [9]);
-        // Only the project's app, until the filter names a package.
-        (log.level, log.all_apps) = (0, false);
-        assert_eq!(shown(&mut log, ""), [1, 2, 5]);
-        assert_eq!(shown(&mut log, "tag:net"), [2]);
-        assert_eq!(shown(&mut log, "package:other"), [3, 4, 7, 8]);
-        assert_eq!(shown(&mut log, "-package:nobody tag:net"), [2, 3, 9]);
-        // An id with a capital letter is still the app's own.
-        assert_eq!(shown(&mut log, "package:mine"), [1, 2, 5]);
-        // No app known: nothing to narrow down to.
-        log.app = None;
-        assert_eq!(shown(&mut log, ""), (0..10).collect::<Vec<_>>());
-        assert_eq!(shown(&mut log, "package:mine"), []);
-    }
-
-    #[test]
-    fn the_log_names_processes_and_forgets() {
-        let mut log = LogcatView::default();
-        let line = |n: usize, pid: u32| format!("01-02 03:04:05.{n:03} {pid:5} {pid:5} I Tag: line {n}");
-        log.push(vec![line(1, 10), line(2, 20), line(3, 10)]);
-        assert_eq!(log.unknown, [10, 20], "each process once");
-        // Carrying on from a time stamp repeats the last line: it is shown once.
-        log.push(vec![line(3, 10), line(4, 10), line(4, 10)]);
-        assert_eq!(log.lines.len(), 5, "only the first line of a batch can be the repeat");
-        log.push(Vec::new());
-        // A process that is being asked about is not asked about again.
-        log.asking = std::mem::take(&mut log.unknown);
-        log.push(vec![line(5, 20), line(6, 30)]);
-        assert_eq!((log.asking.as_slice(), log.unknown.as_slice()), ([10, 20].as_slice(), [30].as_slice()));
-        log.name_processes(vec![(10, "dev.app".into()), (99, "other".into())]);
-        assert_eq!((log.process(10), log.process(20), log.process(99), log.process(1)), ("dev.app", "", "other", ""));
-        assert!(log.asking.is_empty() && log.procs.contains_key(&20), "one that had gone keeps its number");
-        log.push(vec![line(7, 20)]);
-        assert_eq!(log.unknown, [30], "and is not asked about again");
-        // The system's own line names a process before anybody asks.
-        log.push(vec![
-            "01-02 03:04:06.000   500   501 I ActivityManager: Start proc 40:dev.app:sync/u0a1 for service".into()
-        ]);
-        log.push(vec![line(8, 40)]);
-        assert_eq!(log.process(40), "dev.app:sync");
-        assert_eq!(log.unknown, [30, 500]);
-        assert_eq!(log.text().lines().count(), log.lines.len());
-        log.clear();
-        assert!(log.lines.is_empty() && log.shown.is_empty() && log.text().is_empty());
-        assert_eq!(log.process(10), "dev.app", "clearing the screen forgets no names");
-        log.forget_device();
-        assert!(log.procs.is_empty() && log.unknown.is_empty() && log.asking.is_empty());
-    }
-
-    #[test]
-    fn a_long_log_drops_its_oldest_lines() {
-        let mut log = LogcatView { filter: "keep".into(), ..Default::default() };
-        let line = |n: usize| {
-            format!("01-02 03:04:05.000     1     1 I Tag: {} {n}", if n.is_multiple_of(100) { "keep" } else { "drop" })
-        };
-        log.push((0..MAX_LOG_LINES).map(line).collect());
-        assert_eq!((log.lines.len(), log.shown.len()), (MAX_LOG_LINES, MAX_LOG_LINES / 100));
-        log.push(vec![line(MAX_LOG_LINES)]);
-        let dropped = MAX_LOG_LINES / 10;
-        assert_eq!(log.lines.len(), MAX_LOG_LINES + 1 - dropped);
-        assert!(log.lines[0].text.ends_with(&format!("keep {dropped}")), "{}", log.lines[0].text);
-        // What is shown still points at the lines it did before.
-        assert_eq!(log.shown.len(), (MAX_LOG_LINES - dropped) / 100 + 1);
-        assert!(log.shown.iter().all(|&i| log.lines[i].text.contains("keep")));
-        assert_eq!(log.shown.last(), Some(&(log.lines.len() - 1)));
-    }
-
-    #[test]
-    fn fuzz_log_filter_on_token_soup() {
-        const LINES: &[&str] = &[
-            "12-10 01:23:45.678",
-            "  ",
-            " ",
-            "1234",
-            "5678",
-            "77",
-            " V ",
-            " D ",
-            " I ",
-            " W ",
-            " E ",
-            " F ",
-            " A ",
-            "Tag",
-            "AndroidRuntime",
-            "libc",
-            "DEBUG",
-            ": ",
-            ":",
-            "Start proc ",
-            "77:dev.app/u0a1",
-            "dev.app",
-            "boom",
-            "é",
-            "日本",
-            "\u{1F600}",
-            "\t",
-            "-",
-            "is:crash",
-        ];
-        const WORDS: &[&str] = &[
-            "tag:",
-            "package:",
-            "message:",
-            "is:",
-            "is:crash",
-            "mine",
-            "-",
-            "--",
-            " ",
-            " ",
-            "tag",
-            "boom",
-            "dev.app",
-            "androidruntime",
-            "libc",
-            ":",
-            "\"",
-            "é",
-            "日本",
-            "É",
-            "\u{1F600}",
-            "77",
-            "level:",
-            "\t",
-        ];
-        const SEED: u64 = 0x109CA7;
-        let mut rng = Rng::new(SEED);
-        for round in 0..1500 {
-            let note = format!("seed {SEED:#x} round {round}");
-            let mut log = LogcatView { app: Some("dev.app".into()), all_apps: true, ..Default::default() };
-            log.filter = rng.text(WORDS, 5);
-            for _ in 0..rng.below(4) {
-                let batch: Vec<String> = (0..rng.below(6))
-                    .map(|_| {
-                        let line = rng.text(LINES, 12);
-                        if rng.one_in(4) {
-                            rng.damage(&line).replace('\n', " ")
-                        } else {
-                            line
-                        }
-                    })
-                    .collect();
-                log.push(batch);
-            }
-            log.asking = std::mem::take(&mut log.unknown);
-            log.name_processes(vec![(1234, "dev.app".into()), (5678, "com.Other".into())]);
-            // As lines came in and filtered afresh, the same lines show.
-            let as_pushed = log.shown.clone();
-            let filter = log.filter.clone();
-            for level in 0..LOG_LEVELS.len() {
-                log.level = level;
-                let some = shown(&mut log, &filter);
-                assert!(some.windows(2).all(|w| w[0] < w[1]), "{note}: {some:?}");
-                assert!(some.iter().all(|&i| i < log.lines.len()), "{note}");
-                if level == 0 {
-                    assert!(as_pushed.iter().all(|i| some.contains(i)), "{note}: {filter:?} {as_pushed:?} {some:?}");
-                }
-                let every = shown(&mut log, "");
-                assert!(some.iter().all(|i| every.contains(i)), "{note}: a filter only takes lines away");
-                // One term and its opposite share the lines out between them.
-                let word = filter.split_whitespace().next().unwrap_or("x").trim_start_matches('-').to_string();
-                if log_terms(&word).len() == 1 {
-                    let with = shown(&mut log, &word);
-                    let without = shown(&mut log, &format!("-{word}"));
-                    let mut both = [with.clone(), without.clone()].concat();
-                    both.sort_unstable();
-                    assert_eq!(both, every, "{note}: {word:?} gives {with:?} and {without:?}");
-                }
-            }
-            for line in &log.lines {
-                let row = log_row(&line.text, log.process(line.pid));
-                assert!(!row.is_empty() || line.text.is_empty(), "{note}");
-            }
-        }
-    }
-
-    #[test]
-    fn log_rows_line_up() {
-        let line = "01-02 03:04:05.006  1234  1235 W My Tag: text: more";
-        assert_eq!(log_row(line, ""), format!("01-02 03:04:05.006  W  {:<28}  My Tag: text: more", "pid 1234"));
-        // A long name keeps its end, which is what tells apps apart; the column stays as wide.
-        let long = "com.example.organisation.product.feature.debug";
-        let row = log_row(line, long);
-        assert_eq!(row, "01-02 03:04:05.006  W  …ation.product.feature.debug  My Tag: text: more");
-        let exact = "a".repeat(28);
-        assert!(log_row(line, &exact).contains(&format!("  {exact}  ")));
-        // Counted in characters, not bytes.
-        let wide = "日本".repeat(20);
-        let row = log_row(line, &wide);
-        assert!(row.contains(&format!("  …{}本  My Tag", "本日".repeat(13))), "{row}");
-        assert_eq!(log_row("not a log line", "dev.app"), "not a log line");
-        assert_eq!(log_row("", ""), "");
-        assert!(
-            is_app("dev.app", "dev.app") && is_app("dev.app.debug", "dev.app") && is_app("dev.app:sync", "dev.app")
-        );
-        assert!(!is_app("dev.application", "dev.app") && !is_app("dev", "dev.app") && !is_app("", "dev.app"));
-        assert!(!is_app("x.dev.app", "dev.app") && !is_app("dev.app-old", "dev.app"));
-    }
-
-    #[test]
-    fn ranges_and_words_in_characters() {
-        let text = "é = 日本(\u{1F600}) + e\u{301}";
-        assert_eq!(char_ranges(text, &[]), []);
-        assert_eq!(char_ranges(text, &[0..2, 5..11, 12..16, 20..23]), [(0, 1), (4, 6), (7, 8), (12, 14)]);
-        assert_eq!(char_ranges(text, &[0..0, 0..text.len(), text.len()..text.len()]), [(0, 0), (0, 14), (14, 14)]);
-        assert_eq!(char_ranges("", &[0..0]), [(0, 0)]);
-
-        let text = "val é_1 = 日本.foo(x)";
-        assert_eq!(word_range(text, 0), Some((0, 3)));
-        assert_eq!(word_range(text, 2), Some((0, 3)));
-        assert_eq!(word_range(text, 3), None, "at the end of a word the cursor is on what follows");
-        assert_eq!(word_range(text, 5), Some((4, 7)));
-        assert_eq!(word_range(text, 10), Some((10, 12)));
-        assert_eq!(word_range(text, 12), None);
-        assert_eq!(word_range(text, 13), Some((13, 16)));
-        assert_eq!(word_range(text, 17), Some((17, 18)));
-        assert_eq!(word_range(text, 19), None, "the end of the text");
-        assert_eq!(word_range(text, 99), None);
-        assert_eq!(word_range("", 0), None);
-        assert_eq!(word_range("x", 0), Some((0, 1)));
-    }
-
-    #[test]
-    fn fuzz_cursor_maths_round_trips() {
-        const PIECES: &[&str] =
-            &["a", "foo_1", " ", "\n", "\n", "\r\n", "\t", ".", "(", "é", "日本", "\u{1F600}", "e\u{301}", "9"];
-        const SEED: u64 = 0xC0150;
-        let mut rng = Rng::new(SEED);
-        for round in 0..2000 {
-            let note = format!("seed {SEED:#x} round {round}");
-            let text = rng.text(PIECES, 30);
-            let chars: Vec<char> = text.chars().collect();
-            let index = rng.below(chars.len() + 3);
-            let (line, col) = line_col(&text, index);
-            assert!(line >= 1 && col >= 1 && line as usize <= text.split('\n').count(), "{note}");
-            assert_eq!(char_index(&text, line, col), index.min(chars.len()), "{note}: {text:?} at {index}");
-            // Any line and column lands in the text, on that line when there is one.
-            let (line, col) = (rng.below(8) as u32, rng.below(40) as u32);
-            let at = char_index(&text, line, col);
-            assert!(at <= chars.len(), "{note}");
-            if line >= 1 && (line as usize) <= text.split('\n').count() {
-                assert_eq!(line_col(&text, at).0, line, "{note}: {text:?} {line}:{col}");
-            }
-            let is_word = |c: char| c.is_alphanumeric() || c == '_';
-            match word_range(&text, index) {
-                Some((a, b)) => {
-                    assert!(a <= index && index < b && b <= chars.len(), "{note}: {a}..{b} around {index}");
-                    assert!(chars[a..b].iter().all(|c| is_word(*c)), "{note}");
-                    assert!(a == 0 || !is_word(chars[a - 1]), "{note}");
-                    assert!(b == chars.len() || !is_word(chars[b]), "{note}");
-                    let word: String = chars[a..b].iter().collect();
-                    let found = word_at(&text, index);
-                    assert_eq!(found.is_some(), !chars[a].is_numeric(), "{note}");
-                    assert!(found.is_none_or(|w| w == word), "{note}");
-                    let (from, to) = (edit::byte_of_char(&text, a), edit::byte_of_char(&text, b));
-                    assert_eq!(char_ranges(&text, &[from..to]), [(a, b)], "{note}");
-                }
-                None => assert!(index >= chars.len() || !is_word(chars[index]), "{note}"),
-            }
-            if let Some(word) = word_at(&text, index) {
-                assert!(text.contains(&word) && word.chars().all(is_word), "{note}: {word:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn fuzz_enter_never_splits_a_character() {
-        const PIECES: &[&str] = &[
-            "a",
-            "foo",
-            " ",
-            "    ",
-            "\t",
-            "\n",
-            "\n",
-            "\r\n",
-            "{",
-            "}",
-            "(",
-            ")",
-            "[",
-            "]",
-            "\"",
-            "'",
-            "//",
-            "/*",
-            "*/",
-            "\\",
-            "é",
-            "日本",
-            "\u{1F600}",
-            "$",
-            "${",
-        ];
-        const SEED: u64 = 0xE27E;
-        let mut rng = Rng::new(SEED);
-        for round in 0..2000 {
-            let note = format!("seed {SEED:#x} round {round}");
-            let text = rng.text(PIECES, 30);
-            let mut cut = || {
-                let mut at = rng.below(text.len() + 1);
-                while !text.is_char_boundary(at) {
-                    at -= 1;
-                }
-                at
-            };
-            let (a, b) = (cut(), cut());
-            let (s, e) = (a.min(b), a.max(b));
-            let syntax = *rng.pick(&[Syntax::Kotlin, Syntax::Java, Syntax::Groovy, Syntax::Xml, Syntax::Plain]);
-            let (insert, closing, end) = enter_edit(&text, syntax, s, e);
-            assert!(end >= e && end <= text.len() && text.is_char_boundary(end), "{note}: {end} in {text:?}");
-            assert!(
-                insert.starts_with('\n') && insert[1..].chars().all(|c| c == ' ' || c == '\t'),
-                "{note}: {insert:?}"
-            );
-            assert!(closing.is_empty() || closing.starts_with('\n'), "{note}");
-            // Only spaces are passed over on the way to a bracket further on.
-            assert!(text[e..end].chars().all(|c| c == ' ' || c == '\t'), "{note}: {:?} would be lost", &text[e..end]);
-            let mut edited = text.clone();
-            edited.replace_range(s..end, &format!("{insert}{closing}"));
-            assert!(edited.is_char_boundary(s + insert.len()), "{note}");
-        }
-    }
-
-    #[test]
-    fn files_rank_by_how_well_they_match() {
-        let files: Vec<String> = [
-            "app/src/main/java/a/Pay.kt",
-            "app/src/main/java/a/PayNow.kt",
-            "app/src/main/java/a/Repay.kt",
-            "app/src/main/java/a/PlayAgain.kt",
-            "app/src/main/res/layout/pay.xml",
-            "lib/Pay.kt",
-            "docs/Pay",
-            "app/src/main/java/a/Größe日本.kt",
-            "pay/README.md",
-        ]
-        .map(String::from)
-        .to_vec();
-        let found = |q: &str, limit: usize| -> Vec<&str> {
-            match_files(&files, q, limit).into_iter().map(String::as_str).collect()
-        };
-        // The whole name or its stem, then names that start with it, hold it, or only have its letters in order.
-        assert_eq!(
-            found("pay", 99),
-            [
-                "docs/Pay",
-                "lib/Pay.kt",
-                "app/src/main/java/a/Pay.kt",
-                "app/src/main/res/layout/pay.xml",
-                "app/src/main/java/a/PayNow.kt",
-                "app/src/main/java/a/Repay.kt",
-                "app/src/main/java/a/PlayAgain.kt",
-            ]
-        );
-        assert_eq!(found("PAY", 2), ["docs/Pay", "lib/Pay.kt"], "capitals in the query change nothing");
-        assert_eq!(found("pay.kt", 99), [
-            "lib/Pay.kt",
-            "app/src/main/java/a/Pay.kt",
-            "app/src/main/java/a/Repay.kt",
-            "app/src/main/java/a/PayNow.kt",
-            "app/src/main/java/a/PlayAgain.kt",
-        ]);
-        assert_eq!(found("pn", 99), ["app/src/main/java/a/PayNow.kt", "app/src/main/java/a/PlayAgain.kt"]);
-        assert_eq!(found("größe日", 99), ["app/src/main/java/a/Größe日本.kt"]);
-        assert_eq!(found("pay", 0), [""; 0]);
-        // With a slash the whole path is matched, and letters in order are not enough.
-        assert_eq!(found("pay/", 99), ["pay/README.md"]);
-        assert_eq!(found("a/pay", 99), ["app/src/main/java/a/Pay.kt", "app/src/main/java/a/PayNow.kt"]);
-        assert_eq!(found("lib/pay", 99), ["lib/Pay.kt"]);
-        assert_eq!(found("l/p", 99), [""; 0]);
-        assert_eq!(found("/", 99).len(), 9);
-        assert_eq!(match_files(&[], "pay", 9), Vec::<&String>::new());
-
-        assert!(is_subsequence("", "") && is_subsequence("", "abc") && is_subsequence("abc", "abc"));
-        assert!(is_subsequence("ac", "abc") && !is_subsequence("ca", "abc") && !is_subsequence("aa", "abc"));
-        assert!(is_subsequence("é日", "aébc日") && !is_subsequence("a", ""));
-    }
-
-    #[test]
-    fn fuzz_file_matching_on_odd_names() {
-        const PIECES: &[&str] =
-            &["a", "B", "pay", "Pay", ".", "/", "..", ".kt", " ", "_", "é", "É", "日本", "İ", "ß", "\u{1F600}"];
-        const SEED: u64 = 0xF11E5;
-        let mut rng = Rng::new(SEED);
-        for round in 0..1500 {
-            let note = format!("seed {SEED:#x} round {round}");
-            let files: Vec<String> = (0..rng.below(8)).map(|_| rng.text(PIECES, 6)).collect();
-            let query = rng.text(PIECES, 3);
-            let limit = rng.below(6);
-            let found = match_files(&files, &query, limit);
-            assert!(found.len() <= limit && found.len() <= files.len(), "{note}");
-            assert!(query.is_empty() && found.is_empty() || !query.is_empty(), "{note}");
-            for (i, rel) in found.iter().enumerate() {
-                assert!(files.contains(rel), "{note}");
-                assert!(!found[..i].iter().any(|earlier| std::ptr::eq(*earlier, *rel)), "{note}: listed twice");
-                // Every letter of the query is somewhere in what it found, in order.
-                assert!(is_subsequence(&query.to_lowercase(), &rel.to_lowercase()), "{note}: {query:?} found {rel:?}");
-            }
-            // A file found by its exact name comes first.
-            if let Some(exact) = files
-                .iter()
-                .find(|f| !query.contains('/') && !f.contains('/') && f.to_lowercase() == query.to_lowercase())
-            {
-                if limit > 0 && !query.is_empty() {
-                    assert_eq!(found[0].to_lowercase(), exact.to_lowercase(), "{note}: {query:?} in {files:?}");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn more_watched_and_unwatched_paths() {
-        let yes = [
-            "",
-            "README.md",
-            ".gitignore",
-            ".github/workflows/ci.yml",
-            ".git/refs",
-            ".git/refs/remotes/origin/main",
-            "src/build/Foo.kt",
-            "app/src/main/assets/build/x.json",
-            "builds/x",
-            "app/Build/x",
-            "bazel/x",
-            "日本/é.kt",
-        ];
-        let no = [
-            ".git",
-            ".git/config",
-            ".git/HEAD.lock",
-            ".git/logs/HEAD",
-            ".git/logs/refs/heads/main",
-            "sub/.git/HEAD",
-            "build/x",
-            "app/build",
-            ".idea/workspace.xml",
-            ".kotlin/sessions/x",
-            "app/node_modules/x/index.js",
-            "app/src/main/.gradle/x",
-            "bazel-bin/app/x",
-            "app/bazel-testlogs/x",
-        ];
-        for path in yes {
-            assert!(worth_watching(Path::new(path)), "{path}");
-        }
-        for path in no {
-            assert!(!worth_watching(Path::new(path)), "{path}");
-        }
-    }
-
-    #[test]
-    fn branches_and_heads_from_git_files() {
-        assert_eq!(parse_branches(""), []);
-        assert_eq!(
-            parse_branches("  refs/heads/main  \r\nrefs/tags/v1\nHEAD\n\nrefs/heads/é/日本\n"),
-            [("main".to_string(), false), ("é/日本".to_string(), false)]
-        );
-        assert_eq!(
-            parse_branches("refs/remotes/origin/HEAD\nrefs/remotes/up/HEAD/x\n"),
-            [("up/HEAD/x".to_string(), true)]
-        );
-
-        let root = scratch("git");
-        let git = root.join(".git");
-        std::fs::create_dir_all(git.join("refs/heads/fix")).unwrap();
-        std::fs::create_dir_all(root.join("app/src")).unwrap();
-        std::fs::write(git.join("HEAD"), "ref: refs/heads/fix/login\n").unwrap();
-        std::fs::write(git.join("refs/heads/fix/login"), "1111111111111111111111111111111111111111\n").unwrap();
-        assert_eq!(git_dir(&root), Some(git.clone()));
-        assert_eq!(git_dir(&root.join("app/src")), Some(git.clone()), "a project inside a bigger repository");
-        assert_eq!(read_branch(&root), "fix/login");
-        assert_eq!(read_branch(&root.join("app/src")), "fix/login");
-        let before = head_id(&root);
-        assert_eq!(before, head_id(&root), "the same until something moves");
-        // A commit moves the branch; a checkout moves HEAD.
-        std::fs::write(git.join("refs/heads/fix/login"), "2222222222222222222222222222222222222222\n").unwrap();
-        let committed = head_id(&root);
-        assert_ne!(before, committed);
-        std::fs::write(git.join("HEAD"), "2222222222222222222222222222222222222222\n").unwrap();
-        assert_ne!(committed, head_id(&root));
-        assert_eq!(read_branch(&root), "22222222", "no branch: the start of the commit");
-        // A branch whose file git has packed away still gives an answer.
-        std::fs::write(git.join("HEAD"), "ref: refs/heads/packed\n").unwrap();
-        assert_eq!(read_branch(&root), "packed");
-        assert!(head_id(&root).starts_with("ref: refs/heads/packed\n"));
-        std::fs::write(git.join("HEAD"), "").unwrap();
-        assert_eq!((read_branch(&root), head_id(&root)), (String::new(), String::new()));
-        std::fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
-    fn markdown_by_extension_and_hashes() {
-        for name in ["README.md", "docs/a b.markdown", "/x/.hidden.md", "日本.md"] {
-            assert!(is_markdown(Path::new(name)), "{name}");
-        }
-        for name in ["README", "md", ".md", "a.mdx", "a.md.txt", "a.md/b.kt", ""] {
-            assert!(!is_markdown(Path::new(name)), "{name}");
-        }
-        assert_eq!(hash_of("a\nb"), hash_of("a\nb"));
-        assert_ne!(hash_of("a\nb"), hash_of("a\nb\n"));
-        assert_ne!(hash_of(""), hash_of(" "));
-    }
-
-    #[test]
-    fn names_answered_from_the_file_alone() {
-        let text = "fun f(list: List<Int>) = list.map { it + 1 }";
-        let local = |word: &str, syntax| {
-            let at = text.find(word).unwrap();
-            let (a, b) = (text[..at].chars().count(), text[..at + word.len()].chars().count());
-            hover_is_local(text, syntax, a, b)
-        };
-        assert!(local("fun", Syntax::Kotlin), "a keyword");
-        assert!(local("it", Syntax::Kotlin), "the lambda's own name");
-        assert!(local("1", Syntax::Kotlin), "not a name at all");
-        assert!(local("+", Syntax::Kotlin));
-        assert!(!local("Int", Syntax::Kotlin), "a type from somewhere else");
-        assert!(!local("map", Syntax::Kotlin));
-        assert!(hover_is_local(text, Syntax::Kotlin, 3, 3), "nothing selected");
-    }
-}
+#[path = "./app_test.rs"]
+mod app_test;

@@ -9,3 +9,4 @@ pub mod gradle;
 pub mod index;
 pub mod packed;
 pub mod query;
+pub mod syntax;

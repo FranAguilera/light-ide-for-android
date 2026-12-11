@@ -13,8 +13,9 @@ name: Release
 # starts this workflow, which checks and builds the tagged source.
 #
 # Either way the release is the source: people build it themselves with
-# ./install.sh or Homebrew. The app built here is attached with its checksum
-# for those who want to compare or re-sign it; it is not signed by Apple.
+# ./install.sh or Homebrew. The app is built here to prove that the tagged
+# source builds, and then left: it is not signed by Apple, so macOS would
+# refuse to open a downloaded copy. No built app is attached to the release.
 on:
   push:
     tags: ["v*"]
@@ -29,9 +30,6 @@ on:
 permissions:
   contents: write
   pull-requests: write
-  # For the signed statement that the attached build came from this workflow.
-  id-token: write
-  attestations: write
 
 concurrency: release
 
@@ -92,13 +90,12 @@ jobs:
           # given can get into the app.
           cargo fetch --locked
           cargo build --release --frozen --offline -p lightdroid -p lightdroid-ide
-          mkdir -p dist/pack
-          ./bundle.sh target/release/lightdroid-ide "dist/pack/Light IDE for Android.app"
-          cp target/release/lightdroid dist/pack/lightdroid
-          zip="Light-IDE-for-Android-$version-macos-$(uname -m).zip"
-          (cd dist/pack && ditto -c -k . "../$zip")
-          (cd dist && shasum -a 256 "$zip" > "$zip.sha256")
-          cat "dist/$zip.sha256"
+          # The bundle is put together too, as install.sh and Homebrew do it,
+          # and both programs must start.
+          mkdir -p dist
+          ./bundle.sh target/release/lightdroid-ide "dist/Light IDE for Android.app"
+          target/release/lightdroid --version
+          "dist/Light IDE for Android.app/Contents/MacOS/lightdroid-ide" --version
 
       # Only now, with the checks passed and the app built.
       - name: Push the release commit and tag
@@ -109,20 +106,13 @@ jobs:
         # the tag go up together or not at all.
         run: git push --atomic origin "HEAD:refs/heads/release/v$VERSION" "v$VERSION"
 
-      # Records, in GitHub's public log, that this exact file was built by this
-      # workflow from this commit: `gh attestation verify <zip> --repo <repo>`.
-      # Private repositories on a free plan cannot create these.
-      - name: Attest where the build came from
-        if: ${{ !github.event.repository.private }}
-        uses: actions/attest-build-provenance@v2
-        with:
-          subject-path: dist/*.zip
+      # Notes only. GitHub adds the source of the tag by itself.
       - name: Create the release page
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ./changelog.sh notes "$VERSION" > dist/notes.md
-          gh release create "v$VERSION" dist/*.zip dist/*.sha256 --verify-tag --notes-file dist/notes.md \
+          gh release create "v$VERSION" --verify-tag --notes-file dist/notes.md \
             --title "Light IDE for Android $VERSION"
 
       # The version, the changelog and the Homebrew formula on main still say

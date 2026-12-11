@@ -216,13 +216,18 @@ fn prepare_db(db_path: &Path) -> Result<Connection> {
         }
     }
     if db_path.exists() {
-        let conn = open(db_path)?;
-        let version: Option<String> =
-            conn.query_row("SELECT value FROM meta WHERE key='schema'", [], |r| r.get(0)).ok();
-        if version.as_deref() == Some(SCHEMA_VERSION) {
-            return Ok(conn);
+        match open(db_path) {
+            Ok(conn) => {
+                let version: Option<String> =
+                    conn.query_row("SELECT value FROM meta WHERE key='schema'", [], |r| r.get(0)).ok();
+                if version.as_deref() == Some(SCHEMA_VERSION) {
+                    return Ok(conn);
+                }
+            }
+            // A file that is not an index is replaced, like one of another version.
+            Err(e) if is_damaged(&e) => {}
+            Err(e) => return Err(e),
         }
-        drop(conn);
         for suffix in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{}", db_path.display(), suffix));
         }
@@ -231,6 +236,13 @@ fn prepare_db(db_path: &Path) -> Result<Connection> {
     conn.execute_batch(TABLES)?;
     conn.execute("INSERT OR REPLACE INTO meta VALUES('schema', ?1)", [SCHEMA_VERSION])?;
     Ok(conn)
+}
+
+fn is_damaged(e: &anyhow::Error) -> bool {
+    use rusqlite::ErrorCode::{DatabaseCorrupt, NotADatabase};
+    e.downcast_ref::<rusqlite::Error>()
+        .and_then(|e| e.sqlite_error_code())
+        .is_some_and(|code| matches!(code, NotADatabase | DatabaseCorrupt))
 }
 
 /// Indexes `root` into `db_path`. Only files whose size or modification time
@@ -441,3 +453,298 @@ pub fn index(root: &Path, db_path: &Path, mut progress: impl FnMut(usize, usize)
     stats.finish = t.elapsed();
     Ok(stats)
 }
+
+/// A throwaway project on disk, for the tests of this crate.
+#[cfg(test)]
+pub(crate) mod testing {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::SystemTime;
+
+    pub const MAIN: &str = "app/src/main/kotlin/com/example/app/Main.kt";
+    pub const MONEY: &str = "core/model/src/main/java/com/example/model/Money.java";
+    pub const PAYMENT: &str = "core/model/src/main/kotlin/com/example/model/Payment.kt";
+    pub const REPOSITORY: &str = "feature/pay-api/src/main/kotlin/com/example/pay/PaymentRepository.kt";
+    pub const LEGACY: &str = "feature/pay-impl/src/main/java/com/example/pay/LegacyRepository.java";
+    pub const REAL: &str = "feature/pay-impl/src/main/kotlin/com/example/pay/RealPaymentRepository.kt";
+
+    pub const MAIN_KT: &str = "package com.example.app
+
+import com.example.model.Money
+import com.example.pay.PaymentRepository
+
+class Main(private val repo: PaymentRepository) {
+    fun run(): Money {
+        val money = Money(5)
+        repo.pay(money)
+        return money
+    }
+}
+";
+
+    const MONEY_JAVA: &str = "package com.example.model;
+
+public class Money {
+    public final long cents;
+
+    public Money(long cents) {
+        this.cents = cents;
+    }
+
+    public Money plus(Money other) {
+        return new Money(cents + other.cents);
+    }
+}
+";
+
+    const PAYMENT_KT: &str = "package com.example.model
+
+data class Payment(val id: String, val amount: Money)
+
+sealed interface PayResult {
+    data class Ok(val payment: Payment) : PayResult
+    object Declined : PayResult
+}
+";
+
+    const REPOSITORY_KT: &str = "package com.example.pay
+
+import com.example.model.Money
+import com.example.model.PayResult
+
+interface PaymentRepository {
+    fun pay(amount: Money): PayResult
+}
+
+abstract class BaseRepository : PaymentRepository
+";
+
+    pub const REAL_KT: &str = "package com.example.pay
+
+import com.example.model.Money
+import com.example.model.PayResult
+import com.example.model.Payment
+
+class RealPaymentRepository : BaseRepository() {
+    override fun pay(amount: Money): PayResult {
+        return PayResult.Ok(Payment(\"1\", amount))
+    }
+}
+
+class CachingRepository(private val inner: PaymentRepository) : PaymentRepository by inner
+";
+
+    const LEGACY_JAVA: &str = "package com.example.pay;
+
+import com.example.model.Money;
+import com.example.model.PayResult;
+
+public class LegacyRepository extends RealPaymentRepository {
+    @Override
+    public PayResult pay(Money amount) {
+        return super.pay(amount);
+    }
+}
+";
+
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+
+    pub struct Project {
+        pub root: PathBuf,
+        /// Seconds given out so far: every write gets a later modification
+        /// time than the one before, however coarse the file system's clock.
+        clock: std::cell::Cell<u64>,
+    }
+
+    impl Project {
+        /// An empty folder of its own under the system's temporary folder.
+        pub fn new(name: &str) -> Project {
+            let n = NEXT.fetch_add(1, Ordering::Relaxed);
+            let dir = std::env::temp_dir().join(format!("lightdroid-test-{}-{n}-{name}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            Project { root: dir.canonicalize().unwrap(), clock: std::cell::Cell::new(0) }
+        }
+
+        /// Four modules, Kotlin and Java, with supertypes and usages across them.
+        pub fn sample(name: &str) -> Project {
+            let p = Project::new(name);
+            p.write("settings.gradle.kts", "include(\":app\", \":core:model\", \":feature:pay-api\")\n");
+            p.write(
+                "app/build.gradle.kts",
+                "dependencies {\n    implementation(project(\":core:model\"))\n    \
+                 implementation(projects.feature.payApi)\n    implementation(project(\":app\"))\n    \
+                 implementation(project(\":core:model\"))\n    testImplementation(project(\":core:model\"))\n    \
+                 implementation(libs.okhttp)\n}\n",
+            );
+            p.write("core/model/build.gradle", "plugins { id 'java-library' }\n");
+            p.write("feature/pay-api/build.gradle.kts", "dependencies {\n    api(project(\":core:model\"))\n}\n");
+            p.write(
+                "feature/pay-impl/build.gradle.kts",
+                "dependencies {\n    api(project(\":pay-api\"))\n    implementation(projects.core.model)\n    \
+                 implementation(project(\":external:lib\"))\n}\n",
+            );
+            p.write(MAIN, MAIN_KT);
+            p.write(MONEY, MONEY_JAVA);
+            p.write(PAYMENT, PAYMENT_KT);
+            p.write(REPOSITORY, REPOSITORY_KT);
+            p.write(REAL, REAL_KT);
+            p.write(LEGACY, LEGACY_JAVA);
+            p
+        }
+
+        pub fn path(&self, rel: &str) -> PathBuf {
+            self.root.join(rel)
+        }
+
+        pub fn write(&self, rel: &str, text: &str) {
+            self.write_bytes(rel, text.as_bytes());
+        }
+
+        pub fn write_bytes(&self, rel: &str, bytes: &[u8]) {
+            let path = self.path(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, bytes).unwrap();
+            self.touch(rel);
+        }
+
+        /// Gives a file a modification time later than any given out before.
+        pub fn touch(&self, rel: &str) {
+            self.clock.set(self.clock.get() + 1);
+            let time = SystemTime::UNIX_EPOCH + Duration::from_secs(1_600_000_000 + self.clock.get());
+            std::fs::File::options().write(true).open(self.path(rel)).unwrap().set_modified(time).unwrap();
+        }
+
+        pub fn remove(&self, rel: &str) {
+            std::fs::remove_file(self.path(rel)).unwrap();
+        }
+
+        /// Moves a file; like `mv`, this keeps its modification time.
+        pub fn rename(&self, from: &str, to: &str) {
+            let to = self.path(to);
+            std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+            std::fs::rename(self.path(from), to).unwrap();
+        }
+
+        pub fn db(&self) -> PathBuf {
+            self.root.join(DEFAULT_DB)
+        }
+
+        /// Builds or updates the index in the project's own folder.
+        pub fn index(&self) -> IndexStats {
+            index(&self.root, &self.db(), |_, _| {}).unwrap()
+        }
+
+        /// Indexes the same files from nothing, into another file.
+        pub fn full_index(&self, name: &str) -> PathBuf {
+            let db = self.root.join(".lightdroid").join(name);
+            assert!(!db.exists(), "{name} is in use");
+            index(&self.root, &db, |_, _| {}).unwrap();
+            db
+        }
+
+        pub fn open(&self) -> crate::query::Index {
+            crate::query::Index::open(&self.db()).unwrap()
+        }
+    }
+
+    impl Drop for Project {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    /// Everything an index holds, as sorted lines that name files and names
+    /// and never row numbers: two indexes of the same files give the same
+    /// lines however they were built. Also checks that the index agrees with
+    /// itself.
+    pub fn snapshot(db: &Path) -> Vec<String> {
+        let conn = Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let rows = |sql: &str, cols: usize| -> Vec<Vec<String>> {
+            let mut stmt = conn.prepare(sql).unwrap();
+            let rows = stmt.query_map([], |r| {
+                (0..cols)
+                    .map(|i| {
+                        Ok(match r.get_ref(i)? {
+                            rusqlite::types::ValueRef::Integer(n) => n.to_string(),
+                            rusqlite::types::ValueRef::Text(t) => String::from_utf8_lossy(t).into_owned(),
+                            other => panic!("unexpected value {other:?}"),
+                        })
+                    })
+                    .collect::<rusqlite::Result<Vec<String>>>()
+            });
+            rows.unwrap().map(Result::unwrap).collect()
+        };
+        let mut out = Vec::new();
+        let mut paths: HashMap<u32, String> = HashMap::new();
+        for f in rows("SELECT id, path, module, package FROM files", 4) {
+            out.push(format!("file {} module={} package={}", f[1], f[2], f[3]));
+            assert!(paths.insert(f[0].parse().unwrap(), f[1].clone()).is_none());
+        }
+        let mut supers: HashMap<String, Vec<String>> = HashMap::new();
+        for s in rows("SELECT symbol_id, name, file_id FROM supertypes ORDER BY rowid", 3) {
+            assert!(paths.contains_key(&s[2].parse().unwrap()), "supertype {} of a file that is gone", s[1]);
+            supers.entry(s[0].clone()).or_default().push(s[1].clone());
+        }
+        let known_supers = supers.len();
+        let mut with_supers = 0;
+        for s in rows("SELECT id, file_id, line, col, kind, container, name, signature FROM symbols", 8) {
+            let path =
+                paths.get(&s[1].parse().unwrap()).unwrap_or_else(|| panic!("symbol {} of a file that is gone", s[6]));
+            let of = supers.get(&s[0]).map(|v| v.join(",")).unwrap_or_default();
+            with_supers += usize::from(supers.contains_key(&s[0]));
+            out.push(format!("symbol {path} {}:{} {} [{}] {} | {} | {of}", s[2], s[3], s[4], s[5], s[6], s[7]));
+        }
+        assert_eq!(with_supers, known_supers, "supertypes of symbols that are gone");
+        for m in rows("SELECT name, dir FROM modules", 2) {
+            out.push(format!("module {} dir={}", m[0], m[1]));
+        }
+        for d in rows("SELECT module, dep, config FROM module_deps", 3) {
+            out.push(format!("dep {} -> {} ({})", d[0], d[1], d[2]));
+        }
+
+        let names: HashMap<u32, String> =
+            rows("SELECT id, name FROM names", 2).into_iter().map(|n| (n[0].parse().unwrap(), n[1].clone())).collect();
+        // Usages as each file's record has them, counted per name and file.
+        let mut counted: HashMap<(String, String), u32> = HashMap::new();
+        let mut stmt = conn.prepare("SELECT file_id, data FROM file_refs").unwrap();
+        let records = stmt.query_map([], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, Vec<u8>>(1)?))).unwrap();
+        for record in records {
+            let (file_id, data) = record.unwrap();
+            let path = paths.get(&file_id).unwrap_or_else(|| panic!("usages of file {file_id}, which is gone"));
+            let mut read = 0;
+            for (name_id, body) in packed::groups(&data) {
+                let name = &names[&name_id];
+                read += body.len();
+                for (kind, line, col) in packed::usages(body) {
+                    out.push(format!("ref {path} {line}:{col} {} {name}", kind.label()));
+                    *counted.entry((name.clone(), path.clone())).or_default() += 1;
+                }
+            }
+            assert!(read > 0 && read < data.len(), "record of {path} is damaged");
+        }
+        // The same, as each name's list of files has it.
+        let mut listed: HashMap<(String, String), u32> = HashMap::new();
+        let mut stmt = conn.prepare("SELECT name_id, data FROM name_files").unwrap();
+        let lists = stmt.query_map([], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, Vec<u8>>(1)?))).unwrap();
+        for list in lists {
+            let (name_id, data) = list.unwrap();
+            let name = &names[&name_id];
+            let files = packed::unpack_files(&data);
+            assert!(!files.is_empty(), "{name} has an empty list of files");
+            assert!(files.windows(2).all(|w| w[0].0 < w[1].0), "files of {name} are out of order: {files:?}");
+            assert_eq!(packed::pack_files(&files), data, "list of {name} is damaged");
+            for (file_id, count) in files {
+                let path = paths.get(&file_id).unwrap_or_else(|| panic!("{name} lists file {file_id}, which is gone"));
+                listed.insert((name.clone(), path.clone()), count);
+            }
+        }
+        assert_eq!(listed, counted, "the lists of files per name and the usages per file disagree");
+        out.sort();
+        out
+    }
+}
+
+#[cfg(test)]
+#[path = "./index_test.rs"]
+mod index_test;

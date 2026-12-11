@@ -351,3 +351,7 @@ fn print_deps(idx: &Index, p: &mut Printer, module: &str, reverse: bool) -> Resu
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "./main_test.rs"]
+mod main_test;

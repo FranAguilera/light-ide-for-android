@@ -34,6 +34,9 @@ to learn.
   `is:crash`.
 - Compare a file, or the whole project, with a local branch. It only reads
   git: it never fetches, pushes or commits.
+- Red underlines in Kotlin and Java files: brackets without a partner and
+  other broken syntax as you type, and the compiler's errors from the last
+  build on the names they are about.
 - PNG files, vector drawables and SVG files are shown as pictures.
 - Navigation does not care what builds the project: Gradle, Bazel, Buck or
   nothing at all. A backend or plain JVM project works too, with the Android
@@ -46,7 +49,8 @@ which takes well under a second.
 ## What it is not
 
 It does not replace Android Studio. There is no code completion, no type
-checking, no debugger and no Compose preview. Names are matched from the
+checking, no debugger and no Compose preview. A wrong type or a name that
+does not exist is only underlined after a build has said so. Names are matched from the
 text, so find usages can list a same-named function of another class that
 Android Studio would rule out. For an exact answer, Android Studio is still
 the tool. [What it gets wrong](#what-it-gets-wrong) has the details.
@@ -73,8 +77,8 @@ yourself. Nobody independent has reviewed its security.
 | Files it writes | Only what you edit, that index, and its settings in the usual per-user application folder. Paths taken from the index are refused unless they stay inside the project. | Search the code for `in_project`. |
 | Programs it starts | The project's `./gradlew` (or the command you configured) for Install and Test; `adb`, `emulator` and `aapt2` from the Android SDK; `git` to read committed files, branches and what is ignored, never to fetch or push; macOS `open` for Reveal in Finder, Open in Terminal and Open in Android Studio. | Search the code for `Command::new`. |
 | Git | Local only. Branches are compared as they are on this Mac; remote branches are not listed. | |
-| Supply chain | You build it yourself from source. Every dependency is pinned by version and checksum in `Cargo.lock`, and checked against the [RustSec advisory database](https://rustsec.org) on every change and every Monday. | The CI badge at the top, or `cargo audit` locally. |
-| Releases | The release build downloads its dependencies first, then compiles with the network refused, and is published with a SHA-256 checksum and a provenance statement. | [Checking that a build was not tampered with](#checking-that-a-build-was-not-tampered-with) |
+| Supply chain | You build it yourself from source. Every dependency is pinned by version and checksum in `Cargo.lock`, and checked against the [RustSec advisory database](https://rustsec.org) on every pull request and every merge to `main`. The same check also runs once a week, to catch advisories published when nothing changed. | The CI badge at the top, or `cargo audit` locally. |
+| Releases | A release is the tagged source and its notes; no built app is attached. The release build, which proves the tag compiles, downloads its dependencies first and then compiles with the network refused. | [Checking that a build was not tampered with](#checking-that-a-build-was-not-tampered-with) |
 | Updates | None are downloaded. You update by pulling the repository and running `./install.sh`, or with `brew upgrade`. | |
 
 Gradle, adb and the emulator use the network as they always do.
@@ -102,9 +106,11 @@ project, and `lightdroid` alone reopens the last one.
 
 ### With Homebrew
 
-The repository is its own tap. Homebrew builds the tagged source on your Mac
-(it installs Rust for the build if you do not have it), so nothing prebuilt is
-downloaded:
+The repository is its own tap. Homebrew builds the tagged source on your Mac,
+so nothing prebuilt is downloaded. It is the heavier way in: Homebrew installs
+its Rust toolchain for the build, with the packages that needs (LLVM among
+them), and asks for up-to-date Xcode Command Line Tools. `./install.sh` above
+needs only Rust.
 
 ```bash
 brew tap franaguilera/lightdroid https://github.com/FranAguilera/light-ide-for-android
@@ -134,6 +140,16 @@ Then `lightdroid path/to/android/repo`. `brew upgrade lightdroid` updates it.
   in `.lightdroid/` inside the project; that folder ignores itself, so git never lists
   it as a change, and deleting it is safe.
 - The project tree follows the editor: it expands and scrolls to the open file.
+- A red underline marks a problem, and the line's number turns red; point at
+  it to read what is wrong. There are two kinds. Syntax, a moment after you
+  stop typing: a string or comment that is never closed, a bracket that is
+  never closed or that nothing opens, and what the parser cannot read. When
+  the mistake is in a change since the last commit, the mark is put on that
+  change. And the errors of the last Build, Install or Run
+  Test, taken from the compiler's own output, so they are exact but only as
+  new as that build: a mark follows its line when you add lines above it and
+  goes when you change the line. An error line in the Build panel opens the
+  file at that place when clicked.
 - Device menu lists connected devices and starts emulators; Install runs the
   command in the toolbar (default `:app:installDebug`), then starts the app.
 
@@ -297,11 +313,12 @@ Everything is built on your own machine; CI only repeats the same steps.
 | `./install.sh` | Builds the release binaries and installs `lightdroid` and the app |
 | `./bundle.sh` | Wraps a built editor binary in the macOS app bundle; used by `install.sh`, the release workflow and the Homebrew formula |
 | `./check.sh` | Format, lint, tests and (if `cargo-audit` is installed) dependency advisories |
-| `./release.sh minor` | Raises the version (`patch`, `minor`, `major`, or an exact one such as `0.2.0`), moves the **Unreleased** notes in `CHANGELOG.md` under it, runs `check.sh` and `install.sh`, packs the app into `dist/`, points the Homebrew formula at the new tag, commits and tags. It does not push |
+| `./release.sh minor` | Raises the version (`patch`, `minor`, `major`, or an exact one such as `0.2.0`), moves the **Unreleased** notes in `CHANGELOG.md` under it, points the Homebrew formula at the new tag, runs `check.sh`, commits and tags, then runs `install.sh`. It does not push |
 | `./changelog.sh` | Used by the release: `stamp` a version, or print its `notes` |
 
 On GitHub, every pull request and every push to `main` runs `./check.sh`
-(`.github/workflows/ci.yml`, also weekly for new advisories).
+(`.github/workflows/ci.yml`), dependency advisories included. It also runs
+once a week, so an advisory published while nothing changes is still seen.
 
 To release, open **Actions → Release → Run workflow** on GitHub, on `main`,
 and choose `patch`, `minor` or `major` (`.github/workflows/release.yml`). It
@@ -325,23 +342,9 @@ refuses to change (`--locked`). The release workflow goes one step further:
 it downloads the dependencies first, then builds with the network refused
 (`--frozen --offline`).
 
-The release workflow also attaches the app it built from the tag, with a
-SHA-256 checksum and, while the repository is public, a signed provenance
-statement saying which workflow and commit produced the file:
-
-```bash
-shasum -a 256 -c Light-IDE-for-Android-0.1.0-macos-arm64.zip.sha256
-```
-
-```bash
-gh attestation verify Light-IDE-for-Android-0.1.0-macos-arm64.zip --repo FranAguilera/light-ide-for-android
-```
-
-Two limits. The builds have not been shown to be bit-for-bit reproducible, so
-a build of your own may differ from the attached file even though the source is
-the same. And the attached app is not signed with an Apple Developer ID or
-notarized, so macOS blocks it when downloaded; it is there to be inspected or
-re-signed, and building from source avoids the question.
+A release has no app to download: macOS refuses to open a downloaded app
+that Apple has not signed off, and one built on your own Mac opens without
+that question.
 
 To sign a build with your own Developer ID, name the identity when installing,
 then notarize the app with Apple's `notarytool`:

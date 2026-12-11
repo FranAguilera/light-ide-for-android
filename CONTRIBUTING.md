@@ -60,6 +60,9 @@ paths from logs and screenshots before posting.
 
 - Run `cargo fmt` and fix `cargo clippy` warnings before submitting.
 - Match the style of the surrounding code.
+- Add tests with a change. They go beside the code, in `<name>_test.rs`, and
+  must give the same result every run: no sleeping, no network, files only in
+  a temporary folder. `fuzz.rs` has a seeded generator for random input.
 - Only contribute code you have the right to share. Don't include material
   from proprietary codebases, in source, tests or samples.
 

@@ -289,9 +289,91 @@ struct Tok {
     end: usize,
 }
 
-fn tokenize(text: &str) -> Vec<Tok> {
+/// Where a `/* … */` comment that starts at `start` ends. Kotlin's nest;
+/// one left open runs to the end of the text.
+fn block_comment_end(text: &str, start: usize, nests: bool) -> usize {
+    block_comment(text, start, nests).0
+}
+
+/// That, and whether the comment is closed at all.
+fn block_comment(text: &str, start: usize, nests: bool) -> (usize, bool) {
+    let b = text.as_bytes();
+    let (mut depth, mut j) = (1, start + 2);
+    while j + 1 < b.len() {
+        if b[j] == b'*' && b[j + 1] == b'/' {
+            depth -= 1;
+            j += 2;
+            if depth == 0 {
+                return (j, true);
+            }
+        } else if nests && b[j] == b'/' && b[j + 1] == b'*' {
+            depth += 1;
+            j += 2;
+        } else {
+            j += 1;
+        }
+    }
+    (b.len(), false)
+}
+
+/// Where a one-line string that starts at `start` ends: after its closing
+/// quote, or at the end of the line when it is left open. With `templates`,
+/// a `${ … }` is stepped over whole, strings inside it included; it may run
+/// over several lines, but one that is never closed ends with its line too.
+fn string_end(b: &[u8], start: usize, templates: bool) -> usize {
+    string_span(b, start, templates).0
+}
+
+/// That, and whether the string has its closing quote.
+fn string_span(b: &[u8], start: usize, templates: bool) -> (usize, bool) {
+    let (quote, n) = (b[start], b.len());
+    let mut j = start + 1;
+    while j < n && b[j] != quote && b[j] != b'\n' {
+        if b[j] == b'\\' {
+            // What is escaped is stepped over, but never the end of the line.
+            if j + 1 < n && b[j + 1] != b'\n' {
+                j += 1;
+            }
+        } else if templates && quote == b'"' && b[j] == b'$' && j + 1 < n && b[j + 1] == b'{' {
+            let mut depth = 0;
+            let mut line_end = None;
+            j += 1;
+            while j < n {
+                match b[j] {
+                    b'\n' if line_end.is_none() => line_end = Some(j),
+                    b'{' => depth += 1,
+                    b'}' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    b'"' | b'\'' => {
+                        // Back one, for the step after this.
+                        j = string_end(b, j, true) - 1;
+                    }
+                    _ => {}
+                }
+                j += 1;
+            }
+            if j >= n {
+                return (line_end.unwrap_or(n), false);
+            }
+        }
+        j += 1;
+    }
+    if j < n && b[j] == quote {
+        (j + 1, true)
+    } else {
+        (j.min(n), false)
+    }
+}
+
+fn tokenize(text: &str, syntax: Syntax) -> Vec<Tok> {
     let b = text.as_bytes();
     let n = b.len();
+    // Kotlin's block comments nest; Kotlin and Groovy have `${…}` in strings.
+    let (nests, templates) = (syntax == Syntax::Kotlin, matches!(syntax, Syntax::Kotlin | Syntax::Groovy));
     let mut toks = Vec::new();
     let mut i = 0;
     while i < n {
@@ -304,18 +386,21 @@ fn tokenize(text: &str) -> Vec<Tok> {
         } else if c == b'/' && i + 1 < n && b[i + 1] == b'/' {
             (Kind::Comment, text[i..].find('\n').map_or(n, |p| i + p))
         } else if c == b'/' && i + 1 < n && b[i + 1] == b'*' {
-            (Kind::Comment, text[i + 2..].find("*/").map_or(n, |p| i + 2 + p + 2))
+            (Kind::Comment, block_comment_end(text, i, nests))
         } else if c == b'"' && text[i..].starts_with("\"\"\"") {
-            (Kind::Str, text[i + 3..].find("\"\"\"").map_or(n, |p| i + 3 + p + 3))
-        } else if c == b'"' || c == b'\'' {
-            let mut j = i + 1;
-            while j < n && b[j] != c && b[j] != b'\n' {
-                if b[j] == b'\\' {
-                    j += 1;
-                }
-                j += 1;
+            // More quotes than three at the end: the last three close it.
+            let close = text[i + 3..].find("\"\"\"").map(|p| i + 3 + p + 3);
+            let more = |end: usize| b[end..].iter().take_while(|q| **q == b'"').count();
+            (Kind::Str, close.map_or(n, |end| end + more(end)))
+        } else if c == b'`' && syntax == Syntax::Kotlin {
+            // A name in backticks can hold anything but a line break.
+            match text[i + 1..].find(['`', '\n']) {
+                Some(p) if b[i + 1 + p] == b'`' && p > 0 => (Kind::Ident, i + 1 + p + 1),
+                _ => (Kind::Punct(c), i + 1),
             }
-            let end = (j + 1).min(n);
+        } else if c == b'"' || c == b'\'' {
+            // A string left open ends with its line; the line break is not part of it.
+            let end = string_end(b, i, templates);
             // Stay on a char boundary if an escape ran past the end.
             (Kind::Str, (end..=n).find(|&e| text.is_char_boundary(e)).unwrap_or(n))
         } else if c.is_ascii_digit() {
@@ -706,7 +791,7 @@ pub fn highlight(text: &str, syntax: Syntax, font: &FontId) -> LayoutJob {
         add(&mut job, font, 0..text.len(), theme().text);
         return job;
     }
-    let toks = tokenize(text);
+    let toks = tokenize(text, syntax);
     // First pass finds the file's properties, the second colours with them.
     let mut props = HashSet::new();
     colour_tokens(text, &toks, syntax, &HashSet::new(), &mut props, &mut Vec::new());
@@ -733,6 +818,102 @@ pub fn is_keyword(word: &str, syntax: Syntax) -> bool {
     }
 }
 
+/// A string or a block comment that is opened and never closed: the part
+/// of it to mark, and whether it is a comment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unclosed {
+    pub range: std::ops::Range<usize>,
+    pub comment: bool,
+}
+
+/// The strings and block comments of Kotlin or Java source that are never
+/// closed. A string in one pair of quotes has to close on its line, so it is
+/// marked to the end of that line; a raw string or a comment swallows the
+/// rest of the file, so only what opens it is marked.
+pub fn unclosed(text: &str, syntax: Syntax) -> Vec<Unclosed> {
+    if !matches!(syntax, Syntax::Kotlin | Syntax::Java) {
+        return Vec::new();
+    }
+    let b = text.as_bytes();
+    let (nests, templates) = (syntax == Syntax::Kotlin, syntax == Syntax::Kotlin);
+    let mut out = Vec::new();
+    for tok in tokenize(text, syntax) {
+        let (start, end) = (tok.start, tok.end);
+        match tok.kind {
+            Kind::Comment if text[start..].starts_with("/*") && !block_comment(text, start, nests).1 => {
+                out.push(Unclosed { range: start..start + 2, comment: true });
+            }
+            Kind::Str if text[start..].starts_with("\"\"\"") => {
+                if end - start < 6 || !text[start..end].ends_with("\"\"\"") {
+                    out.push(Unclosed { range: start..start + 3, comment: false });
+                }
+            }
+            Kind::Str if !string_span(b, start, templates).1 && end > start => {
+                // A `${…}` in it may have run over lines: the first is enough.
+                let line = text[start..end].find('\n').map_or(end, |i| start + i);
+                let line = start + text[start..line].trim_end().len();
+                out.push(Unclosed { range: start..line.max(start + 1), comment: false });
+            }
+            _ => {}
+        }
+        if out.len() >= MOST_UNPAIRED {
+            break;
+        }
+    }
+    out
+}
+
+/// A bracket without a partner: where it is, which it is, and whether it
+/// opens (and is never closed) or closes (and nothing opened it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unpaired {
+    pub at: usize,
+    pub bracket: u8,
+    pub opens: bool,
+}
+
+/// No more of them than this are reported.
+pub const MOST_UNPAIRED: usize = 50;
+
+/// The brackets of Kotlin or Java source that have no partner. Brackets in
+/// strings and comments do not count. A closing bracket of another kind than
+/// the last one opened closes the nearest one of its own kind, and what was
+/// opened in between is unclosed; with none to close, it is the stray one.
+pub fn unpaired(text: &str, syntax: Syntax) -> Vec<Unpaired> {
+    if !matches!(syntax, Syntax::Kotlin | Syntax::Java) {
+        return Vec::new();
+    }
+    let mut open: Vec<(usize, u8)> = Vec::new();
+    let mut out = Vec::new();
+    for tok in tokenize(text, syntax) {
+        let Kind::Punct(c) = tok.kind else { continue };
+        let partner = match c {
+            b'(' | b'[' | b'{' => {
+                open.push((tok.start, c));
+                continue;
+            }
+            b')' => b'(',
+            b']' => b'[',
+            b'}' => b'{',
+            _ => continue,
+        };
+        match open.iter().rposition(|(_, o)| *o == partner) {
+            Some(i) => {
+                out.extend(open.drain(i + 1..).map(|(at, bracket)| Unpaired { at, bracket, opens: true }));
+                open.pop();
+            }
+            None => out.push(Unpaired { at: tok.start, bracket: c, opens: false }),
+        }
+        if out.len() >= MOST_UNPAIRED {
+            break;
+        }
+    }
+    out.extend(open.into_iter().map(|(at, bracket)| Unpaired { at, bracket, opens: true }));
+    out.sort_by_key(|u| u.at);
+    out.truncate(MOST_UNPAIRED);
+    out
+}
+
 /// The bracket next to byte `at` (the one before it first, then the one
 /// after) and its partner, as byte offsets. Brackets in strings and comments
 /// are text, not brackets.
@@ -747,7 +928,7 @@ pub fn bracket_at(text: &str, syntax: Syntax, at: usize) -> Option<(usize, usize
     let all: Vec<(usize, u8)> = if matches!(syntax, Syntax::Xml | Syntax::Plain) {
         text.bytes().enumerate().filter(|(_, c)| is_bracket(*c)).collect()
     } else {
-        tokenize(text)
+        tokenize(text, syntax)
             .iter()
             .filter_map(|t| match t.kind {
                 Kind::Punct(c) if is_bracket(c) => Some((t.start, c)),
@@ -803,7 +984,7 @@ pub fn same_name(text: &str, syntax: Syntax, at: usize) -> (Vec<std::ops::Range<
         let found = text.match_indices(word).map(|(i, _)| i).filter(|&i| whole(i)).map(|i| i..i + word.len());
         return (found.collect(), None);
     }
-    let toks = tokenize(text);
+    let toks = tokenize(text, syntax);
     let Some(here) = toks.iter().position(|t| t.kind == Kind::Ident && t.start <= at && at <= t.end) else {
         return (Vec::new(), None);
     };
@@ -827,265 +1008,5 @@ pub fn same_name(text: &str, syntax: Syntax, at: usize) -> (Vec<std::ops::Range<
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn brackets_find_their_partner() {
-        let src = "fun f(a: List<Int>) { g(\"(\", a[0]) /* } */ }";
-        let pair = |at: usize| bracket_pair(src, Syntax::Kotlin, at);
-        let (open, close) = (src.find('{').unwrap(), src.rfind('}').unwrap());
-        assert_eq!(pair(open), Some((open, close)));
-        assert_eq!(pair(open + 1), Some((open, close)));
-        assert_eq!(pair(close + 1), Some((open, close)));
-        // The call's own, not the one in the string.
-        let call = src.find("g(").unwrap() + 1;
-        assert_eq!(pair(call), Some((call, src.find(") /*").unwrap())));
-        let index = src.find("[0").unwrap();
-        assert_eq!(pair(index), Some((index, index + 2)));
-        // Between `)` and `(`, the one just typed wins.
-        assert_eq!(bracket_pair("(a)(b)", Syntax::Kotlin, 3), Some((0, 2)));
-        assert_eq!(pair(1), None);
-        assert_eq!(bracket_pair("(a", Syntax::Kotlin, 0), None);
-        // Exactly the one asked about, whatever is beside it.
-        assert_eq!(bracket_at("{ f(a)}", Syntax::Kotlin, 6), Some((0, 6)));
-        assert_eq!(bracket_at("{ f(a)}", Syntax::Kotlin, 5), Some((3, 5)));
-        assert_eq!(bracket_at("{ f(a)}", Syntax::Kotlin, 4), None);
-        assert_eq!(bracket_pair("a [b] c", Syntax::Plain, 2), Some((2, 4)));
-    }
-
-    #[test]
-    fn lambdas_and_locals() {
-        let src = "fun draw(state: State) {
-    repeat(state.beats) { beat ->
-        val lit = beat == state.current
-        val color = when {
-            lit -> pick(beat)
-            else -> other
-        }
-        items.map { it.name }.forEach { (key, value): Pair<A, B> -> use(key, value) }
-    }
-    val lit = 3
-    show(lit) // lit
-}
-fun other(lit: Int) = lit
-";
-        let got = colours(src, Syntax::Kotlin);
-        let of = |word: &str| -> Vec<Color32> { got.iter().filter(|(w, _)| w == word).map(|(_, c)| *c).collect() };
-        // The lambda's parameter, where it is declared and where it is used.
-        assert_eq!(of("beat"), vec![theme().parameter; 3]);
-        assert_eq!(of("it"), vec![theme().parameter]);
-        assert_eq!(of("key"), vec![theme().parameter; 2]);
-        assert_eq!(of("value"), vec![theme().parameter; 2]);
-        // A branch of a `when` is not a parameter.
-        assert_eq!(of("lit")[..4], vec![theme().text; 4]);
-
-        // Each `lit` is followed through its own scope.
-        let at = |nth: usize| src.match_indices("lit").nth(nth).unwrap().0;
-        let (inner, local) = same_name(src, Syntax::Kotlin, at(0));
-        assert_eq!(inner, vec![at(0)..at(0) + 3, at(1)..at(1) + 3]);
-        assert_eq!(local, Some(Local { at: at(0), kind: LocalKind::Variable }));
-        let (outer, _) = same_name(src, Syntax::Kotlin, at(3) + 1);
-        assert_eq!(outer, vec![at(2)..at(2) + 3, at(3)..at(3) + 3]);
-        let (param, local) = same_name(src, Syntax::Kotlin, at(6));
-        assert_eq!(param.len(), 2);
-        assert_eq!(local.map(|l| l.kind), Some(LocalKind::Parameter));
-        let beat = src.find("beat ->").unwrap();
-        let (uses, local) = same_name(src, Syntax::Kotlin, src.find("pick(beat").unwrap() + 5);
-        assert_eq!((uses.len(), local), (3, Some(Local { at: beat, kind: LocalKind::LambdaParameter })));
-        // Not local: by name.
-        assert_eq!(same_name(src, Syntax::Kotlin, src.find("state.beats").unwrap()).0.len(), 3);
-        assert!(same_name(src, Syntax::Kotlin, src.find("val").unwrap()).0.is_empty());
-        assert_eq!(same_name("<a b=\"a\"/> a_b a", Syntax::Xml, 1).0, vec![1..2, 6..7, 15..16]);
-    }
-
-    #[test]
-    fn bodiless_classes_open_no_class_body() {
-        // A class with no body, and `::class`, open no class body.
-        let bare = "class Box(val size: Int)
-fun a() {
-    val kind = Box::class
-    run { one, (two, three) -> val inner = one + two + three }
-}
-val top = list.map { item -> item }
-";
-        let got = colours(bare, Syntax::Kotlin);
-        let of = |word: &str| -> Vec<Color32> { got.iter().filter(|(w, _)| w == word).map(|(_, c)| *c).collect() };
-        for name in ["one", "two", "three", "item"] {
-            assert_eq!(of(name), vec![theme().parameter; 2], "{name}");
-        }
-        assert_eq!(of("inner"), vec![theme().text]);
-        assert_eq!(of("kind"), vec![theme().text]);
-        assert_eq!(of("top"), vec![theme().property]);
-    }
-
-    #[test]
-    fn sections_cover_the_text_exactly() {
-        let font = FontId::monospace(13.0);
-        for src in [
-            "package a.b\n\n@Inject class Foo(val x: Int = 0x1F) { // c\n  fun <T> String.bar(y: T) = \"s\\\"t\" + '\\n'\n}\n/* open",
-            "val s = \"\"\"multi\nline\"\"\" + 1.5f\nfun héllo() = \"é\\",
-            "",
-            "\"unterminated\\",
-            "<?xml version=\"1.0\"?>\n<!-- c --><a:B x:y=\"é\" z='1'/>\n<![CDATA[ <x> ]]><t>té</t><open attr=\"",
-            "<",
-        ] {
-            for syntax in [Syntax::Kotlin, Syntax::Java, Syntax::Groovy, Syntax::Xml, Syntax::Plain] {
-                let job = highlight(src, syntax, &font);
-                let mut at = 0;
-                for s in &job.sections {
-                    assert_eq!(s.byte_range.start.0, at, "gap in {src:?}");
-                    assert!(src.is_char_boundary(s.byte_range.end.0));
-                    at = s.byte_range.end.0;
-                }
-                assert_eq!(at, src.len());
-            }
-        }
-    }
-
-    fn colours(src: &str, syntax: Syntax) -> Vec<(String, Color32)> {
-        let job = highlight(src, syntax, &FontId::monospace(13.0));
-        job.sections
-            .iter()
-            .flat_map(|s| {
-                // Sections of one colour are merged, so split them into words.
-                job.text[s.byte_range.start.0..s.byte_range.end.0]
-                    .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '@'))
-                    .filter(|w| !w.is_empty())
-                    .map(|w| (w.to_string(), s.format.color))
-                    .collect::<Vec<_>>()
-            })
-            .collect()
-    }
-
-    #[test]
-    fn kotlin_colours() {
-        let src = "package a.b
-import kotlin.math.min
-
-// note
-@Inject
-class NoiseFloor(
-    private val initialDb: Double,
-    plain: Int,
-) : Base(), Runnable {
-    var db = initialDb
-        private set
-    val data = 1
-
-    fun update(levelDb: Double, hold: Boolean) {
-        if (!levelDb.isFinite()) return
-        val rise = if (hold) MAX_RISE else riseDb
-        db = min(levelDb, db + rise * 2.5)
-        state.value = other.copy(count = 3)
-        scope.launch { emit(data) }
-    }
-
-    fun reset() = also { db = initialDb }
-
-    fun later(db: Int) = db + 1
-    val after = db
-    companion object { const val MAX_RISE = 1 }
-}
-";
-        let got = colours(src, Syntax::Kotlin);
-        let all = |word: &str| -> Vec<Color32> { got.iter().filter(|(w, _)| w == word).map(|(_, c)| *c).collect() };
-        let one = |word: &str| {
-            let v = all(word);
-            assert!(!v.is_empty() && v.iter().all(|c| *c == v[0]), "{word}: {v:?}");
-            v[0]
-        };
-        for kw in [
-            "package",
-            "import",
-            "class",
-            "private",
-            "val",
-            "var",
-            "fun",
-            "if",
-            "return",
-            "else",
-            "set",
-            "companion",
-            "object",
-            "const",
-        ] {
-            assert_eq!(one(kw), theme().keyword, "{kw}");
-        }
-        // Import and package paths stay plain.
-        assert_eq!(one("kotlin"), theme().text);
-        assert_eq!(one("math"), theme().text);
-        assert_eq!(one("note"), theme().comment);
-        assert_eq!(one("@Inject"), theme().annotation);
-        for ty in ["NoiseFloor", "Double", "Boolean", "Base", "Runnable", "Int"] {
-            assert_eq!(one(ty), theme().type_name, "{ty}");
-        }
-        // Properties are green where declared and where used.
-        assert_eq!(one("initialDb"), theme().property);
-        assert_eq!(one("MAX_RISE"), theme().property);
-        assert_eq!(one("value"), theme().property);
-        // `data` is a name here, not the `data class` modifier.
-        assert_eq!(one("data"), theme().property);
-        for call in ["update", "reset", "isFinite", "copy", "launch", "emit", "also", "later"] {
-            assert_eq!(one(call), theme().function, "{call}");
-        }
-        assert_eq!(one("levelDb"), theme().parameter);
-        assert_eq!(one("hold"), theme().parameter);
-        // Locals, unknown names and constructor parameters are plain.
-        for plain in ["rise", "state", "other", "scope", "plain"] {
-            assert_eq!(one(plain), theme().text, "{plain}");
-        }
-        assert_eq!(one("count"), theme().named_argument);
-        assert_eq!(one("2"), theme().number);
-        // `db` is a property, except inside `later` where a parameter hides it.
-        let db = all("db");
-        let params = db.iter().filter(|c| **c == theme().parameter).count();
-        assert_eq!((db.len(), params), (7, 2), "{db:?}");
-        assert!(db.iter().all(|c| *c == theme().parameter || *c == theme().property));
-        assert_eq!(*db.last().unwrap(), theme().property);
-    }
-
-    #[test]
-    fn java_and_gradle_colours() {
-        let got = colours(
-            "public class A extends B {\n  int f(String s) { return s.length() + list.size; }\n}",
-            Syntax::Java,
-        );
-        assert!(got.contains(&("class".into(), theme().keyword)));
-        assert!(got.contains(&("A".into(), theme().type_name)));
-        assert!(got.contains(&("length".into(), theme().function)));
-        assert!(got.contains(&("size".into(), theme().property)));
-        let got = colours("android {\n  implementation libs.core\n  id 'x'\n}", Syntax::Groovy);
-        assert!(got.contains(&("android".into(), theme().function)));
-        assert!(got.contains(&("implementation".into(), theme().function)));
-        assert!(got.contains(&("id".into(), theme().function)));
-    }
-
-    #[test]
-    fn xml_colours() {
-        let font = FontId::monospace(13.0);
-        let src = "<!-- note -->\n<LinearLayout android:id=\"@+id/a\" style='s'>\n  text\n</LinearLayout>";
-        let job = highlight(src, Syntax::Xml, &font);
-        let color_of = |word: &str| {
-            job.sections
-                .iter()
-                .find(|s| &job.text[s.byte_range.start.0..s.byte_range.end.0] == word)
-                .map(|s| s.format.color)
-        };
-        assert_eq!(color_of("<!-- note -->"), Some(theme().comment));
-        assert_eq!(color_of("<LinearLayout"), Some(theme().type_name));
-        assert_eq!(color_of("android:"), Some(theme().keyword));
-        assert_eq!(color_of("id"), Some(theme().property));
-        assert_eq!(color_of("\"@+id/a\""), Some(theme().string));
-        assert_eq!(color_of("style"), Some(theme().property));
-        assert_eq!(color_of("</LinearLayout>"), Some(theme().type_name));
-    }
-
-    #[test]
-    fn keyword_tables_are_sorted() {
-        for table in [KOTLIN, JAVA, GROOVY] {
-            assert!(table.windows(2).all(|w| w[0] < w[1]));
-        }
-    }
-}
+#[path = "./highlight_test.rs"]
+mod highlight_test;
