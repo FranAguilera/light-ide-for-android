@@ -1,18 +1,27 @@
 //! Colour themes. One is active at a time; everything that paints asks
 //! `theme()` for its colours, so switching takes effect on the next frame.
 
+use crate::scheme::Scheme;
 use eframe::egui::{self, Color32};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 const fn rgb(v: u32) -> Color32 {
     Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
+#[derive(Clone, Copy)]
 pub struct Theme {
     pub name: &'static str,
     /// The value kept in settings.
     pub key: &'static str,
     pub dark: bool,
+    /// The font file for code, when the theme has one of its own; empty
+    /// for the editor's usual font.
+    pub code_font: &'static str,
+    /// The height of a line of code, in font sizes.
+    pub line_spacing: f32,
 
     // Editor.
     pub bg_editor: Color32,
@@ -74,10 +83,13 @@ pub struct Theme {
 }
 
 /// The author's scheme: One Dark flavoured.
-const DEFAULT: Theme = Theme {
-    name: "Default",
-    key: "default",
+/// One Dark's colours with green properties, set in Monaco with roomy lines.
+const EVERGREEN: Theme = Theme {
+    name: "Evergreen",
+    key: "evergreen",
     dark: true,
+    code_font: "/System/Library/Fonts/Monaco.ttf",
+    line_spacing: 1.8,
     bg_window: rgb(0x1e2025),
     bg_editor: rgb(0x282c34),
     bg_current_line: rgb(0x2c313c),
@@ -126,6 +138,8 @@ const IDE_DARK: Theme = Theme {
     name: "IDE Dark",
     key: "ide-dark",
     dark: true,
+    code_font: "",
+    line_spacing: 1.5,
     bg_window: rgb(0x1e1f22),
     bg_editor: rgb(0x2b2b2b),
     bg_current_line: rgb(0x323232),
@@ -174,6 +188,8 @@ const IDE_LIGHT: Theme = Theme {
     name: "IDE Light",
     key: "ide-light",
     dark: false,
+    code_font: "",
+    line_spacing: 1.5,
     bg_window: rgb(0xe9ebf0),
     bg_editor: rgb(0xffffff),
     bg_current_line: rgb(0xf5f8fe),
@@ -217,16 +233,33 @@ const IDE_LIGHT: Theme = Theme {
     icon_yellow: rgb(0xa46704),
 };
 
-pub const ALL: [&Theme; 3] = [&DEFAULT, &IDE_DARK, &IDE_LIGHT];
+/// The first is the one a new installation starts with.
+pub const ALL: [&Theme; 3] = [&IDE_DARK, &IDE_LIGHT, &EVERGREEN];
 
-static ACTIVE: AtomicUsize = AtomicUsize::new(0);
+/// The active theme: none yet for the first of [`ALL`].
+static ACTIVE: AtomicPtr<Theme> = AtomicPtr::new(std::ptr::null_mut());
 static CHANGES: AtomicUsize = AtomicUsize::new(0);
+/// The themes made from imported colour schemes. Each is kept for as long
+/// as the program runs, since what is painting may still hold it.
+static CUSTOM: Mutex<Vec<&'static Theme>> = Mutex::new(Vec::new());
+/// What the key of an imported theme starts with.
+const CUSTOM_KEY: &str = "custom:";
 
 pub fn theme() -> &'static Theme {
-    ALL[ACTIVE.load(Ordering::Relaxed)]
+    let active = ACTIVE.load(Ordering::Relaxed);
+    // Only ever null or one of the themes, which are never freed.
+    if active.is_null() {
+        ALL[0]
+    } else {
+        unsafe { &*active }
+    }
 }
 
-/// Makes the theme saved as `key` the active one; an unknown key keeps the default.
+/// The imported themes, in the order of their names.
+pub fn custom() -> Vec<&'static Theme> {
+    CUSTOM.lock().map(|list| list.clone()).unwrap_or_default()
+}
+
 /// Goes up on every theme change. Text laid out under an earlier value has
 /// the old colours, and glyphs from a font atlas that has since been rebuilt.
 pub fn generation() -> u64 {
@@ -237,11 +270,192 @@ pub fn key() -> &'static str {
     theme().key
 }
 
+/// The theme a saved key stands for: the first for one that is unknown.
+fn find(key: &str) -> &'static Theme {
+    // What Evergreen was saved as while it was the theme to start with.
+    let key = if key == "default" { "evergreen" } else { key };
+    ALL.iter().copied().chain(custom()).find(|t| t.key == key).unwrap_or(ALL[0])
+}
+
+/// Makes the theme saved as `key` the active one; an unknown key keeps the default.
 pub fn select(key: &str, ctx: &egui::Context) {
-    let index = ALL.iter().position(|t| t.key == key).unwrap_or(0);
-    ACTIVE.store(index, Ordering::Relaxed);
+    ACTIVE.store(std::ptr::from_ref(find(key)).cast_mut(), Ordering::Relaxed);
     CHANGES.fetch_add(1, Ordering::Relaxed);
     apply(ctx);
+}
+
+fn luma(c: Color32) -> f32 {
+    0.299 * f32::from(c.r()) + 0.587 * f32::from(c.g()) + 0.114 * f32::from(c.b())
+}
+
+/// The file of the font called `name`, when this Mac has it under that name.
+fn font_file(name: &str) -> Option<String> {
+    if name.is_empty() || name.contains(['/', '\\']) || name.starts_with('.') {
+        return None;
+    }
+    let home = std::env::var("HOME").unwrap_or_default();
+    let dirs = ["/System/Library/Fonts", "/System/Library/Fonts/Supplemental", "/Library/Fonts", "~/Library/Fonts"];
+    let joined = name.replace(' ', "");
+    for dir in dirs {
+        for stem in [name, joined.as_str()] {
+            for end in [".ttf", "-Regular.ttf", ".otf", "-Regular.otf"] {
+                let path = format!("{}/{stem}{end}", dir.replace('~', &home));
+                if Path::new(&path).is_file() {
+                    return Some(path);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// A theme with the editor colours of `scheme`. What the scheme leaves out,
+/// and everything around the editor, is IDE Dark's or IDE Light's, whichever
+/// suits the scheme's background.
+pub fn from_scheme(scheme: &Scheme, key: &str) -> Theme {
+    let ground = scheme.bg(&["TEXT"]);
+    let parent = scheme.parent.to_lowercase();
+    let dark = ground.map_or(!(parent.contains("light") || parent == "default"), |bg| luma(bg) < 128.0);
+    let base = if dark { IDE_DARK } else { IDE_LIGHT };
+    let fg = |names: &[&str], or: Color32| scheme.fg(names).unwrap_or(or);
+    let text = fg(&["TEXT", "DEFAULT_IDENTIFIER"], base.text);
+    let bg_editor = ground.unwrap_or(base.bg_editor);
+    // A colour too close to the background to read is left out.
+    let fg = |names: &[&str], or: Color32| {
+        Some(fg(names, or)).filter(|c| (luma(*c) - luma(bg_editor)).abs() > 40.0).unwrap_or(or)
+    };
+    // The IDE's line spacing counts from a font's own height; here it is in font sizes.
+    let line_spacing = scheme.line_spacing.map_or(base.line_spacing, |s| (s * 1.27).clamp(1.3, 2.0));
+    Theme {
+        name: Box::leak(scheme.name.clone().into_boxed_str()),
+        key: Box::leak(key.to_string().into_boxed_str()),
+        dark,
+        code_font: font_file(&scheme.font).map_or("", |path| Box::leak(path.into_boxed_str())),
+        line_spacing,
+        bg_editor,
+        bg_current_line: scheme.plain("CARET_ROW_COLOR").unwrap_or(if ground.is_some() {
+            bg_editor
+        } else {
+            base.bg_current_line
+        }),
+        bg_match: scheme.bg(&["TEXT_SEARCH_RESULT_ATTRIBUTES", "SEARCH_RESULT_ATTRIBUTES"]).unwrap_or(base.bg_match),
+        selection: scheme.plain("SELECTION_BACKGROUND").unwrap_or(base.selection),
+        line_number: scheme.plain("LINE_NUMBERS_COLOR").unwrap_or(base.line_number),
+        indent_guide: scheme.plain("INDENT_GUIDE").unwrap_or(base.indent_guide),
+        text: if (luma(text) - luma(bg_editor)).abs() > 40.0 { text } else { base.text },
+        keyword: fg(&["KOTLIN_KEYWORD", "DEFAULT_KEYWORD", "JAVA_KEYWORD"], base.keyword),
+        string: fg(&["KOTLIN_STRING", "DEFAULT_STRING", "JAVA_STRING"], base.string),
+        comment: scheme
+            .fg(&["KOTLIN_LINE_COMMENT", "DEFAULT_LINE_COMMENT", "JAVA_LINE_COMMENT"])
+            .unwrap_or(base.comment),
+        number: fg(&["KOTLIN_NUMBER", "DEFAULT_NUMBER", "JAVA_NUMBER"], base.number),
+        annotation: fg(&["KOTLIN_ANNOTATION", "ANNOTATION_NAME_ATTRIBUTES", "DEFAULT_METADATA"], base.annotation),
+        function: fg(
+            &["KOTLIN_FUNCTION_DECLARATION", "DEFAULT_FUNCTION_DECLARATION", "METHOD_DECLARATION_ATTRIBUTES"],
+            base.function,
+        ),
+        type_name: fg(&["KOTLIN_CLASS", "DEFAULT_CLASS_NAME", "CLASS_NAME_ATTRIBUTES"], base.type_name),
+        property: fg(
+            &["KOTLIN_INSTANCE_PROPERTY", "INSTANCE_FIELD_ATTRIBUTES", "DEFAULT_INSTANCE_FIELD"],
+            base.property,
+        ),
+        parameter: fg(&["KOTLIN_PARAMETER", "DEFAULT_PARAMETER", "PARAMETER_ATTRIBUTES"], base.parameter),
+        named_argument: fg(&["KOTLIN_NAMED_ARGUMENT"], base.named_argument),
+        ..base
+    }
+}
+
+/// The name of the file an imported scheme is kept in.
+fn file_name(scheme: &str) -> String {
+    let kept: String = scheme.chars().map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { '_' }).collect();
+    let kept = kept.trim();
+    format!("{}.icls", if kept.is_empty() { "scheme" } else { kept })
+}
+
+/// Reads the scheme in `file` and lists its theme, in place of one with the same key.
+fn add(file: &Path) -> Result<&'static str, String> {
+    let named = file.file_name().unwrap_or_default().to_string_lossy();
+    let size = std::fs::metadata(file).map_err(|e| format!("{named}: {e}"))?.len();
+    if size > 4 << 20 {
+        return Err(format!("{named} is too large to be a colour scheme"));
+    }
+    let text = std::fs::read_to_string(file).map_err(|e| format!("{named}: {e}"))?;
+    let mut scheme = crate::scheme::parse(&text).ok_or_else(|| format!("{named} is not a colour scheme"))?;
+    let stem = file.file_stem().unwrap_or_default().to_string_lossy().to_string();
+    if scheme.name.is_empty() {
+        scheme.name = stem.clone();
+    }
+    // Not one of the names of the themes that come with the editor.
+    if ALL.iter().any(|t| t.name == scheme.name) {
+        scheme.name.push_str(" (imported)");
+    }
+    let theme: &'static Theme = Box::leak(Box::new(from_scheme(&scheme, &format!("{CUSTOM_KEY}{stem}"))));
+    let mut list = CUSTOM.lock().map_err(|_| "the themes could not be changed".to_string())?;
+    list.retain(|t| t.key != theme.key);
+    list.push(theme);
+    list.sort_by_key(|t| t.name.to_lowercase());
+    Ok(theme.key)
+}
+
+/// Lists the schemes kept in `dir`: the ones imported before.
+pub fn load_custom(dir: &Path) {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map(|found| found.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "icls")).collect())
+        .unwrap_or_default();
+    files.sort();
+    for file in files {
+        let _ = add(&file);
+    }
+}
+
+/// Copies the scheme in `file` into `dir` and lists its theme. Gives its key.
+pub fn import(dir: &Path, file: &Path) -> Result<&'static str, String> {
+    let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let named = file.file_name().unwrap_or_default().to_string_lossy().to_string();
+    let scheme = crate::scheme::parse(&text).ok_or_else(|| format!("{named} is not a colour scheme"))?;
+    let stem = file.file_stem().unwrap_or_default().to_string_lossy();
+    let kept = dir.join(file_name(if scheme.name.is_empty() { &stem } else { &scheme.name }));
+    std::fs::create_dir_all(dir)
+        .and_then(|()| std::fs::write(&kept, text))
+        .map_err(|e| format!("{}: {e}", kept.display()))?;
+    add(&kept)
+}
+
+/// Forgets an imported theme and deletes the copy of its scheme in `dir`.
+pub fn remove(dir: &Path, key: &str, ctx: &egui::Context) {
+    let Some(stem) = key.strip_prefix(CUSTOM_KEY).filter(|s| !s.is_empty() && !s.contains(['/', '\\'])) else { return };
+    let _ = std::fs::remove_file(dir.join(format!("{stem}.icls")));
+    if let Ok(mut list) = CUSTOM.lock() {
+        list.retain(|t| t.key != key);
+    }
+    if self::key() == key {
+        select("", ctx);
+    }
+}
+
+/// The colour schemes of the JetBrains-style IDEs on this Mac, by name: for
+/// each name the one of the newest version.
+pub fn schemes_in_ides() -> Vec<(String, PathBuf)> {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let mut found: Vec<(String, PathBuf)> = Vec::new();
+    for vendor in ["Google", "JetBrains"] {
+        let mut ides: Vec<PathBuf> = std::fs::read_dir(format!("{home}/Library/Application Support/{vendor}"))
+            .map(|d| d.flatten().map(|e| e.path()).collect())
+            .unwrap_or_default();
+        ides.sort();
+        for ide in ides.iter().rev() {
+            let Ok(files) = std::fs::read_dir(ide.join("colors")) else { continue };
+            for file in files.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "icls")) {
+                let name =
+                    file.file_stem().unwrap_or_default().to_string_lossy().trim_start_matches("_@user_").to_string();
+                if !found.iter().any(|(n, _)| *n == name) {
+                    found.push((name, file));
+                }
+            }
+        }
+    }
+    found.sort_by_key(|(name, _)| name.to_lowercase());
+    found
 }
 
 fn apply(ctx: &egui::Context) {

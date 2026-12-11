@@ -28,6 +28,9 @@ pub enum Msg {
     /// A file as it is on a branch, to compare the open one with: the file,
     /// the branch, and the text if the branch has the file.
     Compared(std::path::PathBuf, String, Option<String>),
+    /// The commits to offer for comparing this file or folder with: the
+    /// short id, how long ago, and the first line of the message of each.
+    Commits(std::path::PathBuf, Vec<(String, String, String)>),
     /// The files that differ from this branch, or why git could not say.
     Changes(String, Result<Vec<(char, String)>, String>),
     /// Lines from `adb logcat` on the device with this serial number.
@@ -382,6 +385,21 @@ pub struct RunRequest {
     pub gradle_args: String,
 }
 
+/// Where Android Studio is when it is installed the usual way.
+fn studio_apps() -> Vec<PathBuf> {
+    let mut apps = vec![PathBuf::from("/Applications/Android Studio.app")];
+    if let Some(home) = std::env::var_os("HOME") {
+        apps.push(PathBuf::from(home).join("Applications/Android Studio.app"));
+    }
+    apps
+}
+
+/// Whether this Mac has Android Studio: looked for once.
+pub fn has_studio() -> bool {
+    static FOUND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FOUND.get_or_init(|| studio_apps().iter().any(|app| app.is_dir()))
+}
+
 /// The JDK to run Gradle with. Like Android Studio, prefer its bundled JDK:
 /// whatever `java` is first on the PATH is often too new for the project's
 /// Gradle version. `LIGHTDROID_JAVA_HOME` overrides; `JAVA_HOME` is the last resort.
@@ -389,11 +407,8 @@ pub fn gradle_java_home() -> Option<PathBuf> {
     if let Some(home) = std::env::var_os("LIGHTDROID_JAVA_HOME").map(PathBuf::from) {
         return Some(home);
     }
-    let mut apps = vec![PathBuf::from("/Applications/Android Studio.app")];
-    if let Some(home) = std::env::var_os("HOME") {
-        apps.push(PathBuf::from(home).join("Applications/Android Studio.app"));
-    }
-    apps.into_iter()
+    studio_apps()
+        .into_iter()
         .map(|app| app.join("Contents/jbr/Contents/Home"))
         .find(|jbr| jbr.join("bin/java").exists())
         .or_else(|| std::env::var_os("JAVA_HOME").map(PathBuf::from))
@@ -631,6 +646,80 @@ pub fn ambiguous_task(line: &str) -> Option<(String, Vec<String>)> {
     let names = if apps.is_empty() { names } else { apps };
     let prefix = asked.rfind(':').map_or("", |at| &asked[..=at]);
     (!names.is_empty()).then(|| (asked.to_string(), names.iter().map(|n| format!("{prefix}{n}")).collect()))
+}
+
+/// The resource the name at char `at` stands for, as `R.drawable.icon`
+/// gives `("drawable", "icon")`: for the cursor anywhere in the last name.
+pub fn resource_at(text: &str, at: usize) -> Option<(String, String)> {
+    let chars: Vec<char> = text.chars().collect();
+    let word = |c: &char| c.is_alphanumeric() || *c == '_';
+    let at = at.min(chars.len());
+    let start = at - chars[..at].iter().rev().take_while(|c| word(c)).count();
+    let end = at + chars[at..].iter().take_while(|c| word(c)).count();
+    if start == end {
+        return None;
+    }
+    // Before it: a dot, the kind, a dot, and an R that is a whole name.
+    let before = &chars[..start];
+    let kind_end = before.len().checked_sub(1).filter(|i| before[*i] == '.')?;
+    let kind_start = kind_end - before[..kind_end].iter().rev().take_while(|c| word(c)).count();
+    let r = kind_start.checked_sub(2)?;
+    if kind_start == kind_end
+        || before[r] != 'R'
+        || before[r + 1] != '.'
+        || r.checked_sub(1).is_some_and(|i| word(&before[i]))
+    {
+        return None;
+    }
+    Some((before[kind_start..kind_end].iter().collect(), chars[start..end].iter().collect()))
+}
+
+/// Where the resource `kind`/`name` is for the code in `file`: a file of
+/// its module's `res` folders, or the line of a values file that names it.
+/// The main source set is looked in first.
+pub fn find_resource(file: &Path, kind: &str, name: &str) -> Option<(PathBuf, Option<u32>)> {
+    let src = file.ancestors().find(|a| a.file_name().is_some_and(|n| n == "src") && a.parent().is_some())?;
+    let sorted = |dir: &Path| {
+        let mut found: Vec<PathBuf> =
+            std::fs::read_dir(dir).map(|d| d.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+        found.sort();
+        found
+    };
+    let mut sets = sorted(src);
+    sets.sort_by_key(|set| set.file_name().is_none_or(|n| n != "main"));
+    let folders: Vec<PathBuf> = sets.iter().flat_map(|set| sorted(&set.join("res"))).filter(|p| p.is_dir()).collect();
+    let of = |folder: &Path, what: &str| {
+        let named = folder.file_name().unwrap_or_default().to_string_lossy().to_string();
+        named == what || named.starts_with(&format!("{what}-"))
+    };
+    // A file of its own, as a drawable or a layout.
+    for folder in folders.iter().filter(|f| of(f, kind)) {
+        if let Some(found) =
+            sorted(folder).into_iter().find(|p| p.is_file() && p.file_stem().is_some_and(|s| s == name))
+        {
+            return Some((found, None));
+        }
+    }
+    // A value, as a string: styles are written with dots for the underscores.
+    let wanted = name.replace('.', "_");
+    for folder in folders.iter().filter(|f| of(f, "values")) {
+        for xml in sorted(folder).into_iter().filter(|p| p.extension().is_some_and(|e| e == "xml")) {
+            let Ok(text) = std::fs::read_to_string(&xml) else { continue };
+            for (i, line) in text.lines().enumerate() {
+                let Some(tag) = line.trim_start().strip_prefix('<') else { continue };
+                let tag_kind = tag.split(|c: char| c.is_whitespace() || c == '>').next().unwrap_or_default();
+                let said = tag.split_once("name=\"").and_then(|(_, rest)| rest.split('"').next());
+                let fits = tag_kind == kind
+                    || (tag_kind == "item" && tag.contains(&format!("type=\"{kind}\"")))
+                    || (kind == "array" && tag_kind.ends_with("-array"))
+                    || (kind == "styleable" && tag_kind == "declare-styleable");
+                if fits && said.is_some_and(|said| said.replace('.', "_") == wanted) {
+                    return Some((xml, Some(i as u32 + 1)));
+                }
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]

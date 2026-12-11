@@ -14,6 +14,12 @@ to learn.
 
 ![The editor with a Kotlin class open, the project tree on the left and the usages of an interface listed below](docs/screenshots/editor-usages.png)
 
+Opening [Now in Android](https://github.com/android/nowinandroid) with no
+index yet, in real time: the 310 files are indexed before the first second is
+over, then go to class and find usages.
+
+![The project opens, "Indexing…" in the status bar turns into "310 files · 37 modules" at once, a class is found by name and opened, and its interface's usages are listed](docs/screenshots/open-project.gif)
+
 | Hover a name for its declaration | Compare the project with a branch |
 |---|---|
 | ![A card under a type name showing its declaration and module](docs/screenshots/hover-card.png) | ![A changed file beside its version on another branch, with the list of changed files on the left](docs/screenshots/compare-branch.png) |
@@ -29,31 +35,36 @@ to learn.
   local index, so they never wait for a build.
 - Rename across the project, find and replace in files, split view, change
   marks in the gutter, and a card with a name's declaration when you hover it.
-- Install and start the app on a device or emulator, run the tests of the
-  open file, and read Logcat with filters like `tag:`, `package:` and
-  `is:crash`.
-- Compare a file, or the whole project, with a local branch. It only reads
-  git: it never fetches, pushes or commits.
+- Install and start the app on a device or emulator, run the tests of a file
+  or of a whole folder, and read Logcat with filters like `tag:`, `package:`
+  and `is:crash`.
+- Compare a file, or the whole project, with a local branch or commit. It
+  only reads git: it never fetches, pushes or commits.
 - Red underlines in Kotlin and Java files: brackets without a partner and
   other broken syntax as you type, and the compiler's errors from the last
   build on the names they are about.
+- Names are suggested as you type in Kotlin and Java files (experimental):
+  those of the file, keywords and the project's classes and top-level
+  functions, with the import added.
 - PNG files, vector drawables and SVG files are shown as pictures.
+- Three colour themes, and the editor colour scheme you use in Android Studio
+  can be imported.
 - Navigation does not care what builds the project: Gradle, Bazel, Buck or
   nothing at all. A backend or plain JVM project works too, with the Android
   buttons unused.
 
-About 12,800 source files are indexed in around 3 seconds on my 2021 MacBook
+About 12,800 source files are indexed in around 3 seconds on a 2021 MacBook
 Pro (M1 Pro, 16 GB). After an edit only the changed files are read again,
 which takes well under a second.
 
 ## What it is not
 
-It does not replace Android Studio. There is no code completion, no type
-checking, no debugger and no Compose preview. A wrong type or a name that
-does not exist is only underlined after a build has said so. Names are matched from the
-text, so find usages can list a same-named function of another class that
-Android Studio would rule out. For an exact answer, Android Studio is still
-the tool. [What it gets wrong](#what-it-gets-wrong) has the details.
+It does not replace Android Studio. Code completion is by name only, with no
+knowledge of types; there is no type checking, no debugger and no Compose
+preview. A wrong type or a name that does not exist is only underlined after
+a build has said so. Names are matched from the text, so find usages can list
+a same-named function of another class that Android Studio would rule out.
+For an exact answer, Android Studio is still the tool. [What it gets wrong](#what-it-gets-wrong) has the details.
 
 ## How it works
 
@@ -66,17 +77,18 @@ from `build.gradle(.kts)` files, and the Install and Test buttons run
 ## Privacy and security
 
 It is meant for code that is not allowed to leave the machine, so it has no
-network code: no telemetry, no account, no update
-check, no AI service. Below is what it does, with a way to check each point
-yourself. Nobody independent has reviewed its security.
+network code: no telemetry, no account, no update check, no AI service. Below
+is what it does, with a way to check each point yourself, so a reviewer does
+not have to take any of it on trust.
 
 | Area | What it does | How to check |
 |---|---|---|
 | Network | Opens no connections: no telemetry, no update checks, no accounts, no AI service. It never starts a browser, and the library that could is left out of the build: a web link clicked in a Markdown file is copied to the clipboard. | `grep -rn "std::net" crates` finds nothing, and `cargo tree --target aarch64-apple-darwin` lists no HTTP, TLS, socket or browser-launching library. Or watch the app in a network monitor. |
 | Your code | Read, indexed and searched on your Mac only. The index is a SQLite file in `.lightdroid/` inside the project, which git ignores and which is safe to delete. | `git status` in your project after a session shows only your own edits. |
-| Files it writes | Only what you edit, that index, and its settings in the usual per-user application folder. Paths taken from the index are refused unless they stay inside the project. | Search the code for `in_project`. |
+| Files it writes | Only what you edit, that index, and its settings in the usual per-user application folder, with a copy of any colour scheme you import. Paths taken from the index are refused unless they stay inside the project. | Search the code for `in_project`. |
 | Programs it starts | The project's `./gradlew` (or the command you configured) for Install and Test; `adb`, `emulator` and `aapt2` from the Android SDK; `git` to read committed files, branches and what is ignored, never to fetch or push; macOS `open` for Reveal in Finder, Open in Terminal and Open in Android Studio. | Search the code for `Command::new`. |
-| Git | Local only. Branches are compared as they are on this Mac; remote branches are not listed. | |
+| Files it reads outside the project | Only when you open **Import Colour Scheme…**: the names of the colour scheme files in the settings folders of Android Studio and IntelliJ IDEA, and the one you pick. | Search the code for `schemes_in_ides`. |
+| Git | Local only. Branches and commits are compared as they are on this Mac; remote branches are not listed. | |
 | Supply chain | You build it yourself from source. Every dependency is pinned by version and checksum in `Cargo.lock`, and checked against the [RustSec advisory database](https://rustsec.org) on every pull request and every merge to `main`. The same check also runs once a week, to catch advisories published when nothing changed. | The CI badge at the top, or `cargo audit` locally. |
 | Releases | A release is the tagged source and its notes; no built app is attached. The release build, which proves the tag compiles, downloads its dependencies first and then compiles with the network refused. | [Checking that a build was not tampered with](#checking-that-a-build-was-not-tampered-with) |
 | Updates | None are downloaded. You update by pulling the repository and running `./install.sh`, or with `brew upgrade`. | |
@@ -140,6 +152,17 @@ Then `lightdroid path/to/android/repo`. `brew upgrade lightdroid` updates it.
   in `.lightdroid/` inside the project; that folder ignores itself, so git never lists
   it as a change, and deleting it is safe.
 - The project tree follows the editor: it expands and scrolls to the open file.
+- A Kotlin or Java file opens at its first declaration: the licence comment
+  and the imports are a scroll up.
+- Experimental: two letters of a name bring up a list of what they could
+  start. First the names written in the file, then keywords, then the
+  project's classes, objects and top-level functions with their package.
+  ↑ and ↓ choose, Tab or Enter takes the choice and adds its import, Esc
+  closes the list, and ⌃Space brings it up after one letter. Nothing knows
+  the type of what is left of a dot, so after a dot only the names this file
+  already uses after a dot are offered. Classes of the Android SDK and of
+  libraries are not in the index, so they are offered only once the file
+  names them. It can be turned off under ⚙ Settings.
 - A red underline marks a problem, and the line's number turns red; point at
   it to read what is wrong. There are two kinds. Syntax, a moment after you
   stop typing: a string or comment that is never closed, a bracket that is
@@ -161,7 +184,7 @@ Then `lightdroid path/to/android/repo`. `brew upgrade lightdroid` updates it.
 | ⌘E | Recent files |
 | ⌘F12 | File structure |
 | ⌘L | Go to line (`120` or `120:8`) |
-| ⌘B / ⌘-click | Go to declaration |
+| ⌘B / ⌘-click | Go to declaration (on `R.drawable.icon` and the like, the resource) |
 | ⌥F7 | Find usages |
 | ⇧F6 | Rename a class, function or property across the project |
 | ⌘N | New file, with a choice of kind |
@@ -180,7 +203,7 @@ Then `lightdroid path/to/android/repo`. `brew upgrade lightdroid` updates it.
 | ⌘F2 | Stop the build |
 | ⌘1 / ⌘3 / ⌘4 / ⌘6 | Project / Find / Build / Logcat panel |
 | ⇧Esc | Hide the bottom panel |
-| ⌘ + scroll wheel (or pinch) | Code size |
+| ⌘ + scroll wheel (or pinch) | Text size, of the code or of the bottom panel, whichever the pointer is over |
 | ⌘S | Save (closing a tab or quitting also saves) |
 | ⌘W | Close tab |
 
@@ -190,8 +213,16 @@ tests), Copy Path, Reveal in Finder and Rename File. A file shows in one pane
 at a time; clicking a pane, or the tab of its file, moves the keyboard there.
 
 There are three colour themes under ⚙ Settings (also **Settings…**, ⌘, in the
-menu bar): the default dark one shown above, **IDE Dark** and **IDE Light**,
-which follow the classic dark and light colours of JetBrains-style IDEs.
+menu bar). **IDE Dark**, the one it starts with, and **IDE Light** follow the
+classic dark and light colours of JetBrains-style IDEs. **Evergreen**, the
+one in the screenshots above, has One Dark's colours with green properties,
+set in Monaco with more room between the lines.
+
+**Import Colour Scheme…** there takes an `.icls` editor colour scheme from
+Android Studio or IntelliJ IDEA: the schemes found on this Mac are listed by
+name, or pick a file. The scheme's colours, font and line spacing are used for
+the code, and what is around the code stays IDE Dark or IDE Light. The file is
+copied beside the editor's settings and nothing is sent anywhere.
 
 The field beside **Install** (also under ⚙ Settings) says what Install runs.
 Gradle tasks such as `:app:installDebug` go to the project's `./gradlew`, and
@@ -206,6 +237,12 @@ each test as passed or failed from the JUnit reports the build writes. The comma
 are templates under ⚙ Settings, so they can be pointed at Bazel
 (`bazel test //{dir}:all`) or switched off.
 
+Right-click a folder of a test source set in the project tree and **Run
+'Tests in …'** runs every test under it: the same command with the folder's
+package in place of the class (`--tests com.example.ui.*`), or every test of
+the module for `src/test` itself. On a test file it runs that file without
+opening it. A command of your own needs `{class}` in it for this.
+
 Git is never run on the UI thread: the committed version behind the gutter
 marks is read in the background, and only again when HEAD moves.
 
@@ -218,7 +255,8 @@ Right-click a file or folder in the project tree for:
   class, every whole-word use of that class name (matched by name).
 - **Delete**: moves it to the Trash.
 - **Copy Path**, **Find in Files** and **Replace in Files** for that folder,
-  **Find Usages**, **Open In** Finder, Terminal or Android Studio, and
+  **Find Usages**, **Open In** Finder, Terminal or (when it is installed)
+  Android Studio, and
   **Reload from Disk**.
 
 In the editor:
@@ -236,10 +274,13 @@ In the editor:
 - PNG files open as pictures. A vector drawable or an SVG file shows its
   picture beside the code, with a divider to drag; text in SVG files and
   gradients are not drawn yet.
-- **Git → Compare File with Branch** shows the open file beside its version
-  on a local branch; `»` takes one difference across. **Compare Project with
-  Branch** lists every file that differs in the Project panel, and Previous
-  File / Next File step through them.
+- **Git → Compare File with Branch or Commit** shows the open file beside
+  its version on a local branch or in a commit, in a tab of its own; `»`
+  takes one difference across. The list has the branches and the commits that changed the file,
+  searched by name, message or id; anything else typed is read as a revision
+  (a commit id, a tag, `HEAD~2`). **Compare Project with Branch or Commit**
+  lists every file that differs in the Project panel, and Previous File /
+  Next File step through them.
 - Resting the pointer on a name shows its declaration, and for a drawable its
   picture.
 
@@ -252,8 +293,9 @@ Find usages and go to declaration work out which class a member belongs to
 from the text: `repo.syncWith()` is about `NewsRepository.syncWith` when the file
 declares `repo: NewsRepository` or `repo = NewsRepository(…)`. Subclasses and
 interfaces count as the same member. There is no type inference, so a call
-whose receiver type is not written in the file is listed as "maybe", and a
-file that never names the class is not searched. ⌘B on a declaration lists
+whose receiver type is not written in the file is listed as "maybe" (it may
+be another class's member of that name), and a file that never names the
+class is not searched. ⌘B on a declaration lists
 its usages.
 
 Install and Test use the JDK bundled with Android Studio when it is installed, because

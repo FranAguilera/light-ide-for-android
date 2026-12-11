@@ -683,3 +683,67 @@ fn fuzz_line_edits_keep_the_text_whole() {
         assert_eq!(char_of_byte(&text, byte_of_char(&text, index)), index.min(chars), "{note}");
     }
 }
+
+#[test]
+fn a_file_starts_at_its_first_declaration() {
+    let text = "/*\n * Copyright\n */\n\npackage a.b\n\nimport a.C\nimport a.D\n\n@Module\nclass E\n";
+    assert_eq!(first_declaration_line(text), 10);
+    // The comment after the imports belongs to the class.
+    let text = "package a\n\nimport b.C\n\n/**\n * Says hello.\n */\nclass D\n";
+    assert_eq!(first_declaration_line(text), 5);
+    let text = "package a\n\nimport b.C\n// One line.\nfun f() {}\n";
+    assert_eq!(first_declaration_line(text), 4);
+    assert_eq!(first_declaration_line("@file:JvmName(\"X\")\n\npackage a\n\nfun f() {}\n"), 5);
+    assert_eq!(first_declaration_line("package a;\n\nimport b.C;\n\npublic class D {}\n"), 5);
+}
+
+#[test]
+fn a_file_with_nothing_to_skip_starts_at_the_top() {
+    assert_eq!(first_declaration_line(""), 1);
+    assert_eq!(first_declaration_line("class A\n"), 1);
+    assert_eq!(first_declaration_line("// note\nclass A\n"), 1);
+    assert_eq!(first_declaration_line("/* licence */\n\nclass A\nimport b.C\n"), 1);
+    // Only a header: there is nothing after it to start at.
+    assert_eq!(first_declaration_line("package a\n\nimport b.C\n"), 1);
+    assert_eq!(first_declaration_line("package a\n\n// only a note\n"), 1);
+    assert_eq!(first_declaration_line("/*\n never closed\npackage a\nclass B\n"), 1);
+}
+
+#[test]
+fn a_package_or_import_inside_a_comment_or_after_code_is_not_a_header() {
+    let text = "/*\nimport nothing\n*/\npackage a\n\nclass B\n";
+    assert_eq!(first_declaration_line(text), 6);
+    let text = "package a\n\nclass B {\n    val s = \"\"\"\nimport x\n\"\"\"\n}\n";
+    assert_eq!(first_declaration_line(text), 3);
+}
+
+#[test]
+fn fuzz_the_first_declaration_line_is_a_line_of_the_text() {
+    const PIECES: &[&str] = &[
+        "package a",
+        "import b.C",
+        "@file:X",
+        "/*",
+        "*/",
+        " * x",
+        "// y",
+        "class D",
+        "fun f() {}",
+        "\n",
+        "\r\n",
+        " ",
+        "é",
+    ];
+    for seed in 0..4 {
+        let mut rng = crate::fuzz::Rng::new(seed);
+        for round in 0..2_000 {
+            let text = rng.text(PIECES, 30);
+            let line = first_declaration_line(&text);
+            let said = format!("seed {seed} round {round}: {line} in {text:?}");
+            assert!(line >= 1 && line as usize <= text.lines().count().max(1), "{said}");
+            if line > 1 {
+                assert!(!text.lines().nth(line as usize - 1).unwrap().trim().is_empty(), "{said}");
+            }
+        }
+    }
+}

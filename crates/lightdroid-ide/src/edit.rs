@@ -189,6 +189,39 @@ pub fn rename_at(text: &str, spots: &[(u32, u32)], old: &str, new: &str) -> (Str
     (out, at.len())
 }
 
+/// The line (from 1) where a Kotlin or Java file starts saying something of
+/// its own: the first line after the licence comment, the package and the
+/// imports. A comment or annotation that belongs to the first declaration
+/// comes after the imports, so it is that line. 1 when there is nothing to
+/// skip, or nothing after it.
+pub fn first_declaration_line(text: &str) -> u32 {
+    let comment = |line: &str| line.starts_with("//") || line.starts_with("/*");
+    let (mut in_comment, mut seen_header, mut first) = (false, false, None);
+    for (i, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if in_comment {
+            in_comment = !line.contains("*/");
+            continue;
+        }
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with("package ") || line.starts_with("import ") || line.starts_with("@file:") {
+            // Whatever came before it was the licence, not a declaration.
+            (seen_header, first) = (true, None);
+            continue;
+        }
+        first = first.or(Some(i as u32 + 1));
+        if comment(line) {
+            in_comment = line.starts_with("/*") && !line.contains("*/");
+        } else {
+            // Code: the file starts here, or at the comment just above it.
+            return if seen_header { first.unwrap_or(1) } else { 1 };
+        }
+    }
+    1
+}
+
 /// How a line differs from the version it is compared with.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Change {

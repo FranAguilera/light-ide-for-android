@@ -78,7 +78,13 @@ pub const MENUS: &[(&str, &[(&str, &str)])] = &[
     ("Refactor", &[("rename", "Rename…")]),
     ("Build", &[("build", "Assemble Without Installing")]),
     ("Run", &[("run", "Install and Run"), ("tests", "Run Tests in Open File"), ("", ""), ("stop", "Stop")]),
-    ("Git", &[("compare", "Compare File with Branch…"), ("compare_project", "Compare Project with Branch…")]),
+    (
+        "Git",
+        &[
+            ("compare", "Compare File with Branch or Commit…"),
+            ("compare_project", "Compare Project with Branch or Commit…"),
+        ],
+    ),
 ];
 
 /// Keeps the menu alive and hands over the ids of chosen items.

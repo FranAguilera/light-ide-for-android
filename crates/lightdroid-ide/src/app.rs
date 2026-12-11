@@ -1,5 +1,6 @@
 use crate::android::{self, Device, Msg, RunHandle, RunRequest, Sdk};
 use crate::compare::{self, Compare};
+use crate::complete;
 use crate::edit;
 use crate::fileops;
 use crate::highlight::{self, Syntax};
@@ -94,6 +95,8 @@ struct Buffer {
     path: PathBuf,
     rel: String,
     name: String,
+    /// What the tab's icon shows.
+    icon: crate::tree::Icon,
     text: String,
     syntax: Syntax,
     saved_hash: u64,
@@ -103,6 +106,9 @@ struct Buffer {
     /// Whether that jump centres the line (navigation) or scrolls only as
     /// far as needed (line edits).
     recenter: bool,
+    /// Whether that jump puts the line at the top instead: a file just
+    /// opened, shown from its first declaration.
+    to_top: bool,
     /// Char range to select on the next frame: a find match.
     select: Option<(usize, usize)>,
     /// Char range of the current find match, highlighted while the bar is open.
@@ -127,6 +133,9 @@ struct Buffer {
     /// Lines (from 0) to tint behind the text for one frame: the differences
     /// of a comparison.
     bands: Vec<(std::ops::Range<usize>, Color32)>,
+    /// A name being typed after a dot: the byte it starts at and the char
+    /// the cursor is at. It is not coloured as a property until it is left.
+    typing: Option<(usize, usize)>,
     /// Where the first line was last drawn on screen, the height of a line,
     /// and how far down the editor is scrolled: what a view beside the
     /// editor needs to stay level with it.
@@ -137,6 +146,7 @@ struct Buffer {
     /// for the text with this hash and the cursor at this char.
     same: Option<SameName>,
     hover: Hover,
+    complete: Completion,
     problems: Problems,
     /// Something to say at the cursor: the text, the cursor's char when it
     /// was said, and when it goes (0 until it has been shown).
@@ -148,6 +158,100 @@ struct Buffer {
 /// The text's hash, the cursor's char, the places found, and the pair of
 /// brackets the cursor is at.
 type SameName = (u64, usize, Vec<(usize, usize)>, Option<(usize, usize)>);
+
+/// The names suggested for the word being typed.
+#[derive(Default)]
+struct Completion {
+    list: Option<Suggestions>,
+    /// The letters the index has yet to be asked about.
+    ask: Option<String>,
+    /// What the index last said: the letters asked, what it found, and
+    /// whether that was all there is.
+    hits: Option<(String, Vec<SymbolHit>, bool)>,
+}
+
+/// The list under the word being typed.
+struct Suggestions {
+    /// The text and the cursor's char it was made for.
+    hash: u64,
+    at: usize,
+    /// The bytes of the word.
+    range: std::ops::Range<usize>,
+    items: Vec<complete::Item>,
+    chosen: usize,
+    /// The choice moved, so the list scrolls to it.
+    moved: bool,
+    /// Where the list was last drawn.
+    rect: Option<egui::Rect>,
+}
+
+/// Makes the list for the word that ends at char `at`, of `least` letters
+/// or more, from the file and from what the index last said, and notes what
+/// to ask the index. `keep` leaves the choice on the name it was on.
+fn suggest(complete: &mut Completion, text: &str, syntax: Syntax, at: usize, least: usize, keep: bool) {
+    let typed = complete::typed(text, syntax, edit::byte_of_char(text, at)).filter(|t| t.range.len() >= least);
+    let Some(typed) = typed else {
+        (complete.list, complete.ask) = (None, None);
+        return;
+    };
+    let prefix = &text[typed.range.clone()];
+    let known = complete.hits.as_ref().filter(|(asked, ..)| complete::answers(asked, prefix));
+    if !typed.after_dot && !prefix.is_empty() && !known.is_some_and(|(asked, _, all)| *all || asked == prefix) {
+        complete.ask = Some(prefix.to_string());
+    }
+    let items = complete::items(text, syntax, &typed, known.map_or(&[][..], |(_, hits, _)| hits));
+    let was = complete.list.as_ref().filter(|_| keep).and_then(|l| l.items.get(l.chosen));
+    let chosen = was.and_then(|was| items.iter().position(|i| i == was)).unwrap_or(0);
+    let rect = complete.list.as_ref().and_then(|l| l.rect);
+    complete.list = Some(Suggestions { hash: hash_of(text), at, range: typed.range, items, chosen, moved: true, rect });
+}
+
+/// Puts suggestion `i` in the text. Returns the line and column the cursor
+/// goes to and, when an import was added above what is on screen, how far
+/// down to scroll so that the text stays where it is.
+fn accept_suggestion(
+    list: &Suggestions,
+    i: usize,
+    text: &mut String,
+    syntax: Syntax,
+    view: (f32, f32, f32),
+) -> Option<((u32, u32), Option<f32>)> {
+    let item = list.items.get(i).filter(|_| hash_of(text) == list.hash)?;
+    let lines = |text: &str| text.matches('\n').count();
+    let before = lines(text);
+    let (cursor, added) = complete::accept(text, syntax, list.range.clone(), item);
+    let scroll = added
+        .filter(|at| lines(&text[..*at]) as f32 * view.1 < view.2)
+        .map(|_| view.2 + (lines(text) - before) as f32 * view.1);
+    Some((line_col(text, edit::char_of_byte(text, cursor)), scroll))
+}
+
+struct CompleteJobs {
+    tx: Sender<CompleteReply>,
+    rx: Receiver<CompleteReply>,
+    /// One lookup at a time.
+    busy: bool,
+}
+
+/// The editor, the letters asked about, and the declarations that start
+/// with them.
+type CompleteReply = (egui::Id, String, Vec<SymbolHit>);
+
+/// Asks the index for the declarations the editor's list still lacks.
+fn fill_completion(jobs: &mut CompleteJobs, db: Option<&PathBuf>, buf: &mut Buffer, ctx: &egui::Context) {
+    if jobs.busy || buf.complete.ask.is_none() {
+        // Asked on a later frame, once the lookup under way has answered.
+        return;
+    }
+    let (Some(prefix), Some(db)) = (buf.complete.ask.take(), db.cloned()) else { return };
+    jobs.busy = true;
+    let (id, tx, ctx) = (buf.id, jobs.tx.clone(), ctx.clone());
+    std::thread::spawn(move || {
+        let found = Index::open(&db).and_then(|index| index.names_starting(&prefix, complete::ASKED));
+        let _ = tx.send((id, prefix, found.unwrap_or_default()));
+        ctx.request_repaint();
+    });
+}
 
 /// The card shown when the pointer rests on a name.
 #[derive(Default)]
@@ -517,8 +621,45 @@ struct BranchPicker {
     query: String,
     /// Every branch, local ones first; true for a remote one.
     branches: Vec<(String, bool)>,
+    /// The commits git has listed so far: for a file, those that changed it.
+    commits: Vec<Commit>,
+    /// What was typed and is no branch, commit or revision.
+    unknown: Option<String>,
     selected: usize,
     focus: bool,
+}
+
+/// A commit to compare with: its short id, how long ago it was made, and
+/// the first line of its message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Commit {
+    id: String,
+    when: String,
+    subject: String,
+}
+
+/// A row of the list to compare with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Target {
+    Branch(String, bool),
+    Commit(Commit),
+    /// What was typed, when nothing in the list matches: a revision as git
+    /// writes them (a commit id, a tag, `HEAD~2`).
+    Typed(String),
+}
+
+/// The rows for what is typed: the branches and commits that contain it,
+/// and the text itself as a revision when none does.
+fn targets(branches: &[(String, bool)], commits: &[Commit], query: &str) -> Vec<Target> {
+    let needle = query.trim().to_lowercase();
+    let has = |text: &str| needle.is_empty() || text.to_lowercase().contains(&needle);
+    let mut rows: Vec<Target> =
+        branches.iter().filter(|(b, _)| has(b)).map(|(b, remote)| Target::Branch(b.clone(), *remote)).collect();
+    rows.extend(commits.iter().filter(|c| has(&c.id) || has(&c.subject)).cloned().map(Target::Commit));
+    if rows.is_empty() && !needle.is_empty() {
+        rows.push(Target::Typed(query.trim().to_string()));
+    }
+    rows
 }
 
 /// A question that needs an answer before anything else happens.
@@ -630,6 +771,10 @@ pub struct App {
     rename_undo: Option<(String, Vec<(PathBuf, String)>)>,
     /// A file shown against a branch, in place of the editor.
     compare: Option<Compare>,
+    /// Why a colour scheme could not be imported.
+    theme_note: String,
+    /// The comparison's own tab is the one in front, not its file's.
+    comparing: bool,
     /// The files that differ from a branch, listed in the Project panel.
     changes: Option<ChangeSet>,
     show_project: bool,
@@ -641,6 +786,8 @@ pub struct App {
     test_cmd: String,
     android_test_cmd: String,
     code_size: f32,
+    /// The size of the text of the Build, Find and Logcat panel.
+    panel_size: f32,
     shift_was_down: bool,
     last_shift_tap: Option<Instant>,
     menu: Option<crate::menu::AppMenu>,
@@ -651,6 +798,12 @@ pub struct App {
     /// Screenshot run: nothing is remembered for next time.
     scripted: bool,
     shot: Option<PathBuf>,
+    /// A folder to keep a picture of the window in, several times a second,
+    /// named by the milliseconds since the start: for a demo recording.
+    record: Option<PathBuf>,
+    record_next: f32,
+    /// The scripted steps go on from this time.
+    demo_from: f32,
     demo: Option<String>,
     /// Scripted run: press Enter in the editor at this time.
     demo_enter: Option<f32>,
@@ -668,6 +821,9 @@ pub struct App {
     /// Lookups run on other threads; only the answer to the latest one counts.
     nav_tx: Sender<(u64, NavOutcome)>,
     hover_jobs: HoverJobs,
+    complete_jobs: CompleteJobs,
+    /// Keys and text to hand the editor at these times (scripted screenshots).
+    demo_keys: Vec<(f32, egui::Event)>,
     nav_rx: Receiver<(u64, NavOutcome)>,
     nav_seq: u64,
     /// Shown in the status bar while a lookup is running.
@@ -689,8 +845,12 @@ impl App {
         let (tx, rx) = channel();
         let (nav_tx, nav_rx) = channel();
         let (hover_tx, hover_rx) = channel();
+        let (complete_tx, complete_rx) = channel();
         let (pal_tx, pal_rx) = channel();
         let stored = |key: &str| cc.storage.and_then(|s| s.get_string(key));
+        if stored("complete").as_deref() == Some("false") {
+            complete::ENABLED.store(false, std::sync::atomic::Ordering::Relaxed);
+        }
         if stored("show_ignored").as_deref() == Some("true") {
             crate::tree::SHOW_HIDDEN.store(true, std::sync::atomic::Ordering::Relaxed);
         }
@@ -752,6 +912,8 @@ impl App {
             rename: None,
             rename_undo: None,
             compare: None,
+            theme_note: String::new(),
+            comparing: false,
             changes: None,
             demo_enter: None,
             was_focused: true,
@@ -763,6 +925,8 @@ impl App {
             nav_tx,
             nav_rx,
             hover_jobs: HoverJobs { tx: hover_tx, rx: hover_rx, busy: false },
+            complete_jobs: CompleteJobs { tx: complete_tx, rx: complete_rx, busy: false },
+            demo_keys: Vec::new(),
             nav_seq: 0,
             nav_busy: None,
             pal_tx,
@@ -782,13 +946,20 @@ impl App {
                 .and_then(|v| v.parse::<f32>().ok())
                 .filter(|v| (8.0..=40.0).contains(v))
                 .unwrap_or(DEFAULT_CODE_SIZE),
+            panel_size: stored("panel_size")
+                .and_then(|v| v.parse::<f32>().ok())
+                .filter(|v| (8.0..=32.0).contains(v))
+                .unwrap_or(12.0),
             shift_was_down: false,
             last_shift_tap: None,
             menu: crate::menu::AppMenu::install(&cc.egui_ctx, APP_NAME),
             tx,
             rx,
             started: Instant::now(),
-            scripted: std::env::var_os("LIGHTDROID_SHOT").is_some(),
+            scripted: std::env::var_os("LIGHTDROID_SHOT").is_some() || std::env::var_os("LIGHTDROID_RECORD").is_some(),
+            record: std::env::var_os("LIGHTDROID_RECORD").map(PathBuf::from),
+            record_next: 0.0,
+            demo_from: 2.0,
             shot: std::env::var_os("LIGHTDROID_SHOT").map(PathBuf::from),
             demo: std::env::var("LIGHTDROID_DEMO").ok(),
         };
@@ -942,6 +1113,11 @@ impl App {
         let rel = self.rel(path);
         // Git can be slow in a big repository, so it is asked in the background.
         let base = None;
+        // Opened with no place in mind, a source file is shown from where it
+        // starts saying something: past the licence and the imports.
+        let start = Some(edit::first_declaration_line(&text))
+            .filter(|line| *line > 1 && matches!(Syntax::from_path(path), Syntax::Kotlin | Syntax::Java))
+            .map(|line| (line, 1));
         let mut problems = Problems {
             build: self.build_errors.iter().filter(|e| e.path == path).cloned().collect(),
             ..Default::default()
@@ -961,8 +1137,9 @@ impl App {
             saved_hash: hash_of(&text),
             text,
             galley: None,
-            jump: pos,
+            jump: pos.or(start),
             recenter: true,
+            to_top: pos.is_none() && start.is_some(),
             select: None,
             mark: None,
             cursor: (0, 1, 1),
@@ -974,10 +1151,13 @@ impl App {
             bitmap,
             rendered: None,
             bands: Vec::new(),
+            typing: None,
             view: (0.0, 0.0, 0.0),
             scroll_to: None,
             same: None,
             hover: Hover::default(),
+            icon: crate::tree::file_icon(path),
+            complete: Completion::default(),
             problems,
             note: None,
             kept: (0, 0),
@@ -1060,6 +1240,19 @@ impl App {
     }
 
     fn poll(&mut self, ctx: &egui::Context) {
+        while let Ok((id, asked, hits)) = self.complete_jobs.rx.try_recv() {
+            self.complete_jobs.busy = false;
+            if let Some(buf) = self.tabs.iter_mut().find(|b| b.id == id) {
+                // Fewer than were asked for is all of them, whichever
+                // letters are typed next.
+                let all = hits.len() < complete::ASKED;
+                buf.complete.hits = Some((asked, hits, all));
+                // Shown if the list is still for this text and cursor.
+                if let Some(at) = buf.complete.list.as_ref().filter(|l| l.hash == hash_of(&buf.text)).map(|l| l.at) {
+                    suggest(&mut buf.complete, &buf.text, buf.syntax, at, 1, true);
+                }
+            }
+        }
         while let Ok((id, range, card)) = self.hover_jobs.rx.try_recv() {
             self.hover_jobs.busy = false;
             if let Some(buf) = self.tabs.iter_mut().find(|b| b.id == id) {
@@ -1110,7 +1303,7 @@ impl App {
                 Msg::Compared(path, branch, base) => {
                     // Against the text in the editor, saved or not.
                     if let Some(buf) = self.tabs.iter().find(|b| b.path == path) {
-                        let mut view = Compare::new(path, buf.syntax, &branch, &self.branch, base, &buf.text);
+                        let mut view = Compare::new(path.clone(), buf.syntax, &branch, &self.branch, base, &buf.text);
                         // One of the files of a whole comparison: it can step to the others.
                         if let Some(set) = self.changes.as_ref().filter(|set| set.branch == branch) {
                             let files: Vec<&String> =
@@ -1118,6 +1311,16 @@ impl App {
                             view.file_of = files.iter().position(|rel| **rel == buf.rel).map(|i| (i, files.len()));
                         }
                         self.compare = Some(view);
+                        // In a tab of its own, beside the file's.
+                        if let Some(i) = self.tabs.iter().position(|b| b.path == path) {
+                            self.active = i;
+                        }
+                        self.comparing = true;
+                    }
+                }
+                Msg::Commits(path, found) => {
+                    if let Some(p) = self.branch_picker.as_mut().filter(|p| p.path == path) {
+                        p.commits = found.into_iter().map(|(id, when, subject)| Commit { id, when, subject }).collect();
                     }
                 }
                 Msg::Changes(branch, found) => {
@@ -1212,16 +1415,60 @@ impl App {
         if template.trim().is_empty() {
             return None;
         }
-        let mut line = testrun::command(template, root, &buf.path, &buf.text);
-        let here = root.to_string_lossy();
+        Some(self.with_known_tasks(testrun::command(template, root, &buf.path, &buf.text)))
+    }
+
+    /// The command with the task names this project's build was found to
+    /// use in place of the ones asked for.
+    fn with_known_tasks(&self, mut line: String) -> String {
+        let here = self.root.as_ref().map(|root| root.to_string_lossy().to_string()).unwrap_or_default();
         for (_, asked, task) in self.task_aliases.iter().filter(|(project, ..)| *project == here) {
             line = line.replace(asked.as_str(), task);
         }
-        Some(line)
+        line
+    }
+
+    /// Runs the tests of a file of the tree, or every test under a folder.
+    fn start_tests_in(&mut self, path: &Path, ctx: &egui::Context) {
+        let Some(root) = self.root.clone().filter(|_| self.tests_enabled) else { return };
+        let template = |kind| match kind {
+            testrun::Kind::Unit => self.test_cmd.clone(),
+            testrun::Kind::Instrumented => self.android_test_cmd.clone(),
+        };
+        let found = if path.is_dir() {
+            testrun::folder(path).and_then(|(kind, _)| testrun::folder_command(&template(kind), &root, path))
+        } else {
+            let text = std::fs::read_to_string(path).unwrap_or_default();
+            testrun::kind(&self.rel(path))
+                .map(template)
+                .filter(|template| !template.trim().is_empty())
+                .map(|template| (testrun::command(&template, &root, path, &text), testrun::class_name(path, &text)))
+        };
+        match found {
+            Some((line, tests)) => {
+                let line = self.with_known_tasks(line);
+                self.run_tests(line, path, tests, ctx);
+            }
+            None => {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                self.push_log(format!(
+                    "Cannot run the tests in {name}: the test command under Settings names no {{class}} to narrow it to"
+                ));
+                self.show_tool(BottomTab::Build);
+            }
+        }
     }
 
     fn start_tests(&mut self, ctx: &egui::Context) {
-        let (Some(project), Some(line)) = (self.root.clone(), self.test_command()) else { return };
+        let (Some(line), Some(buf)) = (self.test_command(), self.tabs.get(self.active)) else { return };
+        let (path, class) = (buf.path.clone(), testrun::class_name(&buf.path, &buf.text));
+        self.run_tests(line, &path, class, ctx);
+    }
+
+    /// Runs a test command for the file or folder at `at`; `tests` is the
+    /// class, or the classes (`package.*`), whose results are listed after.
+    fn run_tests(&mut self, line: String, at: &Path, tests: String, ctx: &egui::Context) {
+        let Some(project) = self.root.clone() else { return };
         if self.run.is_some() {
             return;
         }
@@ -1234,20 +1481,15 @@ impl App {
         let handle = RunHandle::default();
         self.run = Some(handle.clone());
         // The per-test results come from the reports the build writes.
-        let results = self.tabs.get(self.active).map(|buf| {
-            let module = project.join(testrun::module_dir(&project, &buf.path));
-            (module, testrun::class_name(&buf.path, &buf.text), std::time::SystemTime::now())
-        });
+        let module = project.join(testrun::module_dir(&project, at));
+        let since = std::time::SystemTime::now();
         // `./gradlew` and friends run from the file's Gradle build, which is
         // not always the project folder; other commands from the project.
-        let run_in = match self.tabs.get(self.active) {
-            Some(buf) if line.starts_with("./") => testrun::gradle_root(&project, &buf.path),
-            _ => project.clone(),
-        };
+        let run_in = if line.starts_with("./") { testrun::gradle_root(&project, at) } else { project.clone() };
         android::run_command(
             RunRequest { project: run_in, sdk: self.sdk.clone(), serial: self.serial.clone(), gradle_args: line },
             ("Tests passed", "Tests failed"),
-            move || results.map(|(module, class, since)| testrun::report(&module, &class, since)).unwrap_or_default(),
+            move || testrun::report(&module, &tests, since),
             handle,
             self.tx.clone(),
             ctx.clone(),
@@ -1271,9 +1513,56 @@ impl App {
                 for t in theme::ALL {
                     if ui.selectable_label(theme::key() == t.key, t.name).clicked() {
                         theme::select(t.key, ctx);
+                        setup_fonts(ctx);
                     }
                 }
             });
+            // The colour schemes imported from a JetBrains-style IDE.
+            let themes = themes_dir();
+            for t in theme::custom() {
+                ui.horizontal(|ui| {
+                    if ui.selectable_label(theme::key() == t.key, t.name).clicked() {
+                        theme::select(t.key, ctx);
+                        setup_fonts(ctx);
+                    }
+                    if ui.small_button("Remove").on_hover_text("Forget this imported colour scheme").clicked() {
+                        theme::remove(&themes, t.key, ctx);
+                        setup_fonts(ctx);
+                    }
+                });
+            }
+            let mut import = None;
+            ui.horizontal(|ui| {
+                ui.menu_button("Import Colour Scheme…", |ui| {
+                    for (name, file) in theme::schemes_in_ides() {
+                        if ui.button(name).on_hover_text(file.to_string_lossy()).clicked() {
+                            import = Some(file);
+                            ui.close();
+                        }
+                    }
+                    ui.separator();
+                    if ui.button("From a File…").clicked() {
+                        import = rfd::FileDialog::new().add_filter("Colour scheme", &["icls"]).pick_file();
+                        ui.close();
+                    }
+                });
+                ui.label(RichText::new(&self.theme_note).color(theme().red).small());
+            });
+            if let Some(file) = import {
+                match theme::import(&themes, &file) {
+                    Ok(key) => {
+                        theme::select(key, ctx);
+                        setup_fonts(ctx);
+                        self.theme_note.clear();
+                    }
+                    Err(why) => self.theme_note = why,
+                }
+            }
+            help(
+                ui,
+                "An .icls editor colour scheme from Android Studio or IntelliJ IDEA: its colours, font and line \
+                 spacing for the code. What is around the code stays IDE Dark or IDE Light.",
+            );
             section(ui, "Install");
             ui.add(setting_field(&mut self.gradle_args).hint_text(":app:installDebug"));
             help(
@@ -1299,6 +1588,17 @@ impl App {
                 "{module} is the Gradle path of the file's module (:feature:login), {test} its unit test task, \
                  {class} the test class with its package, {dir} the module folder and {file} the file. \
                  For Bazel, something like:  bazel test //{dir}:all",
+            );
+            section(ui, "Experimental");
+            let mut suggests = complete::ENABLED.load(std::sync::atomic::Ordering::Relaxed);
+            if ui.checkbox(&mut suggests, "Suggest names while typing").changed() {
+                complete::ENABLED.store(suggests, std::sync::atomic::Ordering::Relaxed);
+            }
+            help(
+                ui,
+                "Names from the file, keywords and the project's classes and top-level functions, with their \
+                 import. There is no compiler behind it: after a dot it offers only the names this file \
+                 already uses after a dot.",
             );
             ui.add_space(20.0);
             ui.horizontal(|ui| {
@@ -1398,6 +1698,17 @@ impl App {
             self.index_status = "No index yet".to_string();
             return;
         };
+        // `R.drawable.icon` and the like: the resource itself, from the
+        // module the code is in.
+        if let (Nav::Definition(name), Some(buf)) = (&nav, self.tabs.get(self.active)) {
+            let found = android::resource_at(&buf.text, buf.cursor.0)
+                .filter(|(_, named)| named == name)
+                .and_then(|(kind, named)| android::find_resource(&buf.path, &kind, &named));
+            if let Some((path, line)) = found {
+                self.open_file(&path, line.map(|line| (line, 1)));
+                return;
+            }
+        }
         let (root, here, texts) = self.nav_context(&nav);
         let name = nav.name().to_string();
         self.nav_seq += 1;
@@ -1931,9 +2242,11 @@ impl App {
                 picture_side(ui, buf, right, true);
                 ui.allocate_rect(area, Sense::hover());
                 fill_hover(&mut self.hover_jobs, self.db_path.as_ref(), self.root.as_deref(), buf, ui.ctx());
+                fill_completion(&mut self.complete_jobs, self.db_path.as_ref(), buf, ui.ctx());
             } else {
                 nav = show_buffer(ui, buf, size);
                 fill_hover(&mut self.hover_jobs, self.db_path.as_ref(), self.root.as_deref(), buf, ui.ctx());
+                fill_completion(&mut self.complete_jobs, self.db_path.as_ref(), buf, ui.ctx());
             }
         }
         if link.is_some() || nav.is_some() {
@@ -2132,9 +2445,12 @@ impl App {
             whole: false,
             query: String::new(),
             branches: branches(dir),
+            commits: Vec::new(),
+            unknown: None,
             selected: 0,
             focus: true,
         });
+        self.list_commits();
     }
 
     /// Asks which branch to compare the whole project with.
@@ -2145,8 +2461,22 @@ impl App {
             path: root,
             whole: true,
             query: String::new(),
+            commits: Vec::new(),
+            unknown: None,
             selected: 0,
             focus: true,
+        });
+        self.list_commits();
+    }
+
+    /// Asks git, off the UI thread, for the commits the picker offers.
+    fn list_commits(&self) {
+        let Some(p) = &self.branch_picker else { return };
+        let (tx, ctx, path, whole) = (self.tx.clone(), self.ctx.clone(), p.path.clone(), p.whole);
+        std::thread::spawn(move || {
+            let found = commits(&path, whole);
+            let _ = tx.send(Msg::Commits(path, found));
+            ctx.request_repaint();
         });
     }
 
@@ -2294,13 +2624,7 @@ impl App {
                 i.key_pressed(Key::ArrowDown),
             )
         });
-        let needle = p.query.to_lowercase();
-        let shown: Vec<(String, bool)> = p
-            .branches
-            .iter()
-            .filter(|(b, _)| needle.is_empty() || b.to_lowercase().contains(&needle))
-            .cloned()
-            .collect();
+        let shown = targets(&p.branches, &p.commits, &p.query);
         if down {
             p.selected += 1;
         }
@@ -2308,57 +2632,79 @@ impl App {
             p.selected = p.selected.saturating_sub(1);
         }
         p.selected = p.selected.min(shown.len().saturating_sub(1));
-        let mut chosen = enter.then(|| shown.get(p.selected).map(|(b, _)| b.clone())).flatten();
+        let mut chosen = enter.then(|| shown.get(p.selected).cloned()).flatten();
         let here = self.branch.clone();
         let modal = dialog_box("branches").show(ctx, |ui| {
-            ui.set_width(460.0);
+            ui.set_width(560.0);
             let name = p.path.file_name().unwrap_or_default().to_string_lossy();
             let (title, about) = if p.whole {
-                ("Compare Project with Branch", "Every file that differs from another branch".to_string())
+                ("Compare Project with Branch or Commit", "Every file that differs from it".to_string())
             } else {
-                ("Compare File with Branch", format!("{name}, as it is on another branch"))
+                ("Compare File with Branch or Commit", format!("{name}, as it is there"))
             };
             ui.label(RichText::new(title).strong());
             ui.label(RichText::new(about).color(theme().dim).small());
             ui.add_space(4.0);
-            let field = ui.add(
-                egui::TextEdit::singleline(&mut p.query).desired_width(f32::INFINITY).hint_text("Search branches"),
-            );
+            let hint = "Search branches and commits, or type a revision: a commit id, a tag, HEAD~2";
+            let field = ui.add(egui::TextEdit::singleline(&mut p.query).desired_width(f32::INFINITY).hint_text(hint));
             if std::mem::take(&mut p.focus) {
                 field.request_focus();
             }
             if field.changed() {
-                p.selected = 0;
+                (p.selected, p.unknown) = (0, None);
             }
             ui.add_space(4.0);
-            if p.branches.is_empty() {
+            if p.branches.is_empty() && p.commits.is_empty() {
                 ui.label(RichText::new("No branches: this file is not in a git repository.").color(theme().dim));
-            } else if shown.is_empty() {
-                ui.label(RichText::new("No branch matches").color(theme().dim));
             }
-            egui::ScrollArea::vertical().max_height(320.0).auto_shrink([false, true]).show(ui, |ui| {
-                let mut group = None;
-                for (i, (branch, remote)) in shown.iter().enumerate() {
-                    if group != Some(*remote) {
-                        group = Some(*remote);
-                        ui.label(RichText::new(if *remote { "Remote" } else { "Local" }).color(theme().dim).small());
-                    }
-                    let label = if *branch == here {
-                        format!("{branch}   (current: your uncommitted changes)")
-                    } else {
-                        branch.clone()
+            if let Some(unknown) = &p.unknown {
+                let said = format!("git knows no branch, commit or revision called {unknown}");
+                ui.label(RichText::new(said).color(theme().dim));
+            }
+            // The commits arrive after the list was first laid out: it may grow.
+            let list = egui::ScrollArea::vertical().max_height(360.0).min_scrolled_height(360.0);
+            list.auto_shrink([false, true]).show(ui, |ui| {
+                let mut group = "";
+                for (i, target) in shown.iter().enumerate() {
+                    let (heading, label) = match target {
+                        Target::Branch(branch, remote) => {
+                            let current = if *branch == here { "   (current: your uncommitted changes)" } else { "" };
+                            (if *remote { "Remote branches" } else { "Branches" }, format!("{branch}{current}"))
+                        }
+                        Target::Commit(c) => {
+                            let subject: String = c.subject.chars().take(64).collect();
+                            let heading = if p.whole { "Commits" } else { "Commits that changed this file" };
+                            (heading, format!("{}  {subject}   ·  {}", c.id, c.when))
+                        }
+                        Target::Typed(revision) => ("Revision", format!("Compare with {revision}")),
                     };
+                    if group != heading {
+                        group = heading;
+                        ui.label(RichText::new(heading).color(theme().dim).small());
+                    }
                     let row = ui.selectable_label(i == p.selected, label);
                     if (up || down) && i == p.selected {
                         row.scroll_to_me(None);
                     }
                     if row.clicked() {
-                        chosen = Some(branch.clone());
+                        chosen = Some(target.clone());
                     }
                 }
             });
         });
-        if let Some(branch) = chosen {
+        // What was typed has to be something git can find, as this Mac has it.
+        let dir = if p.whole { p.path.clone() } else { p.path.parent().unwrap_or(Path::new(".")).to_path_buf() };
+        let revision = match chosen {
+            Some(Target::Branch(branch, _)) => Some(branch),
+            Some(Target::Commit(commit)) => Some(commit.id),
+            Some(Target::Typed(typed)) => {
+                let found = resolve_revision(&dir, &typed);
+                p.unknown = found.is_none().then_some(typed);
+                found
+            }
+            None => None,
+        };
+        if let Some(branch) = revision {
             let (path, whole) = (p.path.clone(), p.whole);
             self.branch_picker = None;
             if whole {
@@ -2521,6 +2867,7 @@ impl App {
                 open_with(&["-a".as_ref(), "Android Studio".as_ref(), path.as_os_str()])
             }
             TreeAction::CompareBranch => self.pick_project_branch(),
+            TreeAction::RunTests(path) => self.start_tests_in(&path, ctx),
             TreeAction::Reload => {
                 if let Some(tree) = &mut self.tree {
                     tree.forget_ignored();
@@ -2842,7 +3189,7 @@ impl App {
             // The file around the selected hit.
             ui.add_space(4.0);
             ui.separator();
-            let code_h = (size * highlight::LINE_HEIGHT).round();
+            let code_h = (size * highlight::line_height()).round();
             let preview_h = code_h * 12.0;
             match (&picked, live.preview.as_mut()) {
                 (Some((rel, line)), Some((_, side))) => {
@@ -3350,20 +3697,6 @@ impl App {
                 if icon_button(ui, Glyph::Search).on_hover_text("Search everywhere (double ⇧)").clicked() {
                     self.open_palette(PaletteMode::All);
                 }
-                let index_label = if self.indexing { "Indexing…" } else { "Index" };
-                // As wide as its longer label, so that saving, which updates
-                // the index, does not push the buttons beside it around.
-                let font = egui::TextStyle::Button.resolve(ui.style());
-                let widest = ui.painter().layout_no_wrap("Indexing…".to_string(), font, theme().text).size().x;
-                let index = egui::Button::new(index_label)
-                    .min_size(egui::vec2(widest + 2.0 * ui.spacing().button_padding.x, 0.0));
-                if ui
-                    .add_enabled(!self.indexing && self.root.is_some(), index)
-                    .on_hover_text("Update the code index (also runs on open and on save)")
-                    .clicked()
-                {
-                    self.start_index(ui.ctx());
-                }
                 ui.separator();
                 if let Some(run) = &self.run {
                     if ui.button(RichText::new("■ Stop").color(theme().red)).clicked() {
@@ -3539,7 +3872,7 @@ impl App {
                             tree.reveal(path);
                         }
                     }
-                    if ui.button("Compare with Branch…").clicked() {
+                    if ui.button("Compare with Branch or Commit…").clicked() {
                         compare = true;
                     }
                     if ui.button("Collapse All").clicked() {
@@ -3760,6 +4093,17 @@ impl App {
             }
         });
         ui.separator();
+        // The panel's lines are set like the code, at a size of their own:
+        // ⌘ + scroll wheel (or a pinch) over them changes it.
+        let lines = ui.available_rect_before_wrap();
+        if ui.rect_contains_pointer(lines) {
+            let zoom = ui.input(|i| i.zoom_delta());
+            if (zoom - 1.0).abs() > 0.001 {
+                self.panel_size = (self.panel_size * zoom).clamp(8.0, 32.0);
+            }
+        }
+        let size = (self.panel_size * 2.0).round() / 2.0;
+        ui.style_mut().text_styles.insert(egui::TextStyle::Monospace, highlight::code_font(size));
         let row_h = ui.text_style_height(&egui::TextStyle::Monospace);
         match self.bottom {
             BottomTab::Build => {
@@ -3857,7 +4201,17 @@ impl App {
                                 find_line(row, digits, &self.find_needle, &font)
                             };
                             let link = ui.selectable_label(false, job);
-                            if link.on_hover_text(&row.rel).clicked() {
+                            // What "maybe" is unsure of, for whoever wonders.
+                            let about = if !heading && row.tag == "maybe" {
+                                format!(
+                                    "{}\nMaybe: this file does not say what type the name is used on, \
+                                     so it may belong to another class.",
+                                    row.rel
+                                )
+                            } else {
+                                row.rel.clone()
+                            };
+                            if link.on_hover_text(about).clicked() {
                                 open = Some((row.rel.clone(), (row.line, row.col)));
                             }
                         }
@@ -3914,6 +4268,7 @@ impl App {
         }
         self.sync_split(ui.ctx());
         let mut cmd = None;
+        let (mut front, mut close_compare, in_front) = (None, false, self.comparing);
         let count = self.tabs.len();
         let split = self.split.is_some();
         // No scroll bar: it would cover the tabs. The bar scrolls with the
@@ -3924,67 +4279,129 @@ impl App {
         egui::ScrollArea::horizontal().id_salt("tabs").scroll_bar_visibility(hidden).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.add_space(4.0);
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let font = egui::TextStyle::Body.resolve(ui.style());
                 for (i, buf) in self.tabs.iter().enumerate() {
-                    let mut title = if buf.dirty() { format!("{} ●", buf.name) } else { buf.name.clone() };
-                    // A tab showing a comparison says so.
-                    let comparing = self.compare.as_ref().filter(|c| c.path == buf.path);
-                    if comparing.is_some() {
-                        title = format!("⇄ {title}");
-                    }
-                    let hover = comparing.map_or_else(|| buf.rel.clone(), |c| format!("{}\n{}", buf.rel, c.title()));
-                    let resp = ui.selectable_label(i == self.active, title).on_hover_text(hover);
-                    if resp.clicked() {
-                        self.active = i;
-                    }
-                    if reveal && i == self.active {
-                        resp.scroll_to_me(None);
-                    }
-                    resp.context_menu(|ui| {
-                        let mut item = |ui: &mut egui::Ui, on: bool, label: &str, c: TabCmd| {
-                            if ui.add_enabled(on, egui::Button::new(label)).clicked() {
-                                cmd = Some(c);
-                                ui.close();
-                            }
+                    // A comparison has a tab of its own, after its file's.
+                    let compared = self.compare.as_ref().filter(|c| c.path == buf.path).map(|c| c.title());
+                    for of_compare in [false, true] {
+                        if of_compare && compared.is_none() {
+                            continue;
+                        }
+                        let mut title = if buf.dirty() { format!("{} ●", buf.name) } else { buf.name.clone() };
+                        if of_compare {
+                            title = format!("⇄ {title}");
+                        }
+                        let hover = match &compared {
+                            Some(with) if of_compare => format!("{}\n{with}", buf.rel),
+                            _ => buf.rel.clone(),
                         };
-                        item(ui, true, "Close   ⌘W", TabCmd::Close(i));
-                        item(ui, count > 1, "Close Other Tabs", TabCmd::CloseOthers(i));
-                        item(ui, true, "Close All Tabs", TabCmd::CloseAll);
-                        item(ui, i > 0, "Close Tabs to the Left", TabCmd::CloseLeft(i));
-                        item(ui, i + 1 < count, "Close Tabs to the Right", TabCmd::CloseRight(i));
-                        ui.separator();
-                        item(ui, count > 1, "Split Right", TabCmd::Split(i, false));
-                        item(ui, count > 1, "Split Down", TabCmd::Split(i, true));
-                        item(ui, split, "Unsplit", TabCmd::Unsplit);
-                        ui.separator();
-                        item(ui, true, "Copy Path", TabCmd::Tree(TreeAction::CopyPath(buf.path.clone(), true)));
-                        item(
-                            ui,
-                            true,
-                            "Copy Path From Project",
-                            TabCmd::Tree(TreeAction::CopyPath(buf.path.clone(), false)),
-                        );
-                        item(ui, true, "Reveal in Finder", TabCmd::Tree(TreeAction::RevealInFinder(buf.path.clone())));
-                        item(ui, true, "Rename File…", TabCmd::Tree(TreeAction::Rename(buf.path.clone())));
-                    });
-                    if ui.add(egui::Button::new(RichText::new("×").color(theme().dim)).frame(false)).clicked() {
-                        cmd = Some(TabCmd::Close(i));
+                        // The open file's tab: brighter, on a lighter ground, with
+                        // a line under it. The others stay back until pointed at.
+                        let active = i == self.active && of_compare == (in_front && compared.is_some());
+                        let ink = if active { theme().strong } else { theme().dim };
+                        let text = ui.painter().layout_no_wrap(title, font.clone(), ink);
+                        let (lead, icon, close, height) = (12.0, 24.0, 26.0, 32.0);
+                        let width = lead + icon + text.size().x + close;
+                        let (rect, tab) = ui.allocate_exact_size(egui::vec2(width, height), Sense::click());
+                        let resp = tab.on_hover_text(hover);
+                        let pointed = ui.rect_contains_pointer(rect);
+                        if active {
+                            ui.painter().rect_filled(rect, 0.0, theme().bg_editor);
+                            let line = egui::Rect::from_min_max(
+                                rect.left_bottom() - egui::vec2(0.0, 3.0),
+                                rect.right_bottom(),
+                            );
+                            ui.painter().rect_filled(line, 1.0, theme().accent);
+                        } else if pointed {
+                            ui.painter().rect_filled(rect, 0.0, theme().row_hover);
+                        }
+                        let mid = rect.center().y;
+                        let at = egui::pos2(rect.left() + lead + 8.0, mid);
+                        crate::tree::paint_icon(ui.painter(), at, buf.icon, crate::tree::file_color(&buf.name));
+                        let text_at = egui::pos2(rect.left() + lead + icon, mid - text.size().y / 2.0);
+                        ui.painter().galley(text_at, text, ink);
+                        // The cross shows on the open tab and the one pointed at.
+                        let cross =
+                            egui::Rect::from_center_size(egui::pos2(rect.right() - 14.0, mid), egui::vec2(18.0, 18.0));
+                        let closing = ui.interact(cross, resp.id.with("close"), Sense::click());
+                        if active || pointed {
+                            if closing.hovered() {
+                                ui.painter().rect_filled(cross, 4.0, theme().widget_hover);
+                            }
+                            let ink = if closing.hovered() { theme().strong } else { theme().dim };
+                            ui.painter().text(cross.center(), Align2::CENTER_CENTER, "×", font.clone(), ink);
+                        }
+                        if of_compare && (closing.clicked() || resp.middle_clicked()) {
+                            close_compare = true;
+                        } else if closing.clicked() || resp.middle_clicked() {
+                            cmd = Some(TabCmd::Close(i));
+                        } else if resp.clicked() {
+                            front = Some((i, of_compare));
+                        }
+                        if reveal && active {
+                            resp.scroll_to_me(None);
+                        }
+                        if of_compare {
+                            continue;
+                        }
+                        resp.context_menu(|ui| {
+                            let mut item = |ui: &mut egui::Ui, on: bool, label: &str, c: TabCmd| {
+                                if ui.add_enabled(on, egui::Button::new(label)).clicked() {
+                                    cmd = Some(c);
+                                    ui.close();
+                                }
+                            };
+                            item(ui, true, "Close   ⌘W", TabCmd::Close(i));
+                            item(ui, count > 1, "Close Other Tabs", TabCmd::CloseOthers(i));
+                            item(ui, true, "Close All Tabs", TabCmd::CloseAll);
+                            item(ui, i > 0, "Close Tabs to the Left", TabCmd::CloseLeft(i));
+                            item(ui, i + 1 < count, "Close Tabs to the Right", TabCmd::CloseRight(i));
+                            ui.separator();
+                            item(ui, count > 1, "Split Right", TabCmd::Split(i, false));
+                            item(ui, count > 1, "Split Down", TabCmd::Split(i, true));
+                            item(ui, split, "Unsplit", TabCmd::Unsplit);
+                            ui.separator();
+                            item(ui, true, "Copy Path", TabCmd::Tree(TreeAction::CopyPath(buf.path.clone(), true)));
+                            item(
+                                ui,
+                                true,
+                                "Copy Path From Project",
+                                TabCmd::Tree(TreeAction::CopyPath(buf.path.clone(), false)),
+                            );
+                            item(
+                                ui,
+                                true,
+                                "Reveal in Finder",
+                                TabCmd::Tree(TreeAction::RevealInFinder(buf.path.clone())),
+                            );
+                            item(ui, true, "Rename File…", TabCmd::Tree(TreeAction::Rename(buf.path.clone())));
+                        });
                     }
-                    ui.add_space(6.0);
                 }
             });
         });
+        if let Some((i, of_compare)) = front {
+            (self.active, self.comparing) = (i, of_compare);
+        }
+        if close_compare {
+            (self.compare, self.comparing) = (None, false);
+        }
         if let Some(cmd) = cmd {
             self.tab_cmd(cmd, ui.ctx());
         }
         ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), (1.0, theme().line));
         ui.add_space(2.0);
         let size = (self.code_size * 2.0).round() / 2.0;
-        // A comparison takes the editor's place until it is closed or another
-        // tab is chosen.
-        if self.compare.as_ref().is_some_and(|c| self.tabs.get(self.active).is_none_or(|b| b.path != c.path)) {
+        // A comparison stays, in its own tab, until it or its file is closed.
+        if self.compare.as_ref().is_some_and(|c| self.tabs.iter().all(|b| b.path != c.path)) {
             self.compare = None;
         }
-        if let Some(mut view) = self.compare.take() {
+        let on_its_file =
+            self.compare.as_ref().is_some_and(|c| self.tabs.get(self.active).is_some_and(|b| b.path == c.path));
+        self.comparing &= on_its_file;
+        let shown = if self.comparing { self.compare.take() } else { None };
+        if let Some(mut view) = shown {
             let keys = self.palette.is_none()
                 && self.dialog.is_none()
                 && self.files_search.is_none()
@@ -3996,7 +4413,7 @@ impl App {
                 let mut action = view.header(ui, keys);
                 let right = view.layout(ui, size);
                 buf.bands = view.bands();
-                let row_h = if buf.view.1 > 0.0 { buf.view.1 } else { size * highlight::LINE_HEIGHT };
+                let row_h = if buf.view.1 > 0.0 { buf.view.1 } else { size * highlight::line_height() };
                 if let Some(line) = view.take_reveal() {
                     buf.scroll_to = Some((line as f32 * row_h - right.height() / 3.0).max(0.0));
                 }
@@ -4006,6 +4423,7 @@ impl App {
                     nav = show_buffer(ui, buf, size);
                 });
                 fill_hover(&mut self.hover_jobs, self.db_path.as_ref(), self.root.as_deref(), buf, ui.ctx());
+                fill_completion(&mut self.complete_jobs, self.db_path.as_ref(), buf, ui.ctx());
                 let (top, row_h, down) = buf.view;
                 if let compare::Action::Edited(text) = view.show_left(ui, size, top, row_h, &buf.text) {
                     action = compare::Action::Edited(text);
@@ -4025,6 +4443,7 @@ impl App {
             if !close {
                 self.compare = Some(view);
             }
+            self.comparing = !close;
             if let Some(forward) = step {
                 self.step_change(forward);
             }
@@ -4388,7 +4807,7 @@ impl App {
             } else if p.items.is_empty() && p.query.trim().chars().count() >= min_chars {
                 ui.label(RichText::new("Nothing found").color(theme().dim));
             }
-            egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+            egui::ScrollArea::vertical().max_height(420.0).min_scrolled_height(420.0).show(ui, |ui| {
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                 for (i, item) in p.items.iter().enumerate() {
                     let text = format!("{}    {}", item.title, item.detail);
@@ -4425,7 +4844,7 @@ impl App {
     /// Scripted state for screenshots: `LIGHTDROID_DEMO=usages:Name`, `palette:text`.
     fn demo_hooks(&mut self, ctx: &egui::Context) {
         let elapsed = self.started.elapsed().as_secs_f32();
-        if self.demo.is_some() && elapsed > 2.0 && !self.indexing {
+        if self.demo.is_some() && elapsed > self.demo_from && !self.indexing {
             // Steps separated by `;` run one per frame, in order.
             let mut demo = self.demo.take().unwrap();
             if let Some((first, rest)) = demo.clone().split_once(';') {
@@ -4458,7 +4877,21 @@ impl App {
                     })
                 }
                 Some(("open", rel)) => self.open_at(rel),
-                Some(("theme", key)) => theme::select(key, ctx),
+                // `wait:SECONDS` before the next step.
+                Some(("wait", seconds)) => self.demo_from = elapsed + seconds.parse().unwrap_or(1.0),
+                // Imports a colour scheme file and switches to it.
+                Some(("scheme", file)) => {
+                    let imported = theme::import(&themes_dir(), Path::new(file));
+                    eprintln!("scheme: {imported:?}");
+                    if let Ok(key) = imported {
+                        theme::select(key, ctx);
+                        setup_fonts(ctx);
+                    }
+                }
+                Some(("theme", key)) => {
+                    theme::select(key, ctx);
+                    setup_fonts(ctx);
+                }
                 // `rename:Old>New@LINE:COL` goes as far as the list of places,
                 // and prints it. With the place, it starts from the name there.
                 Some(("rename", spec)) => {
@@ -4618,6 +5051,12 @@ impl App {
                     eprintln!("test command: {:?}", self.test_command());
                     self.start_tests(ctx);
                 }
+                // As the tree's menu does, for a file or a folder of tests.
+                Some(("testsin", rel)) => {
+                    if let Some(path) = self.root.as_ref().map(|root| root.join(rel)) {
+                        self.start_tests_in(&path, ctx);
+                    }
+                }
                 // The file operations themselves, without their dialogs.
                 Some(("do", what)) => {
                     let active = self.tabs.get(self.active).map(|b| b.path.clone());
@@ -4654,6 +5093,26 @@ impl App {
                         self.demo_enter = Some(elapsed + 0.6);
                     }
                 }
+                // `type:LINE:COL:text` puts the cursor there and types the text;
+                // `press:Down|Up|Tab|Enter|Escape` presses that key after it.
+                Some(("type", spec)) => {
+                    let mut parts = spec.splitn(3, ':');
+                    let line = parts.next().and_then(|v| v.parse().ok()).unwrap_or(1);
+                    let col = parts.next().and_then(|v| v.parse().ok()).unwrap_or(1);
+                    if let Some(buf) = self.tabs.get_mut(self.active) {
+                        buf.jump = Some((line, col));
+                        let text = parts.next().unwrap_or("").to_string();
+                        self.demo_keys.push((elapsed + 0.6, egui::Event::Text(text)));
+                    }
+                }
+                Some(("press", name)) => {
+                    let last = self.demo_keys.last().map_or(elapsed, |(at, _)| *at);
+                    if let Some(key) = Key::from_name(name) {
+                        let (physical_key, pressed, repeat, modifiers) = (None, true, false, Modifiers::NONE);
+                        let event = egui::Event::Key { key, physical_key, pressed, repeat, modifiers };
+                        self.demo_keys.push((last + 0.5, event));
+                    }
+                }
                 // `at:theme().line:COL:decl|usages` acts on the open file as the keys
                 // would, and prints what the Find panel then lists.
                 Some(("at", spec)) => {
@@ -4677,6 +5136,24 @@ impl App {
                     }
                 }
                 _ => {}
+            }
+        }
+        if let Some(dir) = self.record.clone() {
+            ctx.request_repaint();
+            let until = std::env::var("LIGHTDROID_SHOT_AT").ok().and_then(|v| v.parse().ok()).unwrap_or(10.0);
+            if elapsed > until {
+                self.record = None;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            } else if elapsed >= self.record_next {
+                self.record_next = elapsed + 1.0 / 15.0;
+                let path = dir.join(format!("{:06}.png", (elapsed * 1000.0) as u32));
+                ctx.request_screenshot(move |image| {
+                    let (raw, width, height) = (image.as_raw().to_vec(), image.width(), image.height());
+                    // Encoded off the UI thread, so the recording does not slow what it shows.
+                    std::thread::spawn(move || {
+                        let _ = image::save_buffer(&path, &raw, width as u32, height as u32, image::ColorType::Rgba8);
+                    });
+                });
             }
         }
         if self.shot.is_some() {
@@ -4715,6 +5192,14 @@ impl eframe::App for App {
                 })
             });
         }
+        let now = self.started.elapsed().as_secs_f32();
+        // One a frame, as from a keyboard.
+        if self.demo_keys.first().is_some_and(|(at, _)| now > *at) {
+            let (_, event) = self.demo_keys.remove(0);
+            ctx.input_mut(|i| i.events.push(event));
+            ctx.request_repaint();
+        }
+        testrun::ENABLED.store(self.tests_enabled, std::sync::atomic::Ordering::Relaxed);
         self.poll(&ctx);
         // Changes made by other programs, once they have settled for a moment.
         if let Some(at) = self.fs_changed_at {
@@ -4839,9 +5324,11 @@ impl eframe::App for App {
         storage.set_string("test_cmd", self.test_cmd.clone());
         storage.set_string("android_test_cmd", self.android_test_cmd.clone());
         storage.set_string("code_size", self.code_size.to_string());
+        storage.set_string("panel_size", self.panel_size.to_string());
         let hidden = crate::tree::SHOW_HIDDEN.load(std::sync::atomic::Ordering::Relaxed);
         storage.set_string("show_ignored", hidden.to_string());
         storage.set_string("code_share", self.code_share.to_string());
+        storage.set_string("complete", complete::ENABLED.load(std::sync::atomic::Ordering::Relaxed).to_string());
         storage.set_string("theme", theme::key().to_string());
         // Edits are kept on quit, as in IntelliJ.
         for buf in &mut self.tabs {
@@ -4978,7 +5465,7 @@ fn type_pairs(ui: &egui::Ui, id: egui::Id, text: &mut String, jump: &mut Option<
 }
 
 fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, size: f32) -> Option<Nav> {
-    let font = FontId::monospace(size);
+    let font = highlight::code_font(size);
     let line_count = buf.text.bytes().filter(|b| *b == b'\n').count() + 1;
     let gutter_w = line_count.to_string().len().max(3) as f32 * size * 0.62 + 50.0;
     let mut nav = None;
@@ -4990,15 +5477,18 @@ fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, size: f32) -> Option<Nav> {
         select,
         mark,
         recenter,
+        to_top,
         cursor,
         id,
         base,
         changes,
         bands,
+        typing,
         view,
         scroll_to,
         same,
         hover,
+        complete,
         problems,
         note,
         kept,
@@ -5006,6 +5496,33 @@ fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, size: f32) -> Option<Nav> {
     } = buf;
     let bands = std::mem::take(bands);
     let (id, syntax) = (*id, *syntax);
+
+    // The keys that belong to the list of suggestions while it is open.
+    let typed_now = ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Text(_))));
+    let erased = ui.input(|i| i.key_pressed(Key::Backspace));
+    let mut ask_now = false;
+    if ui.memory(|m| m.has_focus(id)) {
+        let pressed = |key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
+        match complete.list.as_mut().filter(|l| !l.items.is_empty()) {
+            Some(list) => {
+                let rows = list.items.len();
+                if pressed(Key::ArrowDown) {
+                    (list.chosen, list.moved) = ((list.chosen + 1) % rows, true);
+                } else if pressed(Key::ArrowUp) {
+                    (list.chosen, list.moved) = ((list.chosen + rows - 1) % rows, true);
+                } else if pressed(Key::Escape) {
+                    complete.list = None;
+                } else if pressed(Key::Tab) || pressed(Key::Enter) {
+                    let list = complete.list.take().unwrap();
+                    if let Some((to, scroll)) = accept_suggestion(&list, list.chosen, text, syntax, *view) {
+                        (*jump, *recenter, *mark) = (Some(to), false, None);
+                        *scroll_to = scroll.or(*scroll_to);
+                    }
+                }
+            }
+            None => ask_now = ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::Space)),
+        }
+    }
 
     // Enter keeps the indentation of the line it leaves.
     if ui.memory(|m| m.has_focus(id)) && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
@@ -5035,7 +5552,7 @@ fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, size: f32) -> Option<Nav> {
         area = area.vertical_scroll_offset(to);
     }
     let scrolled = area.show(ui, |ui| {
-        let visible_rows = (ui.available_height() / (size * highlight::LINE_HEIGHT)) as usize;
+        let visible_rows = (ui.available_height() / (size * highlight::line_height())) as usize;
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             let (gutter, _) = ui.allocate_exact_size(egui::vec2(gutter_w, 1.0), Sense::hover());
@@ -5044,14 +5561,21 @@ fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, size: f32) -> Option<Nav> {
             let line_band = ui.painter().add(egui::Shape::Noop);
             let same_band = ui.painter().add(egui::Shape::Noop);
             let match_band = ui.painter().add(egui::Shape::Noop);
+            let typing_now = *typing;
             let mut layouter = |ui: &egui::Ui, text: &dyn TextBuffer, _wrap: f32| {
-                let hash = hash_of(text.as_str()) ^ u64::from(size.to_bits()) ^ (theme::generation() << 40);
+                let unfinished =
+                    typing_now.map_or(0, |(start, _)| (start as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+                let hash =
+                    hash_of(text.as_str()) ^ u64::from(size.to_bits()) ^ (theme::generation() << 40) ^ unfinished;
                 if let Some((h, g)) = galley.as_ref() {
                     if *h == hash {
                         return g.clone();
                     }
                 }
                 let mut job = highlight::highlight(text.as_str(), syntax, &font);
+                if let Some((start, _)) = typing_now {
+                    highlight::unfinished(&mut job, start);
+                }
                 job.wrap.max_width = f32::INFINITY;
                 let g = ui.fonts_mut(|f| f.layout_job(job));
                 *galley = Some((hash, g.clone()));
@@ -5114,6 +5638,21 @@ fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, size: f32) -> Option<Nav> {
             }
 
             let edited = out.response.response.changed();
+            // A name half typed after a dot is no property yet.
+            let caret = out.cursor_range.filter(|r| r.primary.index == r.secondary.index).map(|r| r.primary.index.0);
+            let was = *typing;
+            *typing = match caret {
+                Some(at) if edited && (typed_now || erased) => {
+                    complete::typed(text, syntax, edit::byte_of_char(text, at))
+                        .filter(|t| t.after_dot && !t.range.is_empty())
+                        .map(|t| (t.range.start, at))
+                }
+                Some(at) => typing.filter(|(_, c)| *c == at),
+                None => None,
+            };
+            if *typing != was {
+                ui.ctx().request_repaint();
+            }
             let word_rect = |a: usize, b: usize| {
                 let from = out.galley.pos_from_cursor(CCursor::new(a));
                 let to = out.galley.pos_from_cursor(CCursor::new(b));
@@ -5268,6 +5807,100 @@ fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, size: f32) -> Option<Nav> {
                     });
             }
 
+            // The names the word being typed could be the start of.
+            let at_now = out
+                .cursor_range
+                .filter(|r| r.primary.index == r.secondary.index && out.response.response.has_focus())
+                .filter(|_| jump.is_none() && complete::ENABLED.load(std::sync::atomic::Ordering::Relaxed))
+                .map(|r| usize::from(r.primary.index));
+            match at_now {
+                Some(at) => {
+                    let open = complete.list.is_some();
+                    if ask_now || (edited && (typed_now || (erased && open))) {
+                        let least = if ask_now || open { 1 } else { complete::SHORTEST };
+                        suggest(complete, text, syntax, at, least, false);
+                    } else if complete.list.as_ref().is_some_and(|l| l.at != at || l.hash != hash_of(text)) {
+                        complete.list = None;
+                    }
+                }
+                None => {
+                    // A click on the list takes the focus from the editor first.
+                    let on_list = |l: &Suggestions| {
+                        l.rect.zip(ui.ctx().pointer_latest_pos()).is_some_and(|(rect, pointer)| rect.contains(pointer))
+                    };
+                    if !complete.list.as_ref().is_some_and(on_list) {
+                        complete.list = None;
+                    }
+                }
+            }
+            if let Some(list) = complete.list.as_mut().filter(|l| !l.items.is_empty()) {
+                let detail = |item: &complete::Item| match item.from {
+                    complete::From::File => String::new(),
+                    complete::From::Keyword => "keyword".to_string(),
+                    complete::From::Project => format!("{}  {}", item.kind, item.package),
+                };
+                let start = edit::char_of_byte(text, list.range.start);
+                let word = word_rect(start, start);
+                let row_height = (size * 1.6).round();
+                let shown = list.items.len().min(8) as f32 * row_height;
+                let widest = list.items.iter().map(|i| i.name.chars().count() + detail(i).chars().count()).max();
+                let width = ((widest.unwrap_or(0) + 4) as f32 * size * 0.6).clamp(240.0, 760.0);
+                // Under the word, or over it when there is no room below.
+                let below = word.left_bottom() + egui::vec2(-12.0, 3.0);
+                let fits = below.y + shown + 12.0 <= ui.ctx().content_rect().bottom();
+                let corner = if fits { below } else { word.left_top() + egui::vec2(-12.0, -shown - 15.0) };
+                let mut picked = None;
+                let drawn = egui::Area::new(id.with("complete")).order(egui::Order::Foreground).fixed_pos(corner).show(
+                    ui.ctx(),
+                    |ui| {
+                        egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(4)).show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 0.0;
+                            let list_area = egui::ScrollArea::vertical().max_height(shown).min_scrolled_height(shown);
+                            list_area.show(ui, |ui| {
+                                for (i, item) in list.items.iter().enumerate() {
+                                    let (rect, row) =
+                                        ui.allocate_exact_size(egui::vec2(width, row_height), Sense::click());
+                                    if i == list.chosen {
+                                        ui.painter().rect_filled(rect, 3.0, theme().selection);
+                                        if list.moved {
+                                            row.scroll_to_me(None);
+                                        }
+                                    } else if row.hovered() {
+                                        ui.painter().rect_filled(rect, 3.0, theme().row_hover);
+                                    }
+                                    let (left, right) = (rect.left_center(), rect.right_center());
+                                    ui.painter().text(
+                                        left + egui::vec2(8.0, 0.0),
+                                        Align2::LEFT_CENTER,
+                                        &item.name,
+                                        FontId::monospace(size),
+                                        theme().text,
+                                    );
+                                    ui.painter().text(
+                                        right - egui::vec2(8.0, 0.0),
+                                        Align2::RIGHT_CENTER,
+                                        detail(item),
+                                        FontId::proportional(size * 0.85),
+                                        theme().dim,
+                                    );
+                                    if row.clicked() {
+                                        picked = Some(i);
+                                    }
+                                }
+                            });
+                        });
+                    },
+                );
+                (list.moved, list.rect) = (false, Some(drawn.response.rect));
+                if let Some(i) = picked {
+                    let list = complete.list.take().unwrap();
+                    if let Some((to, scroll)) = accept_suggestion(&list, i, text, syntax, *view) {
+                        (*jump, *recenter, *mark) = (Some(to), false, None);
+                        *scroll_to = scroll.or(*scroll_to);
+                    }
+                }
+            }
+
             // What a lookup had to say, under the cursor, for a few seconds
             // or until the cursor moves.
             if let Some((_, _, until)) = note.as_mut().filter(|n| n.2 == 0.0) {
@@ -5305,7 +5938,7 @@ fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, size: f32) -> Option<Nav> {
                     egui::pos2(gutter.right() - 32.0, top + i as f32 * row_h + number_offset),
                     Align2::RIGHT_TOP,
                     (i + 1).to_string(),
-                    FontId::monospace(size * 0.92),
+                    highlight::code_font(size * 0.92),
                     if marked_lines.contains(&i) {
                         theme().red
                     } else if current {
@@ -5374,7 +6007,12 @@ fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, size: f32) -> Option<Nav> {
                 state.cursor.set_char_range(Some(CCursorRange::one(CCursor::new(index))));
                 state.store(ui.ctx(), id);
                 let align = std::mem::replace(recenter, true).then_some(Align::Center);
-                ui.scroll_to_rect(row_rect(line), align);
+                if std::mem::take(to_top) {
+                    // With the line above it, so it does not sit on the edge.
+                    ui.scroll_to_rect(row_rect(line.saturating_sub(1).max(1)), Some(Align::Min));
+                } else {
+                    ui.scroll_to_rect(row_rect(line), align);
+                }
                 out.response.response.request_focus();
                 let (l, c) = line_col(text, index);
                 *cursor = (index, l, c);
@@ -5448,7 +6086,7 @@ fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, size: f32) -> Option<Nav> {
                     ui.separator();
                 }
                 ui.menu_button("Git", |ui| {
-                    if ui.button("Compare with Local Branch…").clicked() {
+                    if ui.button("Compare with Branch or Commit…").clicked() {
                         nav = Some(Nav::CompareBranch);
                         ui.close();
                     }
@@ -6394,6 +7032,62 @@ fn branches(dir: &Path) -> Vec<(String, bool)> {
     all
 }
 
+/// The commits to offer for comparing with, newest first: those that
+/// changed the file, or the latest of the folder's repository. Read from
+/// what this Mac has; nothing is fetched.
+fn commits(path: &Path, whole: bool) -> Vec<(String, String, String)> {
+    let dir = if whole { path } else { path.parent().unwrap_or(Path::new(".")) };
+    let mut git = std::process::Command::new("git");
+    git.arg("-C").arg(dir).args(["log", "-n", "100", "--format=%h%x09%cr%x09%s"]);
+    if let Some(name) = path.file_name().filter(|_| !whole) {
+        git.arg("--").arg(Path::new(".").join(name));
+    }
+    match git.stderr(std::process::Stdio::null()).output() {
+        Ok(out) if out.status.success() => parse_commits(&String::from_utf8_lossy(&out.stdout)),
+        _ => Vec::new(),
+    }
+}
+
+/// What `git log --format=%h%x09%cr%x09%s` says: an id, how long ago and
+/// the first line of the message on each line.
+fn parse_commits(log: &str) -> Vec<(String, String, String)> {
+    log.lines()
+        .filter_map(|line| {
+            let mut parts = line.splitn(3, '\t');
+            let (id, when) = (parts.next()?.trim(), parts.next()?.trim());
+            let ok = !id.is_empty() && id.chars().all(|c| c.is_ascii_hexdigit());
+            ok.then(|| (id.to_string(), when.to_string(), parts.next().unwrap_or("").trim().to_string()))
+        })
+        .collect()
+}
+
+/// Whether what was typed can be handed to git as a revision: not an
+/// option, and nothing that would be read as more than one argument or as
+/// a range of commits.
+fn is_revision(typed: &str) -> bool {
+    !typed.is_empty()
+        && !typed.starts_with('-')
+        && !typed.contains("..")
+        && !typed.chars().any(|c| c.is_whitespace() || c.is_control() || c == ':')
+}
+
+/// The commit a typed revision stands for (an id, a tag, `HEAD~2`), as
+/// its short id; nothing when git knows none by that name.
+fn resolve_revision(dir: &Path, typed: &str) -> Option<String> {
+    if !is_revision(typed) {
+        return None;
+    }
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["rev-parse", "--verify", "--quiet", "--short", &format!("{typed}^{{commit}}")])
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    let id = String::from_utf8(out.stdout).ok()?.trim().to_string();
+    (out.status.success() && !id.is_empty() && id.chars().all(|c| c.is_ascii_hexdigit())).then_some(id)
+}
+
 fn parse_branches(refs: &str) -> Vec<(String, bool)> {
     refs.lines()
         .filter_map(|r| match r.trim().strip_prefix("refs/heads/") {
@@ -6708,13 +7402,32 @@ fn setup_fonts(ctx: &egui::Context) {
             fonts.families.entry(family).or_default().insert(0, name.to_string());
         }
     }
+    // The editor's own family: the theme's font for code when it has one,
+    // then what the rest of the window uses for code.
+    let mut editor = fonts.families.get(&egui::FontFamily::Monospace).cloned().unwrap_or_default();
+    if let Some((mut bytes, _)) = load_font(&[(theme().code_font, 0)]) {
+        without_ligatures(&mut bytes);
+        fonts.font_data.insert("lightdroid-editor".to_string(), Arc::new(egui::FontData::from_owned(bytes)));
+        editor.insert(0, "lightdroid-editor".to_string());
+    }
+    fonts.families.insert(egui::FontFamily::Name(highlight::CODE_FAMILY.into()), editor);
     ctx.set_fonts(fonts);
 }
 
+/// Where imported colour schemes are kept: beside the editor's settings.
+fn themes_dir() -> PathBuf {
+    // Somewhere else for a scripted run, which leaves the real ones alone.
+    if let Some(dir) = std::env::var_os("LIGHTDROID_THEMES") {
+        return PathBuf::from(dir);
+    }
+    eframe::storage_dir("lightdroid-ide").unwrap_or_else(std::env::temp_dir).join("themes")
+}
+
 fn setup_style(ctx: &egui::Context, saved: Option<String>) {
-    setup_fonts(ctx);
+    theme::load_custom(&themes_dir());
     let saved = std::env::var("LIGHTDROID_THEME").ok().or(saved);
     theme::select(saved.as_deref().unwrap_or(""), ctx);
+    setup_fonts(ctx);
     ctx.all_styles_mut(|s| {
         use egui::TextStyle::*;
         s.text_styles.insert(Body, FontId::proportional(13.0));

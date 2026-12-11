@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn keys_are_distinct_and_the_first_is_the_default() {
-    assert_eq!(ALL[0].key, "default");
+    assert_eq!(ALL[0].key, "ide-dark");
     for (i, a) in ALL.iter().enumerate() {
         assert!(ALL.iter().skip(i + 1).all(|b| b.key != a.key && b.name != a.name));
     }
@@ -174,13 +174,13 @@ fn marks_that_mean_different_things_look_different() {
 fn a_key_that_is_not_a_theme_is_the_default() {
     // Only ever the default here: other tests read the active theme.
     let ctx = egui::Context::default();
-    for unknown in ["no-such-theme", "", "Default", "IDE Dark", "default "] {
+    for unknown in ["no-such-theme", "", "Default", "IDE Dark", "default ", "Evergreen"] {
         let before = generation();
         select(unknown, &ctx);
-        assert_eq!((key(), theme().name), ("default", "Default"), "{unknown:?}");
+        assert_eq!((key(), theme().name), ("ide-dark", "IDE Dark"), "{unknown:?}");
         assert!(generation() > before, "{unknown:?}");
     }
-    select("default", &ctx);
+    select(ALL[0].key, &ctx);
     assert_eq!(key(), ALL[0].key);
     // The window is painted in the theme's colours.
     let t = ALL[0];
@@ -197,4 +197,131 @@ fn colours_are_written_as_red_green_and_blue() {
     assert_eq!(rgb(0x123456), Color32::from_rgb(0x12, 0x34, 0x56));
     assert_eq!((rgb(0), rgb(0xffffff)), (Color32::BLACK, Color32::WHITE));
     assert_eq!(rgb(0xff00_0000), Color32::BLACK, "anything above is dropped");
+}
+
+#[test]
+fn a_theme_saved_by_an_earlier_version_is_still_the_same_theme() {
+    // Evergreen was the theme to start with, saved as "default".
+    assert_eq!(find("default").name, "Evergreen");
+    assert_eq!(find("evergreen").name, "Evergreen");
+    assert_eq!(find("ide-dark").name, "IDE Dark");
+    assert_eq!(find("ide-light").name, "IDE Light");
+    assert_eq!(find("").key, ALL[0].key);
+    assert_eq!(find("custom:no such scheme").key, ALL[0].key);
+}
+
+#[test]
+fn every_theme_has_room_between_its_lines_and_a_font_that_is_a_file() {
+    for t in ALL {
+        assert!((1.2..=2.0).contains(&t.line_spacing), "{}", t.name);
+        assert!(t.code_font.is_empty() || t.code_font.starts_with('/'), "{}", t.name);
+    }
+}
+
+const SCHEME: &str = r#"<scheme name="Dusk" version="142" parent_scheme="Darcula">
+  <option name="LINE_SPACING" value="1.4" />
+  <option name="EDITOR_FONT_NAME" value="No Such Font Anywhere" />
+  <colors>
+    <option name="CARET_ROW_COLOR" value="2c313c" />
+    <option name="SELECTION_BACKGROUND" value="404859" />
+    <option name="LINE_NUMBERS_COLOR" value="495162" />
+  </colors>
+  <attributes>
+    <option name="TEXT"><value>
+      <option name="FOREGROUND" value="abb2bf" /><option name="BACKGROUND" value="282c34" />
+    </value></option>
+    <option name="KOTLIN_KEYWORD"><value><option name="FOREGROUND" value="ac66d1" /></value></option>
+    <option name="DEFAULT_STRING"><value><option name="FOREGROUND" value="98c379" /></value></option>
+    <option name="KOTLIN_INSTANCE_PROPERTY"><value><option name="FOREGROUND" value="74e06c" /></value></option>
+    <option name="KOTLIN_CLASS"><value><option name="FOREGROUND" value="282c35" /></value></option>
+  </attributes>
+</scheme>"#;
+
+#[test]
+fn a_scheme_becomes_a_theme_over_the_ide_theme_that_suits_it() {
+    let scheme = crate::scheme::parse(SCHEME).unwrap();
+    let t = from_scheme(&scheme, "custom:Dusk");
+    assert_eq!((t.name, t.key, t.dark), ("Dusk", "custom:Dusk", true));
+    assert_eq!((t.bg_editor, t.text), (rgb(0x282c34), rgb(0xabb2bf)));
+    assert_eq!((t.keyword, t.string, t.property), (rgb(0xac66d1), rgb(0x98c379), rgb(0x74e06c)));
+    assert_eq!((t.bg_current_line, t.selection, t.line_number), (rgb(0x2c313c), rgb(0x404859), rgb(0x495162)));
+    // Left out of the scheme, or not readable on its background: IDE Dark's.
+    assert_eq!((t.number, t.function, t.type_name), (IDE_DARK.number, IDE_DARK.function, IDE_DARK.type_name));
+    assert_eq!((t.bg_panel, t.accent, t.icon_blue), (IDE_DARK.bg_panel, IDE_DARK.accent, IDE_DARK.icon_blue));
+    // A font this Mac has not got is the usual one; the spacing follows the scheme.
+    assert_eq!(t.code_font, "");
+    assert!(t.line_spacing > IDE_DARK.line_spacing && t.line_spacing <= 2.0);
+
+    let light = SCHEME.replace("282c34", "fafafa").replace("abb2bf", "202020");
+    let t = from_scheme(&crate::scheme::parse(&light).unwrap(), "custom:Day");
+    assert!(!t.dark);
+    assert_eq!((t.bg_panel, t.number), (IDE_LIGHT.bg_panel, IDE_LIGHT.number));
+    // Nothing said about the background: the parent decides.
+    let bare = |parent: &str| {
+        from_scheme(
+            &crate::scheme::parse(&format!("<scheme name=\"b\" parent_scheme=\"{parent}\"/>")).unwrap(),
+            "custom:b",
+        )
+    };
+    assert!(bare("Darcula").dark && bare("").dark);
+    assert!(!bare("Default").dark && !bare("IntelliJ Light").dark);
+    assert_eq!(bare("Default").text, IDE_LIGHT.text);
+}
+
+#[test]
+fn an_imported_scheme_is_kept_listed_and_removed() {
+    let dir = std::env::temp_dir().join(format!("lightdroid-themes-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("from")).unwrap();
+    let source = dir.join("from/My: scheme.icls");
+    std::fs::write(&source, SCHEME.replace("\"Dusk\"", "\"Dusk / one\"")).unwrap();
+    let kept = dir.join("kept");
+    let key = import(&kept, &source).unwrap();
+    assert_eq!(key, "custom:Dusk _ one");
+    assert!(kept.join("Dusk _ one.icls").is_file());
+    assert_eq!(find(key).name, "Dusk / one");
+    assert!(custom().iter().any(|t| t.key == key));
+    // Again: in place of the first, not beside it.
+    assert_eq!(import(&kept, &source).unwrap(), key);
+    assert_eq!(custom().iter().filter(|t| t.key == key).count(), 1);
+    // A name one of the editor's own themes has is told apart.
+    let same = dir.join("from/same.icls");
+    std::fs::write(&same, "<scheme name=\"IDE Dark\"/>").unwrap();
+    let other = import(&kept, &same).unwrap();
+    assert_eq!((other, find(other).name), ("custom:IDE Dark", "IDE Dark (imported)"));
+
+    // What is not a scheme is refused and nothing is kept of it.
+    let wrong = dir.join("from/notes.icls");
+    std::fs::write(&wrong, "not xml").unwrap();
+    assert!(import(&kept, &wrong).unwrap_err().contains("not a colour scheme"));
+    assert!(import(&kept, &dir.join("from/missing.icls")).is_err());
+    assert_eq!(std::fs::read_dir(&kept).unwrap().count(), 2);
+
+    // Listed again from the folder, as when the editor starts.
+    let ctx = egui::Context::default();
+    remove(&kept, "custom:../from/same", &ctx);
+    remove(&kept, "ide-dark", &ctx);
+    assert!(same.is_file() && kept.join("IDE Dark.icls").is_file());
+    if let Ok(mut list) = CUSTOM.lock() {
+        list.retain(|t| t.key != key && t.key != other);
+    }
+    load_custom(&kept);
+    assert_eq!(find(key).name, "Dusk / one");
+    remove(&kept, key, &ctx);
+    remove(&kept, other, &ctx);
+    assert_eq!(find(key).key, ALL[0].key);
+    assert_eq!(std::fs::read_dir(&kept).unwrap().count(), 0);
+    load_custom(&dir.join("no such folder"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_scheme_is_kept_under_a_plain_file_name() {
+    assert_eq!(file_name("Fran color theme"), "Fran color theme.icls");
+    assert_eq!(file_name("../../etc/passwd"), "______etc_passwd.icls");
+    assert_eq!(file_name("  "), "scheme.icls");
+    assert_eq!(file_name("a/b\\c:d"), "a_b_c_d.icls");
+    assert_eq!(font_file(""), None);
+    assert_eq!(font_file("../Monaco"), None);
+    assert_eq!(font_file("No Such Font Anywhere"), None);
 }
