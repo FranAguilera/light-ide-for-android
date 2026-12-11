@@ -13,6 +13,10 @@ the notes on the GitHub release page.
 
 ### Fixed
 
+- The command Homebrew prints after installing, for putting the app in
+  `~/Applications`, failed with "Operation not permitted" when a copy from
+  `./install.sh` was already there. It now replaces that copy.
+
 ## [0.4.0] - 2026-12-11
 [0.4.0]: https://github.com/FranAguilera/light-ide-for-android/compare/v0.3.0...v0.4.0
 
