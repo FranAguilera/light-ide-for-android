@@ -7,6 +7,8 @@ mod app;
 mod compare;
 mod edit;
 mod fileops;
+#[cfg(test)]
+mod fuzz;
 mod highlight;
 mod markdown;
 mod menu;

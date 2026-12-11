@@ -3,6 +3,8 @@
 //! keeps it fast on very large monorepos.
 
 pub mod extract;
+#[cfg(test)]
+mod fuzz;
 pub mod gradle;
 pub mod index;
 pub mod packed;
