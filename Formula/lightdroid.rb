@@ -4,23 +4,39 @@
 #   brew trust franaguilera/lightdroid
 #   brew install lightdroid
 #
-# It builds from the tagged source on your machine; nothing prebuilt is
-# downloaded. release.sh keeps the tag below in step with Cargo.toml.
+# It builds from the tagged source on your machine; no prebuilt app is
+# downloaded. release.sh keeps the tag and its commit below in step with
+# Cargo.toml: Homebrew refuses the tag if it is not on that commit.
 class Lightdroid < Formula
   desc "Light editor and fast code navigation for Android repositories"
   homepage "https://github.com/FranAguilera/light-ide-for-android"
-  url "https://github.com/FranAguilera/light-ide-for-android.git", tag: "v0.3.0"
+  url "https://github.com/FranAguilera/light-ide-for-android.git",
+      tag: "v0.3.0", revision: "9d7e69b9bef91306ab700be676f928878758f4e3"
   license "Apache-2.0"
   head "https://github.com/FranAguilera/light-ide-for-android.git", branch: "main"
 
-  depends_on "rust" => :build
+  depends_on "rustup" => :build
   depends_on :macos
 
   def install
+    # The compiler is the one rust-toolchain.toml names, as for ./install.sh
+    # and CI, fetched and verified by rustup into the build folder: nothing is
+    # left in ~/.rustup or ~/.cargo.
+    toolchain = File.read("rust-toolchain.toml")[/^channel\s*=\s*"([^"]+)"/, 1]
+    odie "rust-toolchain.toml names no channel" if toolchain.nil?
+    ENV["RUSTUP_HOME"] = buildpath/".rustup"
+    ENV["CARGO_HOME"] = buildpath/".cargo"
+    rustup = Formula["rustup"].opt_bin/"rustup"
+    system rustup, "toolchain", "install", toolchain, "--profile", "minimal", "--no-self-update"
+    # Not the toolchain file itself, which would also fetch the lint and
+    # format tools that only development needs.
+    ENV["RUSTUP_TOOLCHAIN"] = toolchain
+
     # Every dependency at the version and checksum in Cargo.lock: std_cargo_args
     # passes --locked, so the build stops if that file would have to change.
-    system "cargo", "install", *std_cargo_args(path: "crates/lightdroid-cli")
-    system "cargo", "install", *std_cargo_args(path: "crates/lightdroid-ide", root: libexec)
+    system rustup, "run", toolchain, "cargo", "install", *std_cargo_args(path: "crates/lightdroid-cli")
+    system rustup, "run", toolchain, "cargo", "install",
+           *std_cargo_args(path: "crates/lightdroid-ide", root: libexec)
 
     # The editor runs from an app bundle, so the Dock shows its name and icon;
     # `lightdroid` starts it through this launcher.

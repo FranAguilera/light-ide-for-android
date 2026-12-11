@@ -1,0 +1,31 @@
+name: Dependency audit
+
+# Every dependency in Cargo.lock against the RustSec advisory database: on
+# each change to main, and once a week, to catch advisories published while
+# nothing changed. Pull requests get the same check as part of CI.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the toolchain pinned in rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Install cargo-audit
+        run: cargo audit --version || cargo install cargo-audit --locked
+      - name: Check Cargo.lock against the advisory database
+        run: cargo audit

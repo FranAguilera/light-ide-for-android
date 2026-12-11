@@ -58,6 +58,18 @@ the notes on the GitHub release page.
 - The list of Search Everywhere, Go to Class and Go to File showed only two
   or three results at a time.
 
+### Security
+
+- A release now carries its source as an archive, the list of every
+  dependency in it (an SPDX SBOM), their SHA-256 checksums, and GitHub's
+  signed statement that the archive was made by this repository's release
+  workflow.
+  The README says how to check them.
+- The Homebrew formula names the commit its tag is on, so a tag moved after
+  the release is refused, and builds with the Rust version pinned in
+  `rust-toolchain.toml`, as `./install.sh` and CI do.
+- Dependency advisories have a workflow and a badge of their own.
+
 ## [0.3.0] - 2026-12-11
 [0.3.0]: https://github.com/FranAguilera/light-ide-for-android/compare/v0.2.0...v0.3.0
 
