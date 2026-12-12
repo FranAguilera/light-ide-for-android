@@ -350,10 +350,33 @@ Measured on a 2021 14-inch MacBook Pro (M1 Pro, 8 cores, 16 GB of memory):
 |---|---|---|---|
 | [Now in Android](https://github.com/android/nowinandroid), a sample app | 310 in 37 modules | 0.1 s | instant |
 | An open-source Android app in production | 12,800 in 400 modules | 3 s, 165 MB peak memory | 0.2 s |
+| [androidx](https://github.com/androidx/androidx), the Jetpack libraries | 30,786 in 1,012 modules | 9 s, 350 MB peak memory | 0.7 s |
 
 No Gradle sync runs at any point. The index takes roughly 0.6 times the size
 of the source it covers, so leave disk space for it. Nearly all of the first
 index is tree-sitter parsing on every core.
+
+The androidx row is a plain `git clone` from GitHub, at commit `c47d3d80479`.
+Once it is indexed, finding the declaration of `CarContext`, or all 384 of
+its usages, takes under a tenth of a second. To try it:
+
+```bash
+git clone https://github.com/androidx/androidx.git
+```
+
+```bash
+lightdroid androidx
+```
+
+![androidx open in the editor: the status bar reads 30786 files and 1012 modules, CarContext.java is open at its declaration, and the Find panel lists its 384 usages](docs/screenshots/androidx.png)
+
+It is also an example of code you can read without being able to build it.
+That clone does not sync in Android Studio: its Gradle wrapper points at a
+Gradle distribution kept outside the repository, in the full AOSP checkout
+androidx is developed in. Light IDE for Android needs only the source files,
+so the same goes for an old release, a branch whose build is broken, or a
+project for a build tool you have not set up. What it cannot show without a
+build is generated code, such as Dagger components or view bindings.
 
 ## Building, checking and releasing
 
