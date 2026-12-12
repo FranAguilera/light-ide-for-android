@@ -5,11 +5,16 @@ What changed in each release of Light IDE for Android. New entries go under
 the notes on the GitHub release page.
 
 ## [Unreleased]
-[Unreleased]: https://github.com/FranAguilera/light-ide-for-android/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/FranAguilera/light-ide-for-android/compare/v0.4.1...HEAD
 
 ### Added
 
 ### Changed
+
+### Fixed
+
+## [0.4.1] - 2026-12-11
+[0.4.1]: https://github.com/FranAguilera/light-ide-for-android/compare/v0.4.0...v0.4.1
 
 ### Fixed
 
