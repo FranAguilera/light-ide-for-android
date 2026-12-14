@@ -3,14 +3,14 @@ use super::*;
 #[test]
 fn line_edits() {
     let mut t = "a\n    val x = 1\n\nlast".to_string();
-    assert!(toggle_comment(&mut t, 2));
+    assert!(toggle_comment(&mut t, 2, "//"));
     assert_eq!(t, "a\n    // val x = 1\n\nlast");
-    assert!(toggle_comment(&mut t, 2));
+    assert!(toggle_comment(&mut t, 2, "//"));
     assert_eq!(t, "a\n    val x = 1\n\nlast");
-    assert!(!toggle_comment(&mut t, 3), "blank lines are left alone");
-    assert!(!toggle_comment(&mut t, 9));
+    assert!(!toggle_comment(&mut t, 3, "//"), "blank lines are left alone");
+    assert!(!toggle_comment(&mut t, 9, "//"));
     let mut c = "//x".to_string();
-    assert!(toggle_comment(&mut c, 1));
+    assert!(toggle_comment(&mut c, 1, "//"));
     assert_eq!(c, "x");
 
     assert!(duplicate_line(&mut t, 2));
@@ -24,6 +24,18 @@ fn line_edits() {
     let mut one = "only".to_string();
     assert!(delete_line(&mut one, 1));
     assert_eq!(one, "");
+}
+
+#[test]
+fn a_shell_line_is_commented_with_a_hash() {
+    let mut t = "set -e\n  echo hi\n".to_string();
+    assert!(toggle_comment(&mut t, 2, "#"));
+    assert_eq!(t, "set -e\n  # echo hi\n");
+    assert!(toggle_comment(&mut t, 2, "#"));
+    assert_eq!(t, "set -e\n  echo hi\n");
+    let mut tight = "#x\n".to_string();
+    assert!(toggle_comment(&mut tight, 1, "#"));
+    assert_eq!(tight, "x\n");
 }
 
 #[test]
@@ -226,7 +238,7 @@ fn lines_of(text: &str) -> u32 {
 fn comments_on_any_line() {
     let toggled = |text: &str, line: u32| {
         let mut t = text.to_string();
-        toggle_comment(&mut t, line).then_some(t)
+        toggle_comment(&mut t, line, "//").then_some(t)
     };
     assert_eq!(toggled("", 1), None, "nothing to comment in an empty file");
     assert_eq!(toggled("x", 0), None, "lines count from one");
@@ -576,12 +588,12 @@ fn fuzz_line_edits_keep_the_text_whole() {
             0 => {
                 let (start, end) = line_bounds(&text, line).unwrap_or((0, 0));
                 let was_comment = text[start..end].trim_start().starts_with("//");
-                let changed = toggle_comment(&mut text, line);
+                let changed = toggle_comment(&mut text, line, "//");
                 assert_eq!(changed, line_bounds(&before, line).is_some_and(|(s, e)| !before[s..e].trim().is_empty()));
                 assert_eq!(lines_of(&text), lines, "{note}: commenting {line} of {before:?}");
                 if changed && !was_comment {
                     // Commenting and uncommenting is no change at all.
-                    assert!(toggle_comment(&mut text, line), "{note}");
+                    assert!(toggle_comment(&mut text, line, "//"), "{note}");
                     assert_eq!(text, before, "{note}: line {line}");
                 } else if !changed {
                     assert_eq!(text, before, "{note}");

@@ -247,7 +247,7 @@ fn xml_colours() {
 
 #[test]
 fn keyword_tables_are_sorted() {
-    for table in [KOTLIN, JAVA, GROOVY] {
+    for table in [KOTLIN, JAVA, GROOVY, more::RUST, more::SWIFT, more::OBJC, more::SHELL, more::STARLARK] {
         assert!(table.windows(2).all(|w| w[0] < w[1]));
     }
 }
@@ -295,7 +295,21 @@ fn section(job: &LayoutJob, word: &str) -> Option<Color32> {
         .map(|s| s.format.color)
 }
 
-const ALL: [Syntax; 5] = [Syntax::Kotlin, Syntax::Java, Syntax::Groovy, Syntax::Xml, Syntax::Plain];
+const ALL: [Syntax; 13] = [
+    Syntax::Kotlin,
+    Syntax::Java,
+    Syntax::Groovy,
+    Syntax::Xml,
+    Syntax::Rust,
+    Syntax::Swift,
+    Syntax::ObjC,
+    Syntax::Shell,
+    Syntax::Html,
+    Syntax::Starlark,
+    Syntax::Json,
+    Syntax::Toml,
+    Syntax::Plain,
+];
 
 #[test]
 fn the_language_comes_from_the_file_name() {
@@ -1271,3 +1285,6 @@ fn a_name_still_being_typed_after_a_dot_is_not_yet_a_property() {
     }
     assert_eq!(job.sections.iter().map(|s| s.format.color).collect::<Vec<_>>(), before);
 }
+
+#[path = "./highlight_more_test.rs"]
+mod more_test;

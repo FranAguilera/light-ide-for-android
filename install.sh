@@ -27,6 +27,12 @@ fi
 name="Light IDE for Android"
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 app="$HOME/Applications/$name.app"
+# A link there is to a copy Homebrew installed, or once did: take its place,
+# rather than write through it into Homebrew's own files.
+if [ -L "$app" ]; then
+    echo "Replacing the link in ~/Applications to $(readlink "$app")"
+    rm "$app"
+fi
 ./bundle.sh target/release/lightdroid-ide "$app"
 # Tell Launch Services and Spotlight about the app, so it can be found by name.
 lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister

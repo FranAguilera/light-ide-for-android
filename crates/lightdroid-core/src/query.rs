@@ -213,7 +213,7 @@ impl Index {
         self.symbols(&clauses.join(" AND "), args, limit)
     }
 
-    /// Top-level declarations whose name starts with `prefix`, whichever
+    /// Top-level Kotlin and Java declarations whose name starts with `prefix`, whichever
     /// case its first letter is in, in name order: what can be written at
     /// that point of a file and imported. Members and nested types are left
     /// out, as they are reached through their owner.
@@ -227,7 +227,8 @@ impl Index {
         // share of the names have stops at enough of them.
         let sql = format!(
             "SELECT {SYMBOL_COLS} FROM symbols s INDEXED BY symbols_owner JOIN files f ON f.id = s.file_id \
-             WHERE s.name >= ?1 AND s.name < ?2 AND s.container = '' ORDER BY s.name LIMIT {limit}"
+             WHERE s.name >= ?1 AND s.name < ?2 AND s.container = '' \
+             AND (f.path LIKE '%.kt' OR f.path LIKE '%.java') ORDER BY s.name LIMIT {limit}"
         );
         let mut stmt = self.conn.prepare(&sql)?;
         let mut hits = Vec::new();

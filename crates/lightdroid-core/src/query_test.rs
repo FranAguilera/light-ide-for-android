@@ -844,6 +844,9 @@ fn names_starting_leaves_out_members_and_stops_at_the_limit() {
         "app/src/main/kotlin/a/Loader.kt",
         "package a\n\nclass Loader {\n    fun load() {}\n    class LoadState\n}\n\nfun loadAll() {}\nval loaded = 1\n",
     );
+    // Not something Kotlin or Java can name.
+    p.write("native/src/lib.rs", "pub fn load_native() {}\npub struct LoadNative;\n");
+    p.write("ios/Load.swift", "class LoadSwift {}\n");
     p.write("app/src/main/java/b/LoadJava.java", "package b;\n\npublic class LoadJava {\n    void loadIt() {}\n}\n");
     p.index();
     let idx = p.open();

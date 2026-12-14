@@ -1,4 +1,6 @@
 use crate::android::{self, Device, Msg, RunHandle, RunRequest, Sdk};
+use crate::bazel;
+use crate::catalog;
 use crate::compare::{self, Compare};
 use crate::complete;
 use crate::edit;
@@ -1698,16 +1700,8 @@ impl App {
             self.index_status = "No index yet".to_string();
             return;
         };
-        // `R.drawable.icon` and the like: the resource itself, from the
-        // module the code is in.
-        if let (Nav::Definition(name), Some(buf)) = (&nav, self.tabs.get(self.active)) {
-            let found = android::resource_at(&buf.text, buf.cursor.0)
-                .filter(|(_, named)| named == name)
-                .and_then(|(kind, named)| android::find_resource(&buf.path, &kind, &named));
-            if let Some((path, line)) = found {
-                self.open_file(&path, line.map(|line| (line, 1)));
-                return;
-            }
+        if self.open_without_index(&nav) {
+            return;
         }
         let (root, here, texts) = self.nav_context(&nav);
         let name = nav.name().to_string();
@@ -1740,8 +1734,32 @@ impl App {
         });
     }
 
+    /// Open what is found from the files alone: an Android resource, or the
+    /// line of a version catalog. Whether there was one.
+    fn open_without_index(&mut self, nav: &Nav) -> bool {
+        let (Nav::Definition(name), Some(buf)) = (nav, self.tabs.get(self.active)) else { return false };
+        // `R.drawable.icon` and the like: the resource itself, from the
+        // module the code is in.
+        let resource = android::resource_at(&buf.text, buf.cursor.0)
+            .filter(|(_, named)| named == name)
+            .and_then(|(kind, named)| android::find_resource(&buf.path, &kind, &named));
+        // `libs.androidx.core` in a build script: its line in the catalog.
+        let in_catalog = || {
+            let on_name = word_at(&buf.text, buf.cursor.0).as_deref() == Some(name.as_str());
+            let (path, line) = catalog::find(self.root.as_deref()?, &self.files, &buf.path, &buf.text, buf.cursor.0)
+                .filter(|_| on_name)?;
+            Some((path, Some(line)))
+        };
+        let Some((path, line)) = resource.or_else(in_catalog) else { return false };
+        self.open_file(&path, line.map(|line| (line, 1)));
+        true
+    }
+
     /// The same lookup, waited for. Only the scripted checks use it.
     fn navigate_now(&mut self, nav: Nav) {
+        if self.open_without_index(&nav) {
+            return;
+        }
         let (root, here, texts) = self.nav_context(&nav);
         if let Some(index) = &self.index {
             let outcome = resolve_nav(index, &root, &nav, here, texts);
@@ -2000,10 +2018,14 @@ impl App {
         let (line, col) = (buf.cursor.1.max(1), buf.cursor.2.max(1));
         let target = match op {
             LineOp::Comment => {
-                if !matches!(buf.syntax, Syntax::Kotlin | Syntax::Java | Syntax::Groovy) {
-                    return;
-                }
-                edit::toggle_comment(&mut buf.text, line).then_some((line + 1, col))
+                let mark = match buf.syntax {
+                    Syntax::Kotlin | Syntax::Java | Syntax::Groovy | Syntax::Rust | Syntax::Swift | Syntax::ObjC => {
+                        "//"
+                    }
+                    Syntax::Shell | Syntax::Starlark | Syntax::Toml => "#",
+                    Syntax::Xml | Syntax::Html | Syntax::Json | Syntax::Plain => return,
+                };
+                edit::toggle_comment(&mut buf.text, line, mark).then_some((line + 1, col))
             }
             LineOp::Duplicate => edit::duplicate_line(&mut buf.text, line).then_some((line + 1, col)),
             LineOp::Delete => edit::delete_line(&mut buf.text, line).then_some((line, 1)),
@@ -6664,6 +6686,100 @@ enum NavOutcome {
     Note(String),
 }
 
+/// The languages that use each other's declarations by name. Files that are
+/// of none of them are `None`.
+fn language_group(rel: &str) -> Option<u8> {
+    if bazel::is_bazel(rel) {
+        return Some(3);
+    }
+    match Path::new(rel).extension()?.to_str()? {
+        "kt" | "kts" | "java" | "gradle" | "xml" => Some(0),
+        "swift" | "m" | "mm" | "h" => Some(1),
+        "rs" => Some(2),
+        _ => None,
+    }
+}
+
+/// The same lookups for a Bazel label, asked for at `line` of the file `rel`.
+/// `None` leaves it to the lookup by name.
+fn resolve_label(
+    index: &Index,
+    root: &Path,
+    nav: &Nav,
+    (rel, line): (&str, u32),
+    place: bazel::Place,
+    text_of: &mut dyn FnMut(&str) -> String,
+) -> Option<NavOutcome> {
+    let (dir, name) = match place {
+        bazel::Place::File(file) => return matches!(nav, Nav::Definition(_)).then_some(NavOutcome::Jump(file, (1, 1))),
+        bazel::Place::Elsewhere(repo) => {
+            let note = format!("It is in the repository @{repo}, which is not part of this project.");
+            return matches!(nav, Nav::Definition(_)).then_some(NavOutcome::Note(note));
+        }
+        bazel::Place::Target { dir, name } => (dir, name),
+    };
+    let decl = bazel::target(index, root, &dir, &name);
+    let on_decl = decl.as_ref().is_some_and(|d| d.path == rel && d.line == line);
+    match nav {
+        Nav::Definition(_) if !on_decl => {
+            return Some(match decl {
+                Some(d) => NavOutcome::Jump(d.path, (d.line, d.col)),
+                None => {
+                    let package = if dir.is_empty() { "the top folder" } else { &dir };
+                    NavOutcome::Note(format!(
+                        "No target called {name} is written out in the BUILD file of {package}: a macro may create it."
+                    ))
+                }
+            });
+        }
+        Nav::Definition(_) | Nav::Usages(_) | Nav::Rename(_) => {}
+        _ => return None,
+    }
+    if let Nav::Rename(asked) = nav {
+        if *asked != name {
+            let note = format!("{asked} is a part of the target name {name}, which cannot be renamed from here.");
+            return Some(NavOutcome::Rename { rows: Vec::new(), note });
+        }
+    }
+    let mut rows = Vec::new();
+    for h in index.refs(&name, None, None, 20_000).map(|(hits, _)| hits).unwrap_or_default() {
+        if !bazel::is_bazel(&h.path) {
+            continue;
+        }
+        let text = text_of(&h.path);
+        if bazel::names(root, &h.path, &text, (h.line, h.col), &dir, &name) {
+            let written = text.lines().nth(h.line.saturating_sub(1) as usize).unwrap_or_default();
+            // `//app/lib` is short for `//app/lib:lib`: there the name is the
+            // folder's, and changing it would name another package.
+            let whole = written.get(..h.col.saturating_sub(1) as usize).is_some_and(|before| before.ends_with(':'));
+            let text = written.trim().to_string();
+            rows.push((FindRow { tag: "label".to_string(), text, rel: h.path, line: h.line, col: h.col }, whole));
+        }
+    }
+    if let Nav::Rename(_) = nav {
+        let short = rows.iter().filter(|(_, whole)| !whole).count();
+        let known = decl.is_some();
+        for (_, ticked) in &mut rows {
+            *ticked &= known;
+        }
+        if let Some(d) = decl {
+            let found =
+                FindRow { tag: "declaration".to_string(), text: d.signature, rel: d.path, line: d.line, col: d.col };
+            rows.insert(0, (found, true));
+        }
+        let note = if !known {
+            format!("No target called {name} is written out in its BUILD file, so nothing is ticked.")
+        } else if short > 0 {
+            "Unticked labels are short for a package of the same name: write them out with a colon first.".to_string()
+        } else {
+            String::new()
+        };
+        return Some(NavOutcome::Rename { rows, note });
+    }
+    let rows: Vec<FindRow> = rows.into_iter().map(|(row, _)| row).collect();
+    Some(NavOutcome::List { title: format!("Usages of //{dir}:{name} — {} found", rows.len()), rows })
+}
+
 /// Go to declaration, find usages or find implementations of a name. When
 /// the name is a member, the class it belongs to is worked out from the text
 /// (see `scope`), so that `floor.update()` is about `NoiseFloor.update` and
@@ -6693,6 +6809,23 @@ fn resolve_nav(
     let line_of = |text: &str, line: u32| -> String {
         text.lines().nth(line.saturating_sub(1) as usize).unwrap_or_default().to_string()
     };
+    // A label or a target in a Bazel file says which package it means, so it
+    // is followed exactly, not by name.
+    if let Some((rel, line, col)) = here.as_ref().filter(|(rel, ..)| bazel::is_bazel(rel)) {
+        let text = text_of(rel);
+        let at = char_index(&text, *line, *col);
+        let at = text.char_indices().nth(at).map_or(text.len(), |(i, _)| i);
+        if let Some(place) = bazel::place_at(index, root, rel, &text, at) {
+            if let Some(outcome) = resolve_label(index, root, nav, (rel, *line), place, &mut text_of) {
+                return outcome;
+            }
+        }
+    }
+
+    // What another language calls by the same name is something else.
+    let group = here.as_ref().and_then(|(rel, ..)| language_group(rel));
+    let same_language = |path: &str| group.is_none() || language_group(path) == group;
+
     let is_type = |d: &SymbolHit| {
         ["class", "interface", "object", "enum", "typealias", "record"].iter().any(|k| d.kind.contains(k))
     };
@@ -6707,6 +6840,7 @@ fn resolve_nav(
             .impls_transitive(&name, None)
             .unwrap_or_default()
             .into_iter()
+            .filter(|(_, h)| same_language(&h.path))
             .map(|(_, h)| FindRow { tag: h.kind, text: h.signature, rel: h.path, line: h.line, col: h.col })
             .collect();
         return NavOutcome::List { title: format!("Implementations of {name} — {} found", rows.len()), rows };
@@ -6714,6 +6848,8 @@ fn resolve_nav(
 
     const MANY: usize = 2000;
     let mut defs = index.defs(&name, None, None, MANY).unwrap_or_default();
+    let fetched = defs.len();
+    defs.retain(|d| same_language(&d.path));
     // A name declared in thousands of classes: the declaration asked about
     // may not be among those fetched, but its file knows it.
     if let Some((rel, line, _)) =
@@ -6779,10 +6915,10 @@ fn resolve_nav(
     let family = owner.as_ref().map(|o| index.family(o).unwrap_or_else(|_| vec![o.clone()])).unwrap_or_default();
     // Likewise the members of the class and its family: asked for by owner
     // when the name is too common for them to be among those fetched.
-    if defs.len() >= MANY {
+    if fetched >= MANY {
         for ty in family.iter().take(40) {
             for d in index.defs(&format!("{ty}.{name}"), None, None, 50).unwrap_or_default() {
-                if !defs.iter().any(|o| o.path == d.path && o.line == d.line) {
+                if same_language(&d.path) && !defs.iter().any(|o| o.path == d.path && o.line == d.line) {
                     defs.push(d);
                 }
             }
@@ -6842,6 +6978,9 @@ fn resolve_nav(
         }
         let (mut sure, mut maybe) = (Vec::new(), Vec::new());
         for h in index.refs_near(&name, &family, 20_000).unwrap_or_default() {
+            if !same_language(&h.path) {
+                continue;
+            }
             let text = text_of(&h.path);
             let line_text = line_of(&text, h.line);
             if h.kind == RefKind::Import {
@@ -6874,7 +7013,7 @@ fn resolve_nav(
         let rivals: Vec<&SymbolHit> = defs.iter().filter(|d| is_type(d)).collect();
         let target = on_decl.filter(|d| is_type(d) && !d.container.is_empty() && rivals.len() > 1);
         let (mut sure, mut maybe) = (Vec::new(), Vec::new());
-        for h in &hits {
+        for h in hits.iter().filter(|h| same_language(&h.path)) {
             let text = text_of(&h.path);
             let line_text = line_of(&text, h.line);
             let found = row(h, h.kind.label(), &line_text);

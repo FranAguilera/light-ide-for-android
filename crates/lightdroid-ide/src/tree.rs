@@ -452,9 +452,12 @@ impl Tree {
 pub fn file_color(name: &str) -> Color32 {
     match name.rsplit('.').next().unwrap_or("") {
         "kt" | "kts" => theme().icon_purple,
-        "java" => theme().icon_orange,
-        "gradle" | "properties" | "toml" => theme().icon_green,
-        "xml" | "json" => theme().icon_yellow,
+        "java" | "rs" | "swift" => theme().icon_orange,
+        "gradle" | "properties" | "toml" | "sh" | "bash" | "zsh" | "bzl" | "bazel" | "BUILD" | "WORKSPACE" => {
+            theme().icon_green
+        }
+        "xml" | "json" | "html" | "htm" => theme().icon_yellow,
+        "m" | "mm" | "h" => theme().icon_purple,
         _ => theme().icon_grey,
     }
 }
