@@ -25,19 +25,20 @@ fn line_bounds(text: &str, line: u32) -> Option<(usize, usize)> {
     None
 }
 
-/// Adds or removes `//` on a line. Returns false if nothing changed.
-pub fn toggle_comment(text: &mut String, line: u32) -> bool {
+/// Adds or removes the language's comment mark on a line: `//`, or `#` in a
+/// shell script. Returns false if nothing changed.
+pub fn toggle_comment(text: &mut String, line: u32, mark: &str) -> bool {
     let Some((start, end)) = line_bounds(text, line) else { return false };
     let content = &text[start..end];
     if content.trim().is_empty() {
         return false;
     }
     let at = start + (content.len() - content.trim_start().len());
-    if text[at..end].starts_with("//") {
-        let len = if text[at + 2..end].starts_with(' ') { 3 } else { 2 };
+    if text[at..end].starts_with(mark) {
+        let len = mark.len() + usize::from(text[at + mark.len()..end].starts_with(' '));
         text.replace_range(at..at + len, "");
     } else {
-        text.insert_str(at, "// ");
+        text.insert_str(at, &format!("{mark} "));
     }
     true
 }

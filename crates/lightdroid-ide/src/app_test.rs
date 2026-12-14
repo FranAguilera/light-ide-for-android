@@ -1150,3 +1150,101 @@ fn a_file_is_compared_with_a_commit_of_its_repository() {
     assert!(commits(&std::env::temp_dir().join("lightdroid-no-such-folder/A.kt"), false).is_empty());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// What a lookup at the first `needle` of the file says: the place it jumps
+/// to, the rows it lists, or the note.
+fn looked_up(root: &Path, nav: fn(String) -> Nav, rel: &str, needle: &str) -> Vec<String> {
+    let index = Index::open(&root.join(".lightdroid/index.db")).unwrap();
+    let text = std::fs::read_to_string(root.join(rel)).unwrap();
+    let at = text[..text.find(needle).unwrap()].chars().count();
+    let name = word_at(&text, at).unwrap();
+    let (line, col) = line_col(&text, at);
+    match resolve_nav(&index, root, &nav(name), Some((rel.to_string(), line, col)), HashMap::new()) {
+        NavOutcome::Jump(rel, (line, _)) => vec![format!("jump {rel}:{line}")],
+        NavOutcome::List { rows, .. } => rows.iter().map(|r| format!("{}:{}", r.rel, r.line)).collect(),
+        NavOutcome::Rename { rows, .. } => {
+            rows.iter().map(|(r, on)| format!("{} {}:{}", if *on { "x" } else { "-" }, r.rel, r.line)).collect()
+        }
+        NavOutcome::Note(note) => vec![note],
+    }
+}
+
+fn project_of(name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("lightdroid-nav-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    for (rel, text) in files {
+        std::fs::create_dir_all(root.join(rel).parent().unwrap()).unwrap();
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    index::index(&root, &root.join(".lightdroid/index.db"), |_, _| {}).unwrap();
+    root
+}
+
+#[test]
+fn a_name_stays_within_its_language() {
+    let root = project_of(
+        "languages",
+        &[
+            ("a/Logger.kt", "package a\n\nclass Logger\n"),
+            ("a/Use.kt", "package a\n\nval x = Logger()\n"),
+            ("a/OldUse.java", "package a;\nclass OldUse { Logger l = new Logger(); }\n"),
+            ("ios/Logger.swift", "class Logger {}\n"),
+            ("ios/Use.swift", "let x = Logger()\n"),
+            ("native/lib.rs", "pub struct Logger;\nfn f() { Logger::new(); }\n"),
+        ],
+    );
+    assert_eq!(looked_up(&root, Nav::Definition, "a/Use.kt", "Logger"), ["jump a/Logger.kt:3"]);
+    assert_eq!(looked_up(&root, Nav::Definition, "ios/Use.swift", "Logger"), ["jump ios/Logger.swift:1"]);
+    assert_eq!(looked_up(&root, Nav::Definition, "native/lib.rs", "Logger::"), ["jump native/lib.rs:1"]);
+    let usages = looked_up(&root, Nav::Usages, "a/Use.kt", "Logger");
+    assert!(
+        usages.contains(&"a/Use.kt:3".to_string()) && usages.contains(&"a/OldUse.java:2".to_string()),
+        "{usages:?}"
+    );
+    assert!(usages.iter().all(|u| u.starts_with("a/")), "{usages:?}");
+    let renamed = looked_up(&root, Nav::Rename, "a/Logger.kt", "Logger");
+    assert!(renamed.len() >= 3 && renamed.iter().all(|u| u.starts_with("x a/")), "{renamed:?}");
+    let renamed = looked_up(&root, Nav::Rename, "ios/Logger.swift", "Logger");
+    assert_eq!(renamed, ["x ios/Logger.swift:1", "x ios/Use.swift:1"]);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn bazel_labels_are_followed_exactly() {
+    let root = project_of(
+        "bazel",
+        &[
+            ("MODULE.bazel", ""),
+            ("a/BUILD", "load(\"//:defs.bzl\", \"my_lib\")\nmy_lib(name = \"lib\")\nmy_lib(name = \"my-app\", deps = [\":lib\"])\n"),
+            ("b/BUILD", "java_library(name = \"lib\")\nx(\n  deps = [\":lib\"],\n  more = [\"//a:lib\"],\n  apk = \"//a:my-app\",\n  far = \"@maven//:gson\",\n  made = \"//a:generated\",\n)\n"),
+            ("lib/BUILD", "x(name = \"lib\")\ny(deps = [\"//lib\", \"//lib:lib\"])\n"),
+            ("defs.bzl", "def my_lib(name, deps = []):\n    pass\n"),
+            ("a/Main.kt", "fun lib() {}\nval y = lib()\n"),
+        ],
+    );
+    let go = |rel: &str, needle: &str| looked_up(&root, Nav::Definition, rel, needle);
+    assert_eq!(go("b/BUILD", "lib\"],\n  more"), ["jump b/BUILD:1"]);
+    assert_eq!(go("b/BUILD", "a:lib"), ["jump a/BUILD:2"]);
+    assert_eq!(go("b/BUILD", "app"), ["jump a/BUILD:3"], "a name with a dash in it");
+    assert_eq!(go("a/BUILD", "my_lib(name = \"lib"), ["jump defs.bzl:1"], "a macro");
+    assert_eq!(go("a/BUILD", "my_lib\")"), ["jump defs.bzl:1"], "where it is loaded");
+    assert_eq!(go("a/BUILD", "defs.bzl"), ["jump defs.bzl:1"]);
+    assert!(go("b/BUILD", "gson")[0].contains("@maven"));
+    assert!(go("b/BUILD", "generated")[0].contains("macro"));
+    // On the declaration itself: its usages, not those of b's own `lib`.
+    assert_eq!(go("a/BUILD", "lib\")\nmy_lib(name = \"my"), ["a/BUILD:3", "b/BUILD:4"]);
+    assert_eq!(looked_up(&root, Nav::Usages, "b/BUILD", "lib\"],\n  more"), ["b/BUILD:3"]);
+
+    let rename = |rel: &str, needle: &str| looked_up(&root, Nav::Rename, rel, needle);
+    assert_eq!(rename("b/BUILD", "a:lib"), Vec::<String>::new(), "the cursor is on the package");
+    assert_eq!(rename("b/BUILD", "lib\"],\n  apk"), ["x a/BUILD:2", "x a/BUILD:3", "x b/BUILD:4"]);
+    assert_eq!(
+        rename("lib/BUILD", "lib\")"),
+        ["x lib/BUILD:1", "- lib/BUILD:2", "x lib/BUILD:2"],
+        "`//lib` is the folder"
+    );
+    assert_eq!(rename("b/BUILD", "app"), Vec::<String>::new(), "only a part of the name");
+    // Kotlin's `lib` is none of Bazel's business, nor the other way round.
+    assert_eq!(looked_up(&root, Nav::Usages, "a/Main.kt", "lib"), ["a/Main.kt:2"]);
+    std::fs::remove_dir_all(&root).unwrap();
+}

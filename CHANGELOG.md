@@ -9,9 +9,31 @@ the notes on the GitHub release page.
 
 ### Added
 
+- Rust, Swift and Objective-C files are indexed: go to a type or a function
+  by name, find usages and implementations, and file structure work in them,
+  in the editor and in `lightdroid`. It is lighter than what Kotlin and Java
+  get, and the README says where.
+- Bazel files are indexed: targets, macros, rules and constants are found by
+  name. ⌘B on a label opens the target or the file it names, find usages on a
+  target lists exactly the labels that mean it, and rename changes them.
+- ⌘B on `libs.androidx.core` in a Gradle file opens its line in the version
+  catalog. In the catalog, ⌘B on a `version.ref` opens the version, and on a
+  name in a bundle the library.
+- Rust, Swift, Objective-C, Bazel files, shell scripts, JSON, TOML and HTML
+  are coloured, and ⌘/ comments a line where the language has line comments.
+
 ### Changed
 
+- The file count of a project now includes its `.rs`, `.swift`, `.m`, `.mm`
+  and Bazel files. The first index after updating reads them in.
+- Go to declaration, find usages and rename stay within the language they are
+  asked in: renaming a Kotlin class leaves a Swift class of the same name be.
+
 ### Fixed
+
+- `./install.sh` failed with "No such file or directory" when
+  `~/Applications` held a link to a Homebrew copy that had been removed. It
+  now replaces the link with the app it built.
 
 ## [0.4.1] - 2026-12-11
 [0.4.1]: https://github.com/FranAguilera/light-ide-for-android/compare/v0.4.0...v0.4.1

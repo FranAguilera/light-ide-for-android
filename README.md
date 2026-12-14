@@ -52,6 +52,16 @@ second, so the app itself moves more smoothly than it does here.
 - Names are suggested as you type in Kotlin and Java files (experimental):
   those of the file, keywords and the project's classes and top-level
   functions, with the import added.
+- Rust, Swift and Objective-C files are indexed too, more lightly: go to a
+  type or a function by name, find usages, file structure. This is for the
+  iOS and native code that sits beside the Android code in a shared
+  repository.
+- Bazel files are indexed: ⌘B on a label such as `//app:lib` opens the target
+  in its `BUILD` file, on a macro or a rule its `.bzl` file, and find usages
+  lists the labels that name a target.
+- Version catalogs: ⌘B on `libs.androidx.core` opens its line in
+  `libs.versions.toml`, and from there the version it refers to.
+- All of these are coloured, and so are shell scripts, JSON, TOML and HTML.
 - PNG files, vector drawables and SVG files are shown as pictures.
 - Three colour themes, and the editor colour scheme you use in Android Studio
   can be imported.
@@ -75,7 +85,11 @@ For an exact answer, Android Studio is still the tool. [What it gets wrong](#wha
 ## How it works
 
 Every `.kt` and `.java` file is parsed with tree-sitter into a local SQLite
-file. Indexing never runs Gradle and never resolves types, which is why it is
+file. Rust, Swift and Objective-C files (`.rs`, `.swift`, `.m`, `.mm`) go
+into the same index through a small scanner of their own, written for this
+project, which reads declarations and usages from the words of the file.
+Bazel's files (`BUILD`, `.bzl`, `MODULE.bazel`) have another such reader.
+Indexing never runs Gradle or Bazel and never resolves types, which is why it is
 quick. Two parts do know about Gradle: the module dependency graph is read
 from `build.gradle(.kts)` files, and the Install and Test buttons run
 `./gradlew` unless you point them at something else.
@@ -193,7 +207,7 @@ Then `lightdroid path/to/android/repo`. `brew upgrade lightdroid` updates it.
 | ⌘E | Recent files |
 | ⌘F12 | File structure |
 | ⌘L | Go to line (`120` or `120:8`) |
-| ⌘B / ⌘-click | Go to declaration (on `R.drawable.icon` and the like, the resource) |
+| ⌘B / ⌘-click | Go to declaration (on `R.drawable.icon` and the like, the resource; on a Bazel label, the target; on `libs.…` in a Gradle file, the catalog line) |
 | ⌥F7 | Find usages |
 | ⇧F6 | Rename a class, function or property across the project |
 | ⌘N | New file, with a choice of kind |
@@ -293,9 +307,10 @@ In the editor:
 - Resting the pointer on a name shows its declaration, and for a drawable its
   picture.
 
-The keys follow Android Studio's macOS keymap. Kotlin, Java, Gradle and XML are
-coloured. Code is set in JetBrains Mono and the interface in Inter when they are
-on the Mac (Android Studio ships both), otherwise in the system fonts.
+The keys follow Android Studio's macOS keymap. Kotlin, Java, Gradle, XML,
+Rust, Swift, Objective-C, Bazel, shell scripts, JSON, TOML and HTML are
+coloured. Code is set in JetBrains Mono and the interface in Inter when they
+are on the Mac (Android Studio ships both), otherwise in the system fonts.
 Ligatures are off, so `!=`, `>=` and `->` show as typed.
 
 Find usages and go to declaration work out which class a member belongs to
@@ -350,7 +365,7 @@ Measured on a 2021 14-inch MacBook Pro (M1 Pro, 8 cores, 16 GB of memory):
 |---|---|---|---|
 | [Now in Android](https://github.com/android/nowinandroid), a sample app | 310 in 37 modules | 0.1 s | instant |
 | An open-source Android app in production | 12,800 in 400 modules | 3 s, 165 MB peak memory | 0.2 s |
-| [androidx](https://github.com/androidx/androidx), the Jetpack libraries | 30,786 in 1,012 modules | 9 s, 350 MB peak memory | 0.7 s |
+| [androidx](https://github.com/androidx/androidx), the Jetpack libraries | 30,809 in 1,012 modules | 9 s, 350 MB peak memory | 0.7 s |
 
 No Gradle sync runs at any point. The index takes roughly 0.6 times the size
 of the source it covers, so leave disk space for it. Nearly all of the first
@@ -368,7 +383,7 @@ git clone https://github.com/androidx/androidx.git
 lightdroid androidx
 ```
 
-![androidx open in the editor: the status bar reads 30786 files and 1012 modules, CarContext.java is open at its declaration, and the Find panel lists its 384 usages](docs/screenshots/androidx.png)
+![androidx open in the editor: the status bar reads 30794 files and 1012 modules, CarContext.java is open at its declaration, and the Find panel lists its 384 usages](docs/screenshots/androidx.png)
 
 It is also an example of code you can read without being able to build it.
 That clone does not sync in Android Studio: its Gradle wrapper points at a
@@ -465,6 +480,30 @@ Matching is by simple name, not by resolved type:
   added by convention plugins or custom DSLs are not seen.
 - Module names come from directories. Where Gradle project paths differ, the
   nearest module with a matching name ending is used.
+
+Rust, Swift and Objective-C get less than Kotlin and Java do:
+
+- Types, functions, methods, constants and properties are found by name;
+  fields of a Rust struct, enum cases and what is declared inside a function
+  are not.
+- "Implementations" knows a Swift type's protocols and an Objective-C class's
+  superclass, and a Rust trait's supertraits, but not which Rust types
+  `impl` a trait.
+- Objective-C headers (`.h`) are coloured but not indexed: in an Android
+  repository most `.h` files are C or C++. A class is found at its
+  `@implementation`.
+- No red underlines and no name suggestions in these languages, and colours
+  do not tell a parameter from a local.
+- Shell scripts, JSON, TOML and HTML are coloured only; inside `<script>` and
+  `<style>` the text is left plain.
+
+Bazel's files are read, never run:
+
+- A target is known when its `name = "…"` is written out in a `BUILD` file.
+  One that a macro creates, or whose name is put together from parts, is not.
+- Labels into other repositories (`@maven//:gson`) are not followed.
+- A label inside a longer text, as in `$(location :lib)`, is neither listed
+  by find usages nor changed by a rename.
 
 Use Android Studio when you need exact, type-checked answers; use Light IDE for
 Android when you need them fast.

@@ -4,6 +4,8 @@
 
 mod android;
 mod app;
+mod bazel;
+mod catalog;
 mod compare;
 mod complete;
 mod edit;

@@ -15,6 +15,16 @@ pub enum Syntax {
     Java,
     Groovy,
     Xml,
+    Rust,
+    Swift,
+    /// Objective-C, and the C of its headers.
+    ObjC,
+    Shell,
+    Html,
+    /// Bazel's build files and `.bzl` extensions.
+    Starlark,
+    Json,
+    Toml,
     Plain,
 }
 
@@ -25,6 +35,19 @@ impl Syntax {
             "java" => Syntax::Java,
             "gradle" => Syntax::Groovy,
             "xml" | "svg" => Syntax::Xml,
+            "rs" => Syntax::Rust,
+            "swift" => Syntax::Swift,
+            "m" | "mm" | "h" => Syntax::ObjC,
+            "sh" | "bash" | "zsh" => Syntax::Shell,
+            "html" | "htm" => Syntax::Html,
+            "bzl" | "bazel" => Syntax::Starlark,
+            "toml" => Syntax::Toml,
+            "json" | "jsonc" | "json5" => Syntax::Json,
+            // The wrapper scripts of Gradle and Bazel have no extension.
+            "" if matches!(path.file_name().and_then(|n| n.to_str()), Some("gradlew" | "bazelw" | ".bazelrc")) => {
+                Syntax::Shell
+            }
+            "" if matches!(path.file_name().and_then(|n| n.to_str()), Some("BUILD" | "WORKSPACE")) => Syntax::Starlark,
             _ => Syntax::Plain,
         }
     }
@@ -216,7 +239,9 @@ fn is_xml_name(b: u8) -> bool {
     b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':') || b >= 0x80
 }
 
-fn highlight_xml(text: &str, font: &FontId) -> LayoutJob {
+/// XML, and HTML when `html`: there, what is inside a `<script>` or a
+/// `<style>` is not markup and is left as plain text.
+fn highlight_xml(text: &str, font: &FontId, html: bool) -> LayoutJob {
     let mut job = LayoutJob { text: text.to_string(), ..Default::default() };
     let b = text.as_bytes();
     let n = b.len();
@@ -253,6 +278,7 @@ fn highlight_xml(text: &str, font: &FontId) -> LayoutJob {
                 j += 1;
             }
             token!(i, j, theme().type_name);
+            let raw = if html { more::raw_text_tag(&text[i..j]) } else { None };
             i = j;
             while i < n && b[i] != b'>' {
                 if b[i] == b'"' || b[i] == b'\'' {
@@ -280,9 +306,12 @@ fn highlight_xml(text: &str, font: &FontId) -> LayoutJob {
                 }
             }
             if i < n {
-                let end = if b[i] == b'/' { i + 2 } else { i + 1 };
+                let end = (if b[i] == b'/' { i + 2 } else { i + 1 }).min(n);
                 token!(i, end, theme().type_name);
                 i = end;
+                if let Some(name) = raw.filter(|_| b[end - 1] == b'>' && b[end.saturating_sub(2)] != b'/') {
+                    i = more::raw_text_end(text, end, name);
+                }
             }
         }
     }
@@ -390,6 +419,9 @@ fn string_span(b: &[u8], start: usize, templates: bool) -> (usize, bool) {
 }
 
 fn tokenize(text: &str, syntax: Syntax) -> Vec<Tok> {
+    if more::covers(syntax) {
+        return more::lex(text, syntax);
+    }
     let b = text.as_bytes();
     let n = b.len();
     // Kotlin's block comments nest; Kotlin and Groovy have `${…}` in strings.
@@ -803,8 +835,8 @@ fn colour_tokens<'a>(
 }
 
 pub fn highlight(text: &str, syntax: Syntax, font: &FontId) -> LayoutJob {
-    if syntax == Syntax::Xml {
-        return highlight_xml(text, font);
+    if matches!(syntax, Syntax::Xml | Syntax::Html) {
+        return highlight_xml(text, font, syntax == Syntax::Html);
     }
     let mut job = LayoutJob { text: text.to_string(), ..Default::default() };
     if syntax == Syntax::Plain {
@@ -812,10 +844,14 @@ pub fn highlight(text: &str, syntax: Syntax, font: &FontId) -> LayoutJob {
         return job;
     }
     let toks = tokenize(text, syntax);
-    // First pass finds the file's properties, the second colours with them.
-    let mut props = HashSet::new();
-    colour_tokens(text, &toks, syntax, &HashSet::new(), &mut props, &mut Vec::new());
-    let colours = colour_tokens(text, &toks, syntax, &props, &mut HashSet::new(), &mut Vec::new());
+    let colours = if more::covers(syntax) {
+        more::colour(text, &toks, syntax)
+    } else {
+        // First pass finds the file's properties, the second colours with them.
+        let mut props = HashSet::new();
+        colour_tokens(text, &toks, syntax, &HashSet::new(), &mut props, &mut Vec::new());
+        colour_tokens(text, &toks, syntax, &props, &mut HashSet::new(), &mut Vec::new())
+    };
     let mut at = 0;
     for (tok, colour) in toks.iter().zip(colours) {
         if let Some(colour) = colour {
@@ -870,7 +906,7 @@ pub fn keywords(syntax: Syntax) -> &'static [&'static str] {
         Syntax::Kotlin => KOTLIN,
         Syntax::Java => JAVA,
         Syntax::Groovy => GROOVY,
-        _ => &[],
+        _ => more::keywords(syntax),
     }
 }
 
@@ -880,7 +916,7 @@ pub fn is_keyword(word: &str, syntax: Syntax) -> bool {
         Syntax::Kotlin => KOTLIN.binary_search(&word).is_ok(),
         Syntax::Java => JAVA.binary_search(&word).is_ok(),
         Syntax::Groovy => GROOVY.binary_search(&word).is_ok(),
-        _ => false,
+        _ => more::keywords(syntax).binary_search(&word).is_ok(),
     }
 }
 
@@ -991,7 +1027,7 @@ pub fn bracket_pair(text: &str, syntax: Syntax, at: usize) -> Option<(usize, usi
 pub fn bracket_at(text: &str, syntax: Syntax, at: usize) -> Option<(usize, usize)> {
     let is_bracket = |c: u8| matches!(c, b'(' | b')' | b'[' | b']' | b'{' | b'}');
     // Every bracket that counts, in order.
-    let all: Vec<(usize, u8)> = if matches!(syntax, Syntax::Xml | Syntax::Plain) {
+    let all: Vec<(usize, u8)> = if matches!(syntax, Syntax::Xml | Syntax::Html | Syntax::Plain) {
         text.bytes().enumerate().filter(|(_, c)| is_bracket(*c)).collect()
     } else {
         tokenize(text, syntax)
@@ -1032,7 +1068,7 @@ pub fn bracket_at(text: &str, syntax: Syntax, at: usize) -> Option<(usize, usize
 /// out the locals that share it. Strings and comments do not count.
 pub fn same_name(text: &str, syntax: Syntax, at: usize) -> (Vec<std::ops::Range<usize>>, Option<Local>) {
     let is_word = |c: char| c.is_alphanumeric() || c == '_';
-    if matches!(syntax, Syntax::Xml | Syntax::Plain) {
+    if matches!(syntax, Syntax::Xml | Syntax::Html | Syntax::Json | Syntax::Toml | Syntax::Plain) {
         // No scopes to follow: whole words.
         let start =
             text[..at].rfind(|c| !is_word(c)).map_or(0, |i| i + text[i..].chars().next().map_or(1, char::len_utf8));
@@ -1058,6 +1094,11 @@ pub fn same_name(text: &str, syntax: Syntax, at: usize) -> (Vec<std::ops::Range<
     if is_keyword(word, syntax) {
         return (Vec::new(), None);
     }
+    if more::covers(syntax) {
+        // No scopes are followed in these: the same name anywhere in the code.
+        let same = toks.iter().filter(|t| t.kind == Kind::Ident && &text[t.start..t.end] == word);
+        return (same.map(|t| t.start..t.end).collect(), None);
+    }
     let (mut props, mut locals) = (HashSet::new(), Vec::new());
     colour_tokens(text, &toks, syntax, &HashSet::new(), &mut props, &mut locals);
     let local_of = |i: usize| locals.iter().find(|(t, _)| *t == i).map(|(_, l)| *l);
@@ -1072,6 +1113,9 @@ pub fn same_name(text: &str, syntax: Syntax, at: usize) -> (Vec<std::ops::Range<
         .collect();
     (found, local)
 }
+
+#[path = "./highlight_more.rs"]
+mod more;
 
 #[cfg(test)]
 #[path = "./highlight_test.rs"]

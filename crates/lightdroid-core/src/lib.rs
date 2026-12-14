@@ -2,6 +2,7 @@
 //! repositories. It never runs Gradle and never resolves types, which is what
 //! keeps it fast on very large monorepos.
 
+pub mod bazel;
 pub mod extract;
 #[cfg(test)]
 mod fuzz;
@@ -9,4 +10,5 @@ pub mod gradle;
 pub mod index;
 pub mod packed;
 pub mod query;
+pub mod scan;
 pub mod syntax;

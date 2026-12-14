@@ -1,8 +1,10 @@
 //! Builds and incrementally updates the SQLite index for a repository.
 
+use crate::bazel;
 use crate::extract::{Lang, Parsers, Symbol};
 use crate::gradle;
 use crate::packed;
+use crate::scan;
 use anyhow::{Context, Result};
 use rayon::prelude::*;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -113,6 +115,14 @@ fn is_build_file(name: &str) -> bool {
     name == "build.gradle" || name == "build.gradle.kts"
 }
 
+/// Whether the index reads the file: by its grammar, by the token scanner, or
+/// as one of Bazel's.
+fn is_source(path: &Path) -> bool {
+    Lang::from_path(path).is_some()
+        || scan::Language::from_path(path).is_some()
+        || bazel::File::from_path(path).is_some()
+}
+
 fn scan(root: &Path) -> Scan {
     let mut builder = ignore::WalkBuilder::new(root);
     builder.hidden(true).follow_links(false).filter_entry(|e| {
@@ -148,7 +158,7 @@ fn scan(root: &Path) -> Scan {
                 if let Some(rel) = rel_string(root, path) {
                     let _ = tx.send(Item::Build(rel));
                 }
-            } else if Lang::from_path(path).is_some() {
+            } else if is_source(path) {
                 if let (Some(rel), Ok(md)) = (rel_string(root, path), entry.metadata()) {
                     let mtime = md
                         .modified()
@@ -335,12 +345,17 @@ pub fn index(root: &Path, db_path: &Path, mut progress: impl FnMut(usize, usize)
         scope.spawn(move || {
             to_parse.par_iter().enumerate().for_each_init(Parsers::new, |parsers, (i, (f, _))| {
                 let path: PathBuf = root.join(&f.rel);
-                let idx = match (Lang::from_path(&path), std::fs::read(&path)) {
-                    (Some(lang), Ok(src)) => {
-                        let idx = parsers.extract(lang, &src);
-                        Parsed { refs: packed::group(&idx.refs), package: idx.package, symbols: idx.symbols }
-                    }
-                    _ => Parsed::default(),
+                // Kotlin and Java go through their grammars, the lighter
+                // languages through the token scanner.
+                let idx = std::fs::read(&path).ok().and_then(|src| match Lang::from_path(&path) {
+                    Some(lang) => Some(parsers.extract(lang, &src)),
+                    None => scan::Language::from_path(&path)
+                        .map(|lang| scan::extract(lang, &src))
+                        .or_else(|| bazel::File::from_path(&path).map(|file| bazel::extract(file, &src))),
+                });
+                let idx = match idx {
+                    Some(idx) => Parsed { refs: packed::group(&idx.refs), package: idx.package, symbols: idx.symbols },
+                    None => Parsed::default(),
                 };
                 let _ = tx.send((i, idx));
             });
