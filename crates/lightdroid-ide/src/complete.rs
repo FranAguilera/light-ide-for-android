@@ -26,6 +26,25 @@ const LARGEST: usize = 600_000;
 
 /// Words a new name follows, where there is nothing to suggest.
 const DECLARES: &[&str] = &["class", "fun", "interface", "object", "typealias", "val", "var"];
+/// The same in Dart (not `final`: a type may come after it), Rust and Swift
+/// (not `extension`: it names a type that is there already).
+const DART_DECLARES: &[&str] = &["class", "enum", "extension", "mixin", "typedef", "var"];
+const RUST_DECLARES: &[&str] =
+    &["const", "enum", "fn", "let", "macro_rules", "mod", "mut", "static", "struct", "trait", "type", "union"];
+const SWIFT_DECLARES: &[&str] =
+    &["actor", "associatedtype", "class", "enum", "func", "let", "protocol", "struct", "typealias", "var"];
+
+/// The files whose declarations are offered in a file of `syntax`: those
+/// its code can name.
+pub fn extensions(syntax: Syntax) -> &'static [&'static str] {
+    match syntax {
+        Syntax::Dart => &["dart"],
+        Syntax::Rust => &["rs"],
+        // Objective-C classes reach Swift through its bridging header.
+        Syntax::Swift => &["swift", "m", "mm"],
+        _ => &["kt", "java"],
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum From {
@@ -66,11 +85,15 @@ pub fn starts(name: &str, prefix: &str) -> bool {
     }
 }
 
-/// What is being typed at byte `at` of Kotlin or Java source, if a name
-/// could be meant there: not in a comment or a string, not in the middle of
-/// a word, not where a new name is given, not in the package or an import.
+/// What is being typed at byte `at` of Kotlin, Java, Dart, Rust or Swift
+/// source, if a name could be meant there: not in a comment or a string, not in the
+/// middle of a word, not where a new name is given, not in the package or an
+/// import.
 pub fn typed(text: &str, syntax: Syntax, at: usize) -> Option<Typed> {
-    if !matches!(syntax, Syntax::Kotlin | Syntax::Java) || text.len() > LARGEST || !text.is_char_boundary(at) {
+    if !matches!(syntax, Syntax::Kotlin | Syntax::Java | Syntax::Dart | Syntax::Rust | Syntax::Swift)
+        || text.len() > LARGEST
+        || !text.is_char_boundary(at)
+    {
         return None;
     }
     if text[at..].chars().next().is_some_and(is_word) {
@@ -82,13 +105,20 @@ pub fn typed(text: &str, syntax: Syntax, at: usize) -> Option<Typed> {
         return None;
     }
     let line = before.rsplit('\n').next().unwrap_or("").trim_start();
-    if line.starts_with("import ") || line.starts_with("package ") || !highlight::in_code(text, syntax, at) {
+    let header = ["import ", "package ", "export ", "part ", "library ", "use ", "pub use "];
+    if header.iter().any(|h| line.starts_with(h)) || !highlight::in_code(text, syntax, at) {
         return None;
     }
     let lead = text[..start].trim_end();
     let last_word = lead.rsplit(|c: char| !is_word(c)).next().unwrap_or("");
     // On the same line only: a declaration does not carry over a line break.
-    if DECLARES.contains(&last_word) && !text[lead.len()..start].contains('\n') && lead.len() < start {
+    let declares = match syntax {
+        Syntax::Dart => DART_DECLARES,
+        Syntax::Rust => RUST_DECLARES,
+        Syntax::Swift => SWIFT_DECLARES,
+        _ => DECLARES,
+    };
+    if declares.contains(&last_word) && !text[lead.len()..start].contains('\n') && lead.len() < start {
         return None;
     }
     Some(Typed { range: start..at, after_dot: lead.ends_with('.') || lead.ends_with("::") })
@@ -130,7 +160,7 @@ pub fn items(text: &str, syntax: Syntax, typed: &Typed, hits: &[SymbolHit]) -> V
         .iter()
         .filter(|h| starts(&h.name, prefix) && !in_file.contains(h.name.as_str()))
         // A Kotlin function or property is not reached by its name from Java.
-        .filter(|h| syntax == Syntax::Kotlin || !matches!(h.kind.as_str(), "fun" | "property" | "typealias"))
+        .filter(|h| syntax != Syntax::Java || !matches!(h.kind.as_str(), "fun" | "property" | "typealias"))
         // Typed in full: worth offering only for the import it brings.
         .filter(|h| h.name != prefix || header.import_for(&h.package, &h.name, syntax).is_some())
         .collect();
@@ -229,12 +259,14 @@ pub fn import_edit(text: &str, syntax: Syntax, package: &str, name: &str) -> Opt
     Some((at, line))
 }
 
-/// Puts the item in place of the word being typed and adds its import.
+/// Puts the item in place of the word being typed and adds its import, in
+/// Kotlin and Java. Dart imports files, Swift modules and Rust paths: there
+/// it adds none.
 /// Returns where the cursor goes and, when a line was added above, where.
 pub fn accept(text: &mut String, syntax: Syntax, range: Range<usize>, item: &Item) -> (usize, Option<usize>) {
     text.replace_range(range.clone(), &item.name);
     let cursor = range.start + item.name.len();
-    if item.from != From::Project {
+    if item.from != From::Project || !matches!(syntax, Syntax::Kotlin | Syntax::Java) {
         return (cursor, None);
     }
     match import_edit(text, syntax, &item.package, &item.name) {

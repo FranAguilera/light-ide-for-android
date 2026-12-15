@@ -97,8 +97,11 @@ fn nothing_is_typed_where_no_name_can_be_meant() {
 }
 
 #[test]
-fn only_kotlin_and_java_get_suggestions() {
+fn the_languages_that_get_suggestions() {
     assert!(at("int a = Rec|", Syntax::Java).1.is_some());
+    for syntax in [Syntax::Dart, Syntax::Rust, Syntax::Swift] {
+        assert!(at("x = Rec|", syntax).1.is_some(), "{syntax:?}");
+    }
     for syntax in [Syntax::Xml, Syntax::Groovy, Syntax::Plain] {
         assert_eq!(at("a = Rec|", syntax).1, None);
     }
@@ -361,4 +364,93 @@ fn fuzz_an_import_is_added_once_and_on_a_line_of_its_own() {
             assert_eq!(import_edit(&after, syntax, package, name), None, "{said}");
         }
     }
+}
+
+const DART: Syntax = Syntax::Dart;
+
+#[test]
+fn dart_is_offered_its_names_keywords_and_the_projects() {
+    let hits = [hit("CaptureExampleApp", "class", ""), hit("Capture", "class", ""), hit("captureAll", "fun", "")];
+    let src = "import 'package:flutter/material.dart';\n\nclass HomePage {\n  final Capped capped;\n  void build() {\n    Cap|\n  }\n}\n";
+    assert_eq!(
+        offered(src, DART, &hits),
+        ["Capped", "capped", "Capture (class )", "CaptureExampleApp (class )", "captureAll (fun )"]
+    );
+    assert_eq!(offered("void f() { awa| }", DART, &[]), ["await (keyword)"]);
+    // Top-level functions are reached by name in Dart, unlike from Java.
+    assert!(offered("void f() { capt| }", DART, &hits).contains(&"captureAll (fun )".to_string()));
+}
+
+#[test]
+fn dart_gets_nothing_where_no_name_is_meant() {
+    for marked in [
+        "import 'package:Cap|",
+        "import 'a.dart' show Cap|",
+        "export 'src/Cap|",
+        "part 'Cap|",
+        "class Cap|",
+        "mixin Cap|",
+        "enum Cap|",
+        "var cap|",
+        "final s = 'Cap|';",
+        "final s = r'Cap|';",
+        "final s = '''\nCap|",
+        "final s = '${Cap|",
+        "// Cap|",
+        "/* Cap| */",
+    ] {
+        assert_eq!(at(marked, DART).1, None, "{marked}");
+    }
+    // A type may follow `final`, and code follows a closed raw string.
+    assert!(at("final Cap|", DART).1.is_some());
+    assert!(at("final s = r'x' + Cap|", DART).1.is_some());
+}
+
+#[test]
+fn dart_adds_no_import() {
+    let item =
+        Item { name: "Capture".to_string(), from: From::Project, kind: "class".to_string(), package: "x".to_string() };
+    let (mut text, typed) = at("void f() { Cap| }", DART);
+    let (cursor, added) = accept(&mut text, DART, typed.unwrap().range, &item);
+    assert_eq!((text.as_str(), cursor, added), ("void f() { Capture }", 18, None));
+}
+
+#[test]
+fn rust_and_swift_get_names_but_no_import() {
+    let hits = [hit("Buffer", "class", "")];
+    assert_eq!(offered("fn f() { let b = Buf| }", Syntax::Rust, &hits), ["Buffer (class )"]);
+    assert_eq!(offered("fn f() { mat| }", Syntax::Rust, &[]), ["match (keyword)"]);
+    assert_eq!(offered("func f() { gua| }", Syntax::Swift, &[]), ["guard (keyword)"]);
+    let item =
+        Item { name: "Buffer".to_string(), from: From::Project, kind: "class".to_string(), package: "a".to_string() };
+    for syntax in [Syntax::Rust, Syntax::Swift] {
+        let (mut text, typed) = at("x = Buf|", syntax);
+        let (_, added) = accept(&mut text, syntax, typed.unwrap().range, &item);
+        assert_eq!((text.as_str(), added), ("x = Buffer", None), "{syntax:?}");
+    }
+    assert_eq!(extensions(Syntax::Swift), ["swift", "m", "mm"]);
+    assert_eq!(extensions(Syntax::Kotlin), ["kt", "java"]);
+}
+
+#[test]
+fn rust_and_swift_get_nothing_where_no_name_is_meant() {
+    let rust = [
+        "use crate::Buf|",
+        "pub use a::Buf|",
+        "fn buf|",
+        "struct Buf|",
+        "let buf|",
+        "let mut buf|",
+        "let s = \"Buf|\";",
+        "let s = r#\"Buf|\"#;",
+        "// Buf|",
+    ];
+    for marked in rust {
+        assert_eq!(at(marked, Syntax::Rust).1, None, "{marked}");
+    }
+    assert!(at("let s = r#\"x\"# + Buf|", Syntax::Rust).1.is_some(), "after a closed raw string");
+    for marked in ["import Foun|", "func buf|", "class Buf|", "let buf|", "var buf|", "let s = \"Buf|\""] {
+        assert_eq!(at(marked, Syntax::Swift).1, None, "{marked}");
+    }
+    assert!(at("extension Buf|", Syntax::Swift).1.is_some(), "a type that is there already");
 }

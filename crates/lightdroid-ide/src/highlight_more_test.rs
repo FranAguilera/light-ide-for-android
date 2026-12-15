@@ -1,4 +1,5 @@
-//! Rust, Swift, Objective-C, shell scripts, Bazel files and HTML.
+//! Rust, Swift, Objective-C, Dart, shell scripts, Bazel files, JSON, TOML,
+//! YAML and HTML.
 
 use super::*;
 
@@ -296,4 +297,36 @@ fn toml_colours() {
     assert_eq!(c("\"x\""), theme().string);
     assert_eq!(c("12"), theme().number);
     assert_eq!(c("true"), theme().keyword);
+}
+
+#[test]
+fn dart_colours() {
+    let src = "import 'package:flutter/material.dart';\n\n@override\nclass _State extends State<Home> {\n  /* a /* nested */ comment */\n  final count = 42;\n  String get label => 'n: ${items.map((i) => \"$i\").join(', ')}';\n  void build() => print(r'raw $x');\n  static const MAX_SIZE = 3;\n}\n";
+    let c = |needle: &str| colour_of(src, Syntax::Dart, needle);
+    assert_eq!(Syntax::from_path(std::path::Path::new("lib/main.dart")), Syntax::Dart);
+    assert_eq!(c("import"), theme().keyword);
+    assert_eq!(c("'package:flutter/material.dart'"), theme().string);
+    assert_eq!(c("@override"), theme().annotation);
+    assert_eq!(c("State<"), theme().type_name);
+    assert_eq!(c("/* a /* nested */ comment */"), theme().comment);
+    assert_eq!(c("42"), theme().number);
+    assert_eq!(c("get"), theme().keyword);
+    assert_eq!(c("'n: ${items.map((i) => \"$i\").join(', ')}'"), theme().string);
+    assert_eq!(c("print"), theme().function);
+    assert_eq!(c("r'raw $x'"), theme().string);
+    assert_eq!(c("MAX_SIZE"), theme().property);
+}
+
+#[test]
+fn yaml_colours() {
+    let src = "name: my_app # the app\nversion: 1.0.0+1\n\ndependencies:\n  flutter:\n    sdk: flutter\n  http: ^1.2.0\n  path: \"a#b\"\n  ok: true\n";
+    let c = |needle: &str| colour_of(src, Syntax::Yaml, needle);
+    assert_eq!(Syntax::from_path(std::path::Path::new("pubspec.yaml")), Syntax::Yaml);
+    for key in ["name", "version", "dependencies", "sdk", "http", "path"] {
+        assert_eq!(c(key), theme().property, "{key}");
+    }
+    assert_eq!(c("# the app"), theme().comment);
+    assert_eq!(c("\"a#b\""), theme().string);
+    assert_eq!(c("true"), theme().keyword);
+    assert_eq!(c("my_app"), theme().text);
 }

@@ -5,6 +5,7 @@ use crate::compare::{self, Compare};
 use crate::complete;
 use crate::edit;
 use crate::fileops;
+use crate::gitwin::{self, GitWindow};
 use crate::highlight::{self, Syntax};
 use crate::markdown;
 use crate::preview;
@@ -246,10 +247,11 @@ fn fill_completion(jobs: &mut CompleteJobs, db: Option<&PathBuf>, buf: &mut Buff
         return;
     }
     let (Some(prefix), Some(db)) = (buf.complete.ask.take(), db.cloned()) else { return };
+    let extensions = complete::extensions(buf.syntax);
     jobs.busy = true;
     let (id, tx, ctx) = (buf.id, jobs.tx.clone(), ctx.clone());
     std::thread::spawn(move || {
-        let found = Index::open(&db).and_then(|index| index.names_starting(&prefix, complete::ASKED));
+        let found = Index::open(&db).and_then(|index| index.names_starting(&prefix, extensions, complete::ASKED));
         let _ = tx.send((id, prefix, found.unwrap_or_default()));
         ctx.request_repaint();
     });
@@ -793,6 +795,10 @@ pub struct App {
     shift_was_down: bool,
     last_shift_tap: Option<Instant>,
     menu: Option<crate::menu::AppMenu>,
+    /// The Changes and History window, while it is open; and where it was
+    /// last, to open there again.
+    git: Option<GitWindow>,
+    git_place: Option<egui::Rect>,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
 
@@ -955,6 +961,12 @@ impl App {
             shift_was_down: false,
             last_shift_tap: None,
             menu: crate::menu::AppMenu::install(&cc.egui_ctx, APP_NAME),
+            git: None,
+            git_place: stored("git_window").and_then(|v| {
+                let n: Vec<f32> = v.split_whitespace().filter_map(|n| n.parse().ok()).collect();
+                let ok = n.len() == 4 && n[2] >= 400.0 && n[3] >= 300.0 && n.iter().all(|v| v.is_finite());
+                ok.then(|| egui::Rect::from_min_size(egui::pos2(n[0], n[1]), egui::vec2(n[2], n[3])))
+            }),
             tx,
             rx,
             started: Instant::now(),
@@ -2019,10 +2031,14 @@ impl App {
         let target = match op {
             LineOp::Comment => {
                 let mark = match buf.syntax {
-                    Syntax::Kotlin | Syntax::Java | Syntax::Groovy | Syntax::Rust | Syntax::Swift | Syntax::ObjC => {
-                        "//"
-                    }
-                    Syntax::Shell | Syntax::Starlark | Syntax::Toml => "#",
+                    Syntax::Kotlin
+                    | Syntax::Java
+                    | Syntax::Groovy
+                    | Syntax::Rust
+                    | Syntax::Swift
+                    | Syntax::ObjC
+                    | Syntax::Dart => "//",
+                    Syntax::Shell | Syntax::Starlark | Syntax::Toml | Syntax::Yaml => "#",
                     Syntax::Xml | Syntax::Html | Syntax::Json | Syntax::Plain => return,
                 };
                 edit::toggle_comment(&mut buf.text, line, mark).then_some((line + 1, col))
@@ -2116,6 +2132,9 @@ impl App {
             }
         }
         self.files_changed(ctx);
+        if let Some(git) = &mut self.git {
+            git.refresh();
+        }
     }
 
     /// Reads the committed version of a file on another thread; the gutter
@@ -2476,6 +2495,32 @@ impl App {
     }
 
     /// Asks which branch to compare the whole project with.
+    /// Opens the Changes and History window, or brings it forward.
+    fn open_git(&mut self, ctx: &egui::Context) {
+        match (&self.git, &self.root) {
+            (Some(_), _) => ctx.send_viewport_cmd_to(gitwin::id(), egui::ViewportCommand::Focus),
+            (None, Some(root)) => self.git = Some(GitWindow::new(root, self.git_place, ctx)),
+            (None, None) => {}
+        }
+    }
+
+    /// Draws the Changes and History window, in a window of its own.
+    fn git_ui(&mut self, ctx: &egui::Context) {
+        let Some(git) = self.git.as_mut() else { return };
+        let size = (self.code_size * 2.0).round() / 2.0;
+        let builder = git.builder();
+        let action = ctx.show_viewport_immediate(gitwin::id(), builder, |ui, _| git.ui(ui, size));
+        self.git_place = git.place.or(self.git_place);
+        match action {
+            gitwin::Action::None => {}
+            gitwin::Action::Close => self.git = None,
+            gitwin::Action::Open(path, line) => {
+                self.open_file(&path, Some((line.max(1), 1)));
+                ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Focus);
+            }
+        }
+    }
+
     fn pick_project_branch(&mut self) {
         let Some(root) = self.root.clone() else { return };
         self.branch_picker = Some(BranchPicker {
@@ -3508,6 +3553,7 @@ impl App {
             }
             "compare" if open_file => self.pick_branch(),
             "compare_project" => self.pick_project_branch(),
+            "git_window" | "tool_git" => self.open_git(ctx),
             _ => {}
         }
     }
@@ -3651,6 +3697,13 @@ impl App {
         }
         if hit(cmd, Key::Num6) {
             self.toggle_tool(BottomTab::Logcat);
+        }
+        if hit(cmd, Key::Num0) {
+            if self.git.is_some() {
+                self.git = None;
+            } else {
+                self.open_git(ctx);
+            }
         }
         if hit(Modifiers::SHIFT, Key::Escape) {
             self.show_bottom = false;
@@ -4899,6 +4952,20 @@ impl App {
                     })
                 }
                 Some(("open", rel)) => self.open_at(rel),
+                // `git:STEP` works the Changes and History window; `git:open`
+                // opens it. A step waits until git has answered.
+                Some(("git", "open")) => self.open_git(ctx),
+                Some(("git", step)) => match &mut self.git {
+                    Some(git) if !git.settled() => {
+                        self.demo = Some(format!("git:{step};{}", self.demo.take().unwrap_or_default()));
+                        self.demo_from = elapsed + 0.2;
+                    }
+                    Some(git) => match step.strip_prefix("shot:") {
+                        Some(path) => git.shot = Some(PathBuf::from(path)),
+                        None => git.demo(step),
+                    },
+                    None => {}
+                },
                 // `wait:SECONDS` before the next step.
                 Some(("wait", seconds)) => self.demo_from = elapsed + seconds.parse().unwrap_or(1.0),
                 // Imports a colour scheme file and switches to it.
@@ -5327,6 +5394,7 @@ impl eframe::App for App {
         self.dialog_ui(&ctx);
         self.branch_picker_ui(&ctx);
         self.rename_ui(&ctx);
+        self.git_ui(&ctx);
         self.demo_hooks(&ctx);
     }
 
@@ -5352,6 +5420,9 @@ impl eframe::App for App {
         storage.set_string("code_share", self.code_share.to_string());
         storage.set_string("complete", complete::ENABLED.load(std::sync::atomic::Ordering::Relaxed).to_string());
         storage.set_string("theme", theme::key().to_string());
+        if let Some(r) = self.git_place {
+            storage.set_string("git_window", format!("{} {} {} {}", r.min.x, r.min.y, r.width(), r.height()));
+        }
         // Edits are kept on quit, as in IntelliJ.
         for buf in &mut self.tabs {
             let _ = buf.save();
@@ -6140,7 +6211,7 @@ fn enter_edit(text: &str, syntax: Syntax, s: usize, e: usize) -> (String, String
 
 /// A dialog: a question or a form over the window, with room around what
 /// is in it.
-fn dialog_box(name: &'static str) -> egui::Modal {
+pub(crate) fn dialog_box(name: &'static str) -> egui::Modal {
     let shadow = egui::Shadow { offset: [0, 10], blur: 28, spread: 0, color: Color32::from_black_alpha(110) };
     let frame = egui::Frame::new()
         .fill(theme().bg_panel)
@@ -6696,6 +6767,7 @@ fn language_group(rel: &str) -> Option<u8> {
         "kt" | "kts" | "java" | "gradle" | "xml" => Some(0),
         "swift" | "m" | "mm" | "h" => Some(1),
         "rs" => Some(2),
+        "dart" => Some(4),
         _ => None,
     }
 }
@@ -7374,7 +7446,7 @@ fn is_subsequence(needle: &str, hay: &str) -> bool {
 /// Whether a change to this path (relative to the project) matters to the
 /// editor. Build output, caches and git's own bookkeeping do not; a commit or
 /// a checkout does, and shows as a change to HEAD or a branch.
-fn worth_watching(rel: &Path) -> bool {
+pub(crate) fn worth_watching(rel: &Path) -> bool {
     let parts: Vec<_> = rel.iter().map(|p| p.to_string_lossy()).collect();
     if parts.first().is_some_and(|p| p == ".git") {
         return parts.len() == 2 && parts[1] == "HEAD" || parts.get(1).is_some_and(|p| p == "refs");

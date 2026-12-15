@@ -12,6 +12,8 @@ mod edit;
 mod fileops;
 #[cfg(test)]
 mod fuzz;
+mod git;
+mod gitwin;
 mod highlight;
 mod markdown;
 mod menu;

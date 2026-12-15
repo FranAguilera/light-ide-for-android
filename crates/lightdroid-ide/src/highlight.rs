@@ -25,6 +25,9 @@ pub enum Syntax {
     Starlark,
     Json,
     Toml,
+    /// Flutter's language.
+    Dart,
+    Yaml,
     Plain,
 }
 
@@ -42,6 +45,8 @@ impl Syntax {
             "html" | "htm" => Syntax::Html,
             "bzl" | "bazel" => Syntax::Starlark,
             "toml" => Syntax::Toml,
+            "dart" => Syntax::Dart,
+            "yaml" | "yml" => Syntax::Yaml,
             "json" | "jsonc" | "json5" => Syntax::Json,
             // The wrapper scripts of Gradle and Bazel have no extension.
             "" if matches!(path.file_name().and_then(|n| n.to_str()), Some("gradlew" | "bazelw" | ".bazelrc")) => {
@@ -890,6 +895,17 @@ pub fn in_code(text: &str, syntax: Syntax, at: usize) -> bool {
             continue;
         }
         let body = &text.as_bytes()[t.start..t.end];
+        // A raw string, Dart's `r'…'` or Rust's `r#"…"#`, is closed by the
+        // quote it opens with.
+        let body = match syntax {
+            Syntax::Dart => body.strip_prefix(b"r").unwrap_or(body),
+            Syntax::Rust => {
+                let start = body.iter().take_while(|c| matches!(c, b'b' | b'r' | b'#')).count();
+                let end = body.len() - body.iter().rev().take_while(|c| **c == b'#').count();
+                body.get(start..end.max(start)).unwrap_or(body)
+            }
+            _ => body,
+        };
         // Just past one that is closed is code again.
         let closed = match t.kind {
             Kind::Comment => !body.starts_with(b"//") && body.len() >= 4 && body.ends_with(b"*/"),
@@ -1068,7 +1084,7 @@ pub fn bracket_at(text: &str, syntax: Syntax, at: usize) -> Option<(usize, usize
 /// out the locals that share it. Strings and comments do not count.
 pub fn same_name(text: &str, syntax: Syntax, at: usize) -> (Vec<std::ops::Range<usize>>, Option<Local>) {
     let is_word = |c: char| c.is_alphanumeric() || c == '_';
-    if matches!(syntax, Syntax::Xml | Syntax::Html | Syntax::Json | Syntax::Toml | Syntax::Plain) {
+    if matches!(syntax, Syntax::Xml | Syntax::Html | Syntax::Json | Syntax::Toml | Syntax::Yaml | Syntax::Plain) {
         // No scopes to follow: whole words.
         let start =
             text[..at].rfind(|c| !is_word(c)).map_or(0, |i| i + text[i..].chars().next().map_or(1, char::len_utf8));
