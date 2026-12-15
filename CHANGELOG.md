@@ -5,7 +5,16 @@ What changed in each release of Light IDE for Android. New entries go under
 the notes on the GitHub release page.
 
 ## [Unreleased]
-[Unreleased]: https://github.com/FranAguilera/light-ide-for-android/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/FranAguilera/light-ide-for-android/compare/v0.6.0...HEAD
+
+### Added
+
+### Changed
+
+### Fixed
+
+## [0.6.0] - 2026-12-15
+[0.6.0]: https://github.com/FranAguilera/light-ide-for-android/compare/v0.5.0...v0.6.0
 
 ### Added
 
@@ -22,10 +31,6 @@ the notes on the GitHub release page.
   into the Trash. History shows each commit's files and squashes the newest
   commits into one, leaving the files on disk alone. A commit or a squash
   can be undone from the bar that follows it.
-
-### Changed
-
-### Fixed
 
 ## [0.5.0] - 2026-12-14
 [0.5.0]: https://github.com/FranAguilera/light-ide-for-android/compare/v0.4.1...v0.5.0
