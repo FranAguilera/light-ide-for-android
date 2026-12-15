@@ -1,4 +1,4 @@
-//! Declarations and usages in Rust, Swift and Objective-C sources, read from
+//! Declarations and usages in Rust, Swift, Objective-C and Dart sources, read from
 //! their tokens with no grammar behind it. It is lighter than what Kotlin and
 //! Java get: enough to go to a type or a function by name and to list where
 //! a name is used. Like there, nothing is resolved; everything is matched by
@@ -12,6 +12,8 @@ pub enum Language {
     Rust,
     Swift,
     ObjC,
+    /// Flutter's language.
+    Dart,
 }
 
 impl Language {
@@ -22,6 +24,7 @@ impl Language {
             "rs" => Some(Language::Rust),
             "swift" => Some(Language::Swift),
             "m" | "mm" => Some(Language::ObjC),
+            "dart" => Some(Language::Dart),
             _ => None,
         }
     }
@@ -75,6 +78,38 @@ fn string_end(b: &[u8], start: usize, lines: bool, swift: bool) -> usize {
     j.min(n)
 }
 
+/// The end of a Dart string at `i`: `'…'`, `"…"`, three of either quote,
+/// with an `r` in front or not. A `${ … }` in it is stepped over, quotes and
+/// all.
+fn dart_string_end(b: &[u8], i: usize) -> usize {
+    let raw = b[i] == b'r';
+    let open = i + usize::from(raw);
+    let quote = b[open];
+    let long = b[open..].starts_with(&[quote; 3]);
+    let n = b.len();
+    let mut j = open + if long { 3 } else { 1 };
+    let mut depth = 0;
+    while j < n {
+        match b[j] {
+            b'\\' if !raw => j += 1,
+            b'$' if !raw && b.get(j + 1) == Some(&b'{') => {
+                depth += 1;
+                j += 1;
+            }
+            b'{' if depth > 0 => depth += 1,
+            b'}' if depth > 0 => depth -= 1,
+            b'\'' | b'"' if depth > 0 => j = dart_string_end(b, j) - 1,
+            b'\n' if !long && depth == 0 => return j,
+            c if c == quote && depth == 0 && (!long || b[j..].starts_with(&[quote; 3])) => {
+                return j + if long { 3 } else { 1 };
+            }
+            _ => {}
+        }
+        j += 1;
+    }
+    n
+}
+
 fn find(b: &[u8], from: usize, what: &[u8]) -> Option<usize> {
     b.get(from..)?.windows(what.len()).position(|w| w == what).map(|p| from + p)
 }
@@ -103,6 +138,7 @@ fn block_comment_end(b: &[u8], start: usize, nests: bool) -> usize {
 fn lex(b: &[u8], lang: Language) -> Vec<Tok> {
     let n = b.len();
     let (rust, swift, objc) = (lang == Language::Rust, lang == Language::Swift, lang == Language::ObjC);
+    let dart = lang == Language::Dart;
     let mut toks = Vec::new();
     let mut first = true;
     let mut i = 0;
@@ -174,13 +210,15 @@ fn lex(b: &[u8], lang: Language) -> Vec<Tok> {
             } else {
                 None
             }
+        } else if dart && (matches!(c, b'\'' | b'"') || (c == b'r' && matches!(at(1), b'\'' | b'"'))) {
+            Some(dart_string_end(b, i))
         } else if swift && b[i..].starts_with(b"\"\"\"") {
             Some(find(b, i + 3, b"\"\"\"").map_or(n, |p| p + 3))
         } else if objc && c == b'@' && at(1) == b'"' {
             Some(string_end(b, i + 1, false, false))
         } else if c == b'"' || (objc && c == b'\'') {
             Some(string_end(b, i, rust, swift))
-        } else if swift && matches!(c, b'@' | b'#') && is_ident_start(at(1)) {
+        } else if ((swift && c == b'#') || ((swift || dart) && c == b'@')) && is_ident_start(at(1)) {
             // `@available(iOS 13, *)`, `#selector(…)` stay; only the word goes,
             // and for an attribute what it has in brackets.
             let mut j = word_end(i + 1);
@@ -364,8 +402,82 @@ fn reserved(lang: Language) -> &'static [&'static str] {
             "volatile",
             "while",
         ],
+        Language::Dart => &[
+            "abstract",
+            "as",
+            "assert",
+            "async",
+            "await",
+            "base",
+            "bool",
+            "break",
+            "case",
+            "catch",
+            "class",
+            "const",
+            "continue",
+            "covariant",
+            "default",
+            "deferred",
+            "do",
+            "double",
+            "dynamic",
+            "else",
+            "enum",
+            "export",
+            "extends",
+            "extension",
+            "external",
+            "factory",
+            "false",
+            "final",
+            "finally",
+            "for",
+            "get",
+            "hide",
+            "if",
+            "implements",
+            "import",
+            "in",
+            "int",
+            "interface",
+            "is",
+            "late",
+            "library",
+            "mixin",
+            "new",
+            "null",
+            "num",
+            "on",
+            "operator",
+            "part",
+            "required",
+            "rethrow",
+            "return",
+            "sealed",
+            "set",
+            "show",
+            "static",
+            "super",
+            "switch",
+            "sync",
+            "this",
+            "throw",
+            "true",
+            "try",
+            "typedef",
+            "var",
+            "void",
+            "when",
+            "while",
+            "with",
+            "yield",
+        ],
     }
 }
+
+/// What may stand before a Dart field's name besides its type.
+const DART_MODIFIERS: &[&str] = &["const", "covariant", "external", "final", "late", "static", "var"];
 
 enum Scope {
     /// The body of a type, an extension or a module: what is declared in it
@@ -515,6 +627,186 @@ impl<'a> Scan<'a> {
         out.extend(last.map(str::to_string));
         out.retain(|s| !reserved(self.lang).contains(&s.as_str()));
         out
+    }
+
+    /// The types a Dart class names after its own name, up to its body:
+    /// `extends A with B implements C, D`.
+    fn dart_supers(&self, mut i: usize) -> Vec<String> {
+        let mut out = Vec::new();
+        while let Some(t) = self.toks.get(i) {
+            match t.t {
+                T::Punct(b'{' | b';') => break,
+                T::Punct(b'<' | b'(') => {
+                    i = self.after_group(i);
+                    continue;
+                }
+                // `prefix.Type`: the last name is the type.
+                T::Ident if self.is(i + 1, b'.') => {}
+                T::Ident if !reserved(self.lang).contains(&self.text(i)) => out.push(self.text(i).to_string()),
+                _ => {}
+            }
+            i += 1;
+        }
+        out
+    }
+
+    /// The `{` or `=>` that a Dart function's body starts with, after the
+    /// bracket that closes its parameters at `open`, if that is what follows.
+    fn dart_body(&self, open: usize) -> Option<usize> {
+        let mut j = self.after_group(open);
+        // `async`, `async*`, `sync*`.
+        while self.ident(j).is_some_and(|w| matches!(w, "async" | "sync")) || self.is(j, b'*') {
+            j += 1;
+        }
+        let arrow = self.is(j, b'=') && self.is(j + 1, b'>') && self.toks[j].end == self.toks[j + 1].start;
+        // `: super(x)` of a constructor, `;` of what has no body here.
+        (arrow || self.is(j, b'{') || self.is(j, b':') || self.is(j, b';')).then_some(j)
+    }
+
+    /// What a Dart word at `i` declares. Returns where to go on when it
+    /// read further, as through a `typedef`.
+    fn dart_declaration(&mut self, i: usize, paren: i32) -> Option<usize> {
+        let word = self.text(i);
+        let outside = self.outside_code() && paren == 0;
+        let not_reserved = |w: &&str| !reserved(Language::Dart).contains(w);
+        let name = self.ident(i + 1).filter(not_reserved);
+        let prev = i.checked_sub(1).map(|p| self.toks[p]);
+        match word {
+            "class" | "mixin" | "enum" if name.is_some() => {
+                let mut after = i + 2;
+                if self.is(after, b'<') {
+                    after = self.after_group(after);
+                }
+                let kind = if word == "enum" { "enum" } else { "class" };
+                if outside {
+                    let supers = self.dart_supers(after);
+                    self.symbol(i + 1, kind, supers);
+                }
+                self.pending = Some(Scope::Type(name.unwrap_or("").to_string()));
+            }
+            // `extension type Id(int value)` is a type; `extension Names on
+            // String` adds to `String`.
+            "extension" => {
+                let (named, on) = match self.ident(i + 1) {
+                    Some("type") => (Some(i + 2), None),
+                    Some("on") => (None, Some(i + 2)),
+                    Some(_) => (Some(i + 1), (i + 2..self.toks.len()).find(|&k| self.ident(k) == Some("on"))),
+                    None => (None, None),
+                };
+                let named = named.filter(|k| self.ident(*k).is_some_and(|w| not_reserved(&w)));
+                if let (Some(at), true) = (named, outside) {
+                    self.symbol(at, "class", Vec::new());
+                }
+                let owner = on.and_then(|k| self.ident(k + 1)).or(named.map(|k| self.text(k)));
+                self.pending = Some(Scope::Type(owner.unwrap_or("").to_string()));
+            }
+            "typedef" if outside => {
+                let end = (i..self.toks.len()).find(|&k| self.is(k, b';')).unwrap_or(self.toks.len());
+                let at = if self.is(i + 2, b'=') || self.is(i + 2, b'<') {
+                    Some(i + 1)
+                } else {
+                    (i + 1..self.toks.len()).find(|&k| self.is(k, b'(') || self.is(k, b';')).map(|k| k - 1)
+                };
+                if let Some(at) = at.filter(|k| self.ident(*k).is_some_and(|w| not_reserved(&w))) {
+                    self.symbol(at, "typealias", Vec::new());
+                }
+                // What it is made of is only used.
+                for k in i + 1..end {
+                    if self.toks[k].t == T::Ident {
+                        self.usage(k, 0);
+                    }
+                }
+                return Some(end);
+            }
+            // `int get size =>` and `set size(int v) {`.
+            "get" | "set" if name.is_some() && !self.is(i + 2, b'.') => {
+                if outside {
+                    self.symbol(i + 1, if word == "get" { "property" } else { "fun" }, Vec::new());
+                } else {
+                    self.declared.insert(i + 1);
+                }
+                self.pending = Some(Scope::Code);
+            }
+            _ if not_reserved(&word) && !self.declared.contains(&i) => {
+                let mut open = i + 1;
+                if self.is(open, b'<') {
+                    open = self.after_group(open);
+                }
+                let class = match self.scopes.last() {
+                    Some(Scope::Type(name)) => name.as_str(),
+                    _ => "",
+                };
+                // `Name.named(…)` and `factory Name.empty()`: the class's own name.
+                if word == class && self.is(i + 1, b'.') && self.ident(i + 2).is_some() && outside {
+                    self.declared.insert(i);
+                    return None;
+                }
+                // What a declaration may follow: its type, or nothing.
+                let typed = prev.is_some_and(|p| match p.t {
+                    T::Ident => {
+                        let w = std::str::from_utf8(&self.b[p.start..p.end]).unwrap_or("");
+                        not_reserved(&w)
+                            || matches!(w, "void" | "dynamic" | "int" | "double" | "bool" | "num")
+                            || DART_MODIFIERS.contains(&w)
+                    }
+                    // Not the `>` of `=>`: what follows it is code.
+                    T::Punct(b'>') => self.b.get(p.start.wrapping_sub(1)) != Some(&b'='),
+                    T::Punct(c) => c == b'?' || (self.toks[i].first && matches!(c, b';' | b'}' | b'{')),
+                    T::At => false,
+                }) || prev.is_none();
+                if !typed || !outside {
+                    return None;
+                }
+                if self.is(open, b'(') {
+                    let body = self.dart_body(open)?;
+                    // A constructor: `Name(…)`, `const Name(…)`, `Name.named(…)`.
+                    let constructor = word == class || (self.is(i + 1, b'.') && word == class);
+                    if constructor || (self.is(body, b':') && word != class) {
+                        self.declared.insert(i);
+                    } else {
+                        self.symbol(i, "fun", Vec::new());
+                    }
+                    self.pending = Some(Scope::Code);
+                } else if self.is(i + 1, b';') || self.is(i + 1, b',') || {
+                    let eq = self.toks.get(i + 1).filter(|t| t.t == T::Punct(b'='));
+                    eq.is_some_and(|t| !matches!(self.b.get(t.end), Some(b'=' | b'>')))
+                } {
+                    // A field or a top-level variable, but not a parameter.
+                    let after_type = prev.is_some_and(|p| {
+                        matches!(p.t, T::Ident | T::Punct(b'?'))
+                            || (p.t == T::Punct(b'>') && self.b.get(p.start.wrapping_sub(1)) != Some(&b'='))
+                    });
+                    if after_type {
+                        self.symbol(i, "property", Vec::new());
+                    }
+                }
+            }
+            _ => {}
+        }
+        None
+    }
+
+    /// `import 'package:a/b.dart' show A, B;`: the names it shows.
+    fn dart_import(&mut self, i: usize) -> usize {
+        let mut j = i + 1;
+        let mut shown = false;
+        while let Some(t) = self.toks.get(j) {
+            match t.t {
+                T::Punct(b';') => break,
+                T::Ident => match self.text(j) {
+                    "show" => shown = true,
+                    "hide" => shown = false,
+                    "as" => {
+                        self.declared.insert(j + 1);
+                    }
+                    _ if shown => self.reference(j, RefKind::Import),
+                    _ => {}
+                },
+                _ => {}
+            }
+            j += 1;
+        }
+        j
     }
 
     /// The type an `impl` at `i` is for, read from its header.
@@ -740,7 +1032,9 @@ impl<'a> Scan<'a> {
             return;
         }
         let Some(first) = word.chars().next() else { return };
-        let upper = first.is_uppercase();
+        // `_Private` in Dart is still a type's name.
+        let upper = first.is_uppercase()
+            || (self.lang == Language::Dart && word.trim_start_matches('_').starts_with(char::is_uppercase));
         let prev = i.checked_sub(1).map(|p| self.toks[p].t);
         let called = self.is(i + 1, b'(');
         // `: Foo` and `-> Foo`, through what may stand before the name
@@ -758,7 +1052,8 @@ impl<'a> Scan<'a> {
             p -= 1;
         }
         let (lead, before) = (p.checked_sub(1).map(|q| self.toks[q].t), p.checked_sub(2).map(|q| self.toks[q].t));
-        let after_colon = lead == Some(T::Punct(b':')) && before != Some(T::Punct(b':'));
+        // In Dart a colon is a named argument's, not a type's.
+        let after_colon = lead == Some(T::Punct(b':')) && before != Some(T::Punct(b':')) && self.lang != Language::Dart;
         let after_arrow = lead == Some(T::Punct(b'>')) && before == Some(T::Punct(b'-'));
         let kind = match self.lang {
             Language::ObjC => {
@@ -823,7 +1118,7 @@ impl<'a> Scan<'a> {
     }
 
     fn run(mut self) -> FileIndex {
-        let mut square = 0i32;
+        let (mut square, mut paren) = (0i32, 0i32);
         let mut i = 0;
         while i < self.toks.len() {
             let tok = self.toks[i];
@@ -839,6 +1134,8 @@ impl<'a> Scan<'a> {
                 T::Punct(b';') => self.pending = None,
                 T::Punct(b'[') => square += 1,
                 T::Punct(b']') => square -= 1,
+                T::Punct(b'(') => paren += 1,
+                T::Punct(b')') => paren -= 1,
                 T::Punct(b'-' | b'+') if self.lang == Language::ObjC => self.objc_function(i),
                 T::Punct(_) => {}
                 T::At => self.objc_word(i),
@@ -864,6 +1161,28 @@ impl<'a> Scan<'a> {
                             self.swift_declaration(i)
                         }
                         Language::ObjC => self.objc_function(i),
+                        Language::Dart if matches!(word, "import" | "export") && tok.first => {
+                            i = self.dart_import(i);
+                            continue;
+                        }
+                        Language::Dart if !member => {
+                            if let Some(next) = self.dart_declaration(i, paren) {
+                                i = next;
+                                continue;
+                            }
+                        }
+                        // `Name.named(…)` in its class: a constructor.
+                        Language::Dart
+                            if self.outside_code()
+                                && paren == 0
+                                && matches!(self.scopes.last(), Some(Scope::Type(c)) if i >= 2 && self.text(i - 2) == c.as_str())
+                                && self.is(i + 1, b'(')
+                                && self.dart_body(i + 1).is_some() =>
+                        {
+                            self.declared.insert(i);
+                            self.declared.insert(i - 2);
+                            self.pending = Some(Scope::Code);
+                        }
                         _ => {}
                     }
                     self.usage(i, square);

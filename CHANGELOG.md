@@ -9,6 +9,20 @@ the notes on the GitHub release page.
 
 ### Added
 
+- Dart files are indexed, for Flutter: classes, mixins, enums, extensions,
+  functions, getters and fields are found by name, and find usages, file
+  structure and implementations work in them.
+- Dart and YAML (`pubspec.yaml`) are coloured, and ⌘/ comments a line in them.
+- Names are suggested as you type in Dart, Rust and Swift files too: those of
+  the file, keywords, and the project's declarations in the same language.
+  Picking one adds no import there.
+- A Changes and History window (Git → Changes and History, or ⌘0), for the
+  local repository only. Changes shows each changed file side by side with
+  the last commit, commits the ticked files, and discards a file's changes
+  into the Trash. History shows each commit's files and squashes the newest
+  commits into one, leaving the files on disk alone. A commit or a squash
+  can be undone from the bar that follows it.
+
 ### Changed
 
 ### Fixed

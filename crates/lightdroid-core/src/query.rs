@@ -213,11 +213,12 @@ impl Index {
         self.symbols(&clauses.join(" AND "), args, limit)
     }
 
-    /// Top-level Kotlin and Java declarations whose name starts with `prefix`, whichever
+    /// Top-level declarations whose name starts with `prefix`, whichever
     /// case its first letter is in, in name order: what can be written at
-    /// that point of a file and imported. Members and nested types are left
-    /// out, as they are reached through their owner.
-    pub fn names_starting(&self, prefix: &str, limit: usize) -> Result<Vec<SymbolHit>> {
+    /// that point of a file and imported, in files with one of the
+    /// `extensions`. Members and nested types are left out, as they are
+    /// reached through their owner.
+    pub fn names_starting(&self, prefix: &str, extensions: &[&str], limit: usize) -> Result<Vec<SymbolHit>> {
         let Some(first) = prefix.chars().next() else { return Ok(Vec::new()) };
         let rest = &prefix[first.len_utf8()..];
         let mut spellings: Vec<String> =
@@ -225,10 +226,20 @@ impl Index {
         spellings.dedup();
         // A range of the name index, read in order, so that a prefix a large
         // share of the names have stops at enough of them.
+        // Only letters: they go into the query as they are.
+        let files: Vec<String> = extensions
+            .iter()
+            .filter(|e| !e.is_empty() && e.chars().all(|c| c.is_ascii_alphanumeric()))
+            .map(|e| format!("f.path LIKE '%.{e}'"))
+            .collect();
+        if files.is_empty() {
+            return Ok(Vec::new());
+        }
+        let files = format!("({})", files.join(" OR "));
         let sql = format!(
             "SELECT {SYMBOL_COLS} FROM symbols s INDEXED BY symbols_owner JOIN files f ON f.id = s.file_id \
              WHERE s.name >= ?1 AND s.name < ?2 AND s.container = '' \
-             AND (f.path LIKE '%.kt' OR f.path LIKE '%.java') ORDER BY s.name LIMIT {limit}"
+             AND {files} ORDER BY s.name LIMIT {limit}"
         );
         let mut stmt = self.conn.prepare(&sql)?;
         let mut hits = Vec::new();

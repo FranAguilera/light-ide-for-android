@@ -247,7 +247,7 @@ fn xml_colours() {
 
 #[test]
 fn keyword_tables_are_sorted() {
-    for table in [KOTLIN, JAVA, GROOVY, more::RUST, more::SWIFT, more::OBJC, more::SHELL, more::STARLARK] {
+    for table in [KOTLIN, JAVA, GROOVY, more::RUST, more::SWIFT, more::OBJC, more::SHELL, more::STARLARK, more::DART] {
         assert!(table.windows(2).all(|w| w[0] < w[1]));
     }
 }
@@ -295,7 +295,7 @@ fn section(job: &LayoutJob, word: &str) -> Option<Color32> {
         .map(|s| s.format.color)
 }
 
-const ALL: [Syntax; 13] = [
+const ALL: [Syntax; 15] = [
     Syntax::Kotlin,
     Syntax::Java,
     Syntax::Groovy,
@@ -308,6 +308,8 @@ const ALL: [Syntax; 13] = [
     Syntax::Starlark,
     Syntax::Json,
     Syntax::Toml,
+    Syntax::Dart,
+    Syntax::Yaml,
     Syntax::Plain,
 ];
 

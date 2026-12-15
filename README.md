@@ -44,24 +44,28 @@ second, so the app itself moves more smoothly than it does here.
 - Install and start the app on a device or emulator, run the tests of a file
   or of a whole folder, and read Logcat with filters like `tag:`, `package:`
   and `is:crash`.
-- Compare a file, or the whole project, with a local branch or commit. It
-  only reads git: it never fetches, pushes or commits.
+- Compare a file, or the whole project, with a local branch or commit.
+- Commit, look through the history and squash commits in a window of its
+  own (⌘0), for the repository on your Mac only: it never fetches, pulls or
+  pushes.
 - Red underlines in Kotlin and Java files: brackets without a partner and
   other broken syntax as you type, and the compiler's errors from the last
   build on the names they are about.
 - Names are suggested as you type in Kotlin and Java files (experimental):
   those of the file, keywords and the project's classes and top-level
-  functions, with the import added.
-- Rust, Swift and Objective-C files are indexed too, more lightly: go to a
-  type or a function by name, find usages, file structure. This is for the
-  iOS and native code that sits beside the Android code in a shared
-  repository.
+  functions, with the import added. Dart, Rust and Swift files get the same
+  list from their own language's files, without the import.
+- Rust, Swift, Objective-C and Dart files are indexed too, more lightly: go
+  to a type or a function by name, find usages, file structure. This is for
+  the iOS, Flutter and native code that sits beside the Android code in a
+  shared repository.
 - Bazel files are indexed: ⌘B on a label such as `//app:lib` opens the target
   in its `BUILD` file, on a macro or a rule its `.bzl` file, and find usages
   lists the labels that name a target.
 - Version catalogs: ⌘B on `libs.androidx.core` opens its line in
   `libs.versions.toml`, and from there the version it refers to.
-- All of these are coloured, and so are shell scripts, JSON, TOML and HTML.
+- All of these are coloured, and so are shell scripts, JSON, TOML, YAML
+  (`pubspec.yaml`) and HTML.
 - PNG files, vector drawables and SVG files are shown as pictures.
 - Three colour themes, and the editor colour scheme you use in Android Studio
   can be imported.
@@ -85,7 +89,8 @@ For an exact answer, Android Studio is still the tool. [What it gets wrong](#wha
 ## How it works
 
 Every `.kt` and `.java` file is parsed with tree-sitter into a local SQLite
-file. Rust, Swift and Objective-C files (`.rs`, `.swift`, `.m`, `.mm`) go
+file. Rust, Swift, Objective-C and Dart files (`.rs`, `.swift`, `.m`, `.mm`,
+`.dart`) go
 into the same index through a small scanner of their own, written for this
 project, which reads declarations and usages from the words of the file.
 Bazel's files (`BUILD`, `.bzl`, `MODULE.bazel`) have another such reader.
@@ -106,9 +111,9 @@ not have to take any of it on trust.
 | Network | Opens no connections: no telemetry, no update checks, no accounts, no AI service. It never starts a browser, and the library that could is left out of the build: a web link clicked in a Markdown file is copied to the clipboard. | `grep -rn "std::net" crates` finds nothing, and `cargo tree --target aarch64-apple-darwin` lists no HTTP, TLS, socket or browser-launching library. Or watch the app in a network monitor. |
 | Your code | Read, indexed and searched on your Mac only. The index is a SQLite file in `.lightdroid/` inside the project, which git ignores and which is safe to delete. | `git status` in your project after a session shows only your own edits. |
 | Files it writes | Only what you edit, that index, and its settings in the usual per-user application folder, with a copy of any colour scheme you import. Paths taken from the index are refused unless they stay inside the project. | Search the code for `in_project`. |
-| Programs it starts | The project's `./gradlew` (or the command you configured) for Install and Test; `adb`, `emulator` and `aapt2` from the Android SDK; `git` to read committed files, branches and what is ignored, never to fetch or push; macOS `open` for Reveal in Finder, Open in Terminal and Open in Android Studio. | Search the code for `Command::new`. |
+| Programs it starts | The project's `./gradlew` (or the command you configured) for Install and Test; `adb`, `emulator` and `aapt2` from the Android SDK; `git` to read committed files, branches and what is ignored, and to commit, discard and squash when you ask in the Changes and History window, never to fetch, pull or push; macOS `open` for Reveal in Finder, Open in Terminal and Open in Android Studio. | Search the code for `Command::new`. |
 | Files it reads outside the project | Only when you open **Import Colour Scheme…**: the names of the colour scheme files in the settings folders of Android Studio and IntelliJ IDEA, and the one you pick. | Search the code for `schemes_in_ides`. |
-| Git | Local only. Branches and commits are compared as they are on this Mac; remote branches are not listed. | |
+| Git | Local only. Branches and commits are compared as they are on this Mac; remote branches are not listed. Commits that a remote branch on this Mac already has are never squashed. | |
 | Supply chain | You build it yourself from source. Every dependency is pinned by version and checksum in `Cargo.lock`, and checked against the [RustSec advisory database](https://rustsec.org) on every pull request and every merge to `main`. The same check also runs once a week, to catch advisories published when nothing changed. | The **Dependency audit** badge at the top, or `cargo audit` locally. |
 | Releases | A release is the tagged source and its notes; no built app is attached. With it come the source as an archive, the list of every dependency (an SPDX SBOM), their SHA-256 checksums, and GitHub's signed statement that the archive was made by this repository's release workflow. The release build, which proves the tag compiles, downloads its dependencies first and then compiles with the network refused. | [Checking that a build was not tampered with](#checking-that-a-build-was-not-tampered-with) |
 | Updates | None are downloaded. You update by pulling the repository and running `./install.sh`, or with `brew upgrade`. | |
@@ -225,6 +230,7 @@ Then `lightdroid path/to/android/repo`. `brew upgrade lightdroid` updates it.
 | ⌃⇧R | Run the tests in the open test file |
 | ⌘F2 | Stop the build |
 | ⌘1 / ⌘3 / ⌘4 / ⌘6 | Project / Find / Build / Logcat panel |
+| ⌘0 | Changes and History window |
 | ⇧Esc | Hide the bottom panel |
 | ⌘ + scroll wheel (or pinch) | Text size, of the code or of the bottom panel, whichever the pointer is over |
 | ⌘S | Save (closing a tab or quitting also saves) |
@@ -304,12 +310,24 @@ In the editor:
   (a commit id, a tag, `HEAD~2`). **Compare Project with Branch or Commit**
   lists every file that differs in the Project panel, and Previous File /
   Next File step through them.
+- **Git → Changes and History** (⌘0) opens a window beside the editor.
+  **Changes** lists what differs from the last commit, each file side by side
+  with how the last commit has it. Tick the files, write a summary and
+  commit; Undo in the bar that follows puts the commit back into changes.
+  Right-click a file to discard its changes: your version goes to the Trash.
+  **History** lists the commits, with the files each one changed. ⇧-click
+  to pick the newest few and squash them into one: the files on disk and
+  anything staged are left alone, and Undo brings the commits back. Double-
+  click a line of a changed file to open it there in the editor. The lists
+  update on their own when files change, or when git is used elsewhere (a
+  commit, a checkout, staging in a terminal); git runs in the background,
+  so a large repository does not stop the window.
 - Resting the pointer on a name shows its declaration, and for a drawable its
   picture.
 
 The keys follow Android Studio's macOS keymap. Kotlin, Java, Gradle, XML,
-Rust, Swift, Objective-C, Bazel, shell scripts, JSON, TOML and HTML are
-coloured. Code is set in JetBrains Mono and the interface in Inter when they
+Rust, Swift, Objective-C, Dart, Bazel, shell scripts, JSON, TOML, YAML and
+HTML are coloured. Code is set in JetBrains Mono and the interface in Inter when they
 are on the Mac (Android Studio ships both), otherwise in the system fonts.
 Ligatures are off, so `!=`, `>=` and `->` show as typed.
 
@@ -481,7 +499,7 @@ Matching is by simple name, not by resolved type:
 - Module names come from directories. Where Gradle project paths differ, the
   nearest module with a matching name ending is used.
 
-Rust, Swift and Objective-C get less than Kotlin and Java do:
+Rust, Swift, Objective-C and Dart get less than Kotlin and Java do:
 
 - Types, functions, methods, constants and properties are found by name;
   fields of a Rust struct, enum cases and what is declared inside a function
@@ -489,12 +507,16 @@ Rust, Swift and Objective-C get less than Kotlin and Java do:
 - "Implementations" knows a Swift type's protocols and an Objective-C class's
   superclass, and a Rust trait's supertraits, but not which Rust types
   `impl` a trait.
+- In Dart, constructors and enum values are not listed as declarations, and
+  a name is matched only within Dart files: a platform channel's Kotlin side
+  is not linked to its Dart side.
 - Objective-C headers (`.h`) are coloured but not indexed: in an Android
   repository most `.h` files are C or C++. A class is found at its
   `@implementation`.
-- No red underlines and no name suggestions in these languages, and colours
+- No red underlines. Name suggestions add no import (Dart imports a file,
+  Rust a path, Swift a module), and Objective-C gets none. Colours
   do not tell a parameter from a local.
-- Shell scripts, JSON, TOML and HTML are coloured only; inside `<script>` and
+- Shell scripts, JSON, TOML, YAML and HTML are coloured only; inside `<script>` and
   `<style>` the text is left plain.
 
 Bazel's files are read, never run:
@@ -504,6 +526,14 @@ Bazel's files are read, never run:
 - Labels into other repositories (`@maven//:gson`) are not followed.
 - A label inside a longer text, as in `$(location :lib)`, is neither listed
   by find usages nor changed by a rename.
+
+The Changes and History window does the everyday local steps only:
+
+- A file is committed whole: single lines or hunks cannot be picked.
+- Only the newest commits of the branch can be squashed, and only a straight
+  run of them with no merge in it.
+- No switching branches, stash, merge, rebase or amend; use git or another
+  tool for those. Renamed files show as one deleted and one added.
 
 Use Android Studio when you need exact, type-checked answers; use Light IDE for
 Android when you need them fast.

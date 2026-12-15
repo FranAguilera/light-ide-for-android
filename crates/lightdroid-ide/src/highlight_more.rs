@@ -1,5 +1,5 @@
-//! Rust, Swift, Objective-C, shell scripts, Bazel files, JSON, TOML and HTML:
-//! lighter colouring than Kotlin and Java get. Comments, strings, numbers, keywords, names that
+//! Rust, Swift, Objective-C, Dart, shell scripts, Bazel files, JSON, TOML,
+//! YAML and HTML: lighter colouring than Kotlin and Java get. Comments, strings, numbers, keywords, names that
 //! are called and names that start with a capital; nothing is followed
 //! through scopes.
 
@@ -143,6 +143,74 @@ pub(super) const SHELL: &[&str] = &[
     "trap", "unset", "until", "while",
 ];
 
+pub(super) const DART: &[&str] = &[
+    "abstract",
+    "as",
+    "assert",
+    "async",
+    "await",
+    "base",
+    "break",
+    "case",
+    "catch",
+    "class",
+    "const",
+    "continue",
+    "covariant",
+    "default",
+    "deferred",
+    "do",
+    "dynamic",
+    "else",
+    "enum",
+    "export",
+    "extends",
+    "extension",
+    "external",
+    "factory",
+    "false",
+    "final",
+    "finally",
+    "for",
+    "get",
+    "hide",
+    "if",
+    "implements",
+    "import",
+    "in",
+    "interface",
+    "is",
+    "late",
+    "library",
+    "mixin",
+    "new",
+    "null",
+    "on",
+    "operator",
+    "part",
+    "required",
+    "rethrow",
+    "return",
+    "sealed",
+    "set",
+    "show",
+    "static",
+    "super",
+    "switch",
+    "sync",
+    "this",
+    "throw",
+    "true",
+    "try",
+    "typedef",
+    "var",
+    "void",
+    "when",
+    "while",
+    "with",
+    "yield",
+];
+
 pub(super) const STARLARK: &[&str] = &[
     "False", "None", "True", "and", "break", "continue", "def", "elif", "else", "for", "if", "in", "lambda", "load",
     "not", "or", "pass", "return",
@@ -169,11 +237,49 @@ fn starlark_string_end(text: &str, i: usize) -> Option<usize> {
     Some(b.len())
 }
 
+/// The end of a Dart string at `i`: `'…'`, `"…"`, three of either quote, with
+/// an `r` in front or not. A `${ … }` in it is stepped over, quotes and all.
+fn dart_string_end(b: &[u8], i: usize) -> usize {
+    let raw = b[i] == b'r';
+    let open = i + usize::from(raw);
+    let quote = b[open];
+    let long = b[open..].starts_with(&[quote; 3]);
+    let mut j = open + if long { 3 } else { 1 };
+    let mut depth = 0;
+    while j < b.len() {
+        match b[j] {
+            b'\\' if !raw => j += 1,
+            b'$' if !raw && b.get(j + 1) == Some(&b'{') => {
+                depth += 1;
+                j += 1;
+            }
+            b'{' if depth > 0 => depth += 1,
+            b'}' if depth > 0 => depth -= 1,
+            b'\'' | b'"' if depth > 0 => j = dart_string_end(b, j) - 1,
+            b'\n' if !long && depth == 0 => return j,
+            c if c == quote && depth == 0 && (!long || b[j..].starts_with(&[quote; 3])) => {
+                return j + if long { 3 } else { 1 };
+            }
+            _ => {}
+        }
+        j += 1;
+    }
+    b.len()
+}
+
 /// Whether the language is one of those coloured here, HTML aside.
 pub(super) fn covers(syntax: Syntax) -> bool {
     matches!(
         syntax,
-        Syntax::Rust | Syntax::Swift | Syntax::ObjC | Syntax::Shell | Syntax::Starlark | Syntax::Json | Syntax::Toml
+        Syntax::Rust
+            | Syntax::Swift
+            | Syntax::ObjC
+            | Syntax::Shell
+            | Syntax::Starlark
+            | Syntax::Json
+            | Syntax::Toml
+            | Syntax::Dart
+            | Syntax::Yaml
     )
 }
 
@@ -186,6 +292,8 @@ pub(super) fn keywords(syntax: Syntax) -> &'static [&'static str] {
         Syntax::Starlark => STARLARK,
         Syntax::Json => &["false", "null", "true"],
         Syntax::Toml => &["false", "true"],
+        Syntax::Dart => DART,
+        Syntax::Yaml => &["false", "null", "true"],
         _ => &[],
     }
 }
@@ -287,6 +395,7 @@ pub(super) fn lex(text: &str, syntax: Syntax) -> Vec<Tok> {
     let (rust, swift, objc, shell) =
         (syntax == Syntax::Rust, syntax == Syntax::Swift, syntax == Syntax::ObjC, syntax == Syntax::Shell);
     let (starlark, toml) = (syntax == Syntax::Starlark, syntax == Syntax::Toml);
+    let (dart, yaml) = (syntax == Syntax::Dart, syntax == Syntax::Yaml);
     // How many brackets of TOML values are open here.
     let mut nested = 0usize;
     let mut toks: Vec<Tok> = Vec::new();
@@ -339,6 +448,17 @@ pub(super) fn lex(text: &str, syntax: Syntax) -> Vec<Tok> {
             } else {
                 (Kind::Punct(c), i + 1)
             }
+        } else if yaml && c == b'#' && (i == 0 || b[i - 1].is_ascii_whitespace()) {
+            (Kind::Comment, text[i..].find('\n').map_or(n, |p| i + p))
+        } else if yaml && matches!(c, b'"' | b'\'') {
+            (Kind::Str, line_string_end(b, i, false))
+        } else if yaml && (is_ident(c) || (c == b'-' && is_ident(at(1)))) {
+            // A key or a plain value: `flutter_test`, `sdk`, `^1.2.3`.
+            let end = (i..n).find(|&j| !is_ident(b[j]) && !matches!(b[j], b'-' | b'.' | b'/')).unwrap_or(n);
+            let number = c.is_ascii_digit() && text[i..end].bytes().all(|d| d.is_ascii_digit() || d == b'.');
+            (if number { Kind::Num } else { Kind::Ident }, end)
+        } else if dart && (matches!(c, b'\'' | b'"') || (c == b'r' && matches!(at(1), b'\'' | b'"'))) {
+            (Kind::Str, dart_string_end(b, i))
         } else if toml && c == b'[' && nested == 0 && matches!(toks.last().map(|t| t.kind), None | Some(Kind::Newline))
         {
             // `[versions]`: a section.
@@ -356,7 +476,7 @@ pub(super) fn lex(text: &str, syntax: Syntax) -> Vec<Tok> {
         } else if !starlark && !toml && c == b'/' && at(1) == b'/' {
             (Kind::Comment, text[i..].find('\n').map_or(n, |p| i + p))
         } else if !starlark && !toml && c == b'/' && at(1) == b'*' {
-            (Kind::Comment, block_comment_end(text, i, rust || swift))
+            (Kind::Comment, block_comment_end(text, i, rust || swift || dart))
         } else if rust && matches!(c, b'r' | b'b') && raw_string_end(text, i).is_some() {
             (Kind::Str, raw_string_end(text, i).unwrap_or(n))
         } else if rust && c == b'b' && matches!(at(1), b'"' | b'\'') {
@@ -403,7 +523,7 @@ pub(super) fn lex(text: &str, syntax: Syntax) -> Vec<Tok> {
         } else if objc && c == b'<' && preprocessor_include(text, &toks) {
             // `#import <UIKit/UIKit.h>`.
             (Kind::Str, text[i..].find(['>', '\n']).map_or(n, |p| i + p + 1))
-        } else if (swift || objc) && matches!(c, b'@' | b'#') && is_ident_start(at(1)) {
+        } else if ((swift || objc) && matches!(c, b'@' | b'#') || (dart && c == b'@')) && is_ident_start(at(1)) {
             (Kind::Annot, word_end(i + 1))
         } else if c.is_ascii_digit() {
             let mut j = i + 1;
@@ -456,6 +576,17 @@ pub(super) fn colour(text: &str, toks: &[Tok], syntax: Syntax) -> Vec<Option<Col
         let word = &text[tok.start..tok.end];
         let colour = match tok.kind {
             Kind::Comment => Some(theme().comment),
+            // `dependencies:` and `flutter:`.
+            Kind::Ident | Kind::Str if syntax == Syntax::Yaml && punct(next, b':') => Some(theme().property),
+            Kind::Ident | Kind::Str if syntax == Syntax::Yaml => {
+                if keywords(syntax).contains(&word) {
+                    Some(theme().keyword)
+                } else if tok.kind == Kind::Str {
+                    Some(theme().string)
+                } else {
+                    None
+                }
+            }
             // `core`, `version.ref` and `"a b"` before an `=`.
             Kind::Ident | Kind::Num | Kind::Str
                 if syntax == Syntax::Toml && (punct(next, b'=') || (tok.kind != Kind::Num && punct(next, b'.'))) =>

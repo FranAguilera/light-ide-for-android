@@ -54,6 +54,7 @@ pub const MENUS: &[(&str, &[(&str, &str)])] = &[
             ("tool_find", "Find"),
             ("tool_build", "Build"),
             ("tool_logcat", "Logcat"),
+            ("tool_git", "Changes and History"),
             ("", ""),
             ("recent", "Recent Files"),
             ("structure", "File Structure"),
@@ -81,6 +82,8 @@ pub const MENUS: &[(&str, &[(&str, &str)])] = &[
     (
         "Git",
         &[
+            ("git_window", "Changes and History"),
+            ("", ""),
             ("compare", "Compare File with Branch or Commit…"),
             ("compare_project", "Compare Project with Branch or Commit…"),
         ],

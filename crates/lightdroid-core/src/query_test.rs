@@ -822,7 +822,11 @@ fn fuzz_incremental_index_answers_like_a_full_index() {
 fn names_starting_finds_top_level_declarations_by_prefix() {
     let (_p, idx) = indexed("names-starting");
     let all = |prefix: &str| -> Vec<String> {
-        idx.names_starting(prefix, 50).unwrap().iter().map(|h| format!("{} {}", h.kind, h.name)).collect()
+        idx.names_starting(prefix, &["kt", "java"], 50)
+            .unwrap()
+            .iter()
+            .map(|h| format!("{} {}", h.kind, h.name))
+            .collect()
     };
     let payment = all("Pay");
     assert!(!payment.is_empty(), "the sample has names that start with Pay");
@@ -851,8 +855,17 @@ fn names_starting_leaves_out_members_and_stops_at_the_limit() {
     p.index();
     let idx = p.open();
     let names = |limit| -> Vec<String> {
-        idx.names_starting("load", limit).unwrap().iter().map(|h| format!("{}.{}", h.package, h.name)).collect()
+        idx.names_starting("load", &["kt", "java"], limit)
+            .unwrap()
+            .iter()
+            .map(|h| format!("{}.{}", h.package, h.name))
+            .collect()
     };
     assert_eq!(names(50), ["b.LoadJava", "a.Loader", "a.loadAll", "a.loaded"]);
     assert_eq!(names(1), ["b.LoadJava", "a.loadAll"], "the limit is for each spelling");
+    p.write("app/lib/loader.dart", "class LoadDart {}\nvoid loadAllDart() {}\n");
+    p.index();
+    let idx = p.open();
+    let dart: Vec<String> = idx.names_starting("load", &["dart"], 50).unwrap().iter().map(|h| h.name.clone()).collect();
+    assert_eq!(dart, ["LoadDart", "loadAllDart"], "Dart files only");
 }
