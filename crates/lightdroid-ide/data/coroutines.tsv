@@ -1,0 +1,319 @@
+# Generated from the public sources of these libraries: do not edit by hand.
+# Public declarations, one per line: name, kind, package, receiver (for
+# an extension), library, the class it is a member of (empty at the top
+# level), its type (what a function returns or a property holds, or for
+# a class what it extends), and the versions it is in (empty for all).
+#family	coroutines	Coroutines	1.7.3 1.8.1 1.9.0 1.10.2 1.11.0
+#library	coroutines	coroutines
+ATOMIC	enum entry	kotlinx.coroutines		coroutines	CoroutineStart		
+AbstractFlow	class	kotlinx.coroutines.flow		coroutines		CancellableFlow Flow	
+BufferOverflow	enum	kotlinx.coroutines.channels		coroutines			
+CancellableContinuation	interface	kotlinx.coroutines		coroutines		Continuation	
+CancellationException	class	kotlinx.coroutines		coroutines		IllegalStateException	
+CancellationException	fun	kotlinx.coroutines		coroutines		CancellationException	
+ChannelResult	class	kotlinx.coroutines.channels		coroutines			
+CloseableCoroutineDispatcher	class	kotlinx.coroutines		coroutines		AutoCloseable CoroutineDispatcher	
+CompletableDeferred	fun	kotlinx.coroutines		coroutines		CompletableDeferred	
+CompletableDeferred	interface	kotlinx.coroutines		coroutines		Deferred	
+CompletableJob	interface	kotlinx.coroutines		coroutines		Job	
+CompletionHandler	typealias	kotlinx.coroutines		coroutines			
+CopyableThrowable	interface	kotlinx.coroutines		coroutines			
+CoroutineDispatcher	class	kotlinx.coroutines		coroutines		AbstractCoroutineContextElement ContinuationInterceptor	
+CoroutineExceptionHandler	fun	kotlinx.coroutines		coroutines		CoroutineExceptionHandler	
+CoroutineExceptionHandler	interface	kotlinx.coroutines		coroutines		Element	
+CoroutineName	class	kotlinx.coroutines		coroutines		AbstractCoroutineContextElement	
+CoroutineScope	fun	kotlinx.coroutines		coroutines		CoroutineScope	
+CoroutineScope	interface	kotlinx.coroutines		coroutines			
+CoroutineStart	enum	kotlinx.coroutines		coroutines			
+DEFAULT	enum entry	kotlinx.coroutines		coroutines	CoroutineStart		
+DEFAULT_CONCURRENCY	property	kotlinx.coroutines.flow		coroutines		Int	
+DEFAULT_CONCURRENCY_PROPERTY_NAME	property	kotlinx.coroutines.flow		coroutines		String	
+DROP_LATEST	enum entry	kotlinx.coroutines.channels		coroutines	BufferOverflow		
+DROP_OLDEST	enum entry	kotlinx.coroutines.channels		coroutines	BufferOverflow		
+Default	property	kotlinx.coroutines		coroutines	Dispatchers	CoroutineDispatcher	
+Deferred	interface	kotlinx.coroutines		coroutines		Job	
+DelicateCoroutinesApi	annotation	kotlinx.coroutines		coroutines			-1.8.1
+Dispatchers	object	kotlinx.coroutines		coroutines			
+DisposableHandle	interface	kotlinx.coroutines		coroutines			
+Eagerly	property	kotlinx.coroutines.flow		coroutines	SharingStarted	SharingStarted	
+ExperimentalCoroutinesApi	annotation	kotlinx.coroutines		coroutines			-1.8.1
+Flow	interface	kotlinx.coroutines.flow		coroutines			
+FlowCollector	interface	kotlinx.coroutines.flow		coroutines			
+FlowPreview	annotation	kotlinx.coroutines		coroutines			-1.8.1
+GlobalScope	object	kotlinx.coroutines		coroutines		CoroutineScope	
+IO	property	kotlinx.coroutines	Dispatchers	coroutines		CoroutineDispatcher	
+InternalCoroutinesApi	annotation	kotlinx.coroutines		coroutines			-1.8.1
+InternalForInheritanceCoroutinesApi	annotation	kotlinx.coroutines		coroutines			1.9.0+
+Job	fun	kotlinx.coroutines		coroutines		CompletableJob	
+Job	interface	kotlinx.coroutines		coroutines		Element	
+LAZY	enum entry	kotlinx.coroutines		coroutines	CoroutineStart		
+Lazily	property	kotlinx.coroutines.flow		coroutines	SharingStarted	SharingStarted	
+Main	property	kotlinx.coroutines		coroutines	Dispatchers	MainCoroutineDispatcher	
+MainCoroutineDispatcher	class	kotlinx.coroutines		coroutines		CoroutineDispatcher	
+MainScope	fun	kotlinx.coroutines		coroutines		CoroutineScope	
+MutableSharedFlow	fun	kotlinx.coroutines.flow		coroutines		MutableSharedFlow	
+MutableSharedFlow	interface	kotlinx.coroutines.flow		coroutines		FlowCollector SharedFlow	
+MutableStateFlow	fun	kotlinx.coroutines.flow		coroutines		MutableStateFlow	
+MutableStateFlow	interface	kotlinx.coroutines.flow		coroutines		MutableSharedFlow StateFlow	
+Mutex	fun	kotlinx.coroutines.sync		coroutines		Mutex	
+Mutex	interface	kotlinx.coroutines.sync		coroutines			
+NonCancellable	object	kotlinx.coroutines		coroutines		AbstractCoroutineContextElement Job	
+ObsoleteCoroutinesApi	annotation	kotlinx.coroutines		coroutines			-1.8.1
+ProducerScope	interface	kotlinx.coroutines.channels		coroutines		CoroutineScope SendChannel	
+ReceiveChannel	interface	kotlinx.coroutines.channels		coroutines			
+Runnable	fun	kotlinx.coroutines		coroutines		Runnable	-1.9.0
+Runnable	interface	kotlinx.coroutines		coroutines			
+START	enum entry	kotlinx.coroutines.flow		coroutines	SharingCommand		
+STOP	enum entry	kotlinx.coroutines.flow		coroutines	SharingCommand		
+STOP_AND_RESET_REPLAY_CACHE	enum entry	kotlinx.coroutines.flow		coroutines	SharingCommand		
+SUSPEND	enum entry	kotlinx.coroutines.channels		coroutines	BufferOverflow		
+SelectBuilder	interface	kotlinx.coroutines.selects		coroutines			
+SelectClause0	interface	kotlinx.coroutines.selects		coroutines		SelectClause	
+SelectClause1	interface	kotlinx.coroutines.selects		coroutines		SelectClause	
+SelectClause2	interface	kotlinx.coroutines.selects		coroutines		SelectClause	
+Semaphore	fun	kotlinx.coroutines.sync		coroutines		Semaphore	
+Semaphore	interface	kotlinx.coroutines.sync		coroutines			
+SendChannel	interface	kotlinx.coroutines.channels		coroutines			
+SharedFlow	interface	kotlinx.coroutines.flow		coroutines		Flow	
+SharingCommand	enum	kotlinx.coroutines.flow		coroutines			
+SharingStarted	interface	kotlinx.coroutines.flow		coroutines			
+StateFlow	interface	kotlinx.coroutines.flow		coroutines		SharedFlow	
+SupervisorJob	fun	kotlinx.coroutines		coroutines		CompletableJob	
+TimeoutCancellationException	class	kotlinx.coroutines		coroutines		CancellationException CopyableThrowable	
+UNDISPATCHED	enum entry	kotlinx.coroutines		coroutines	CoroutineStart		
+Unconfined	property	kotlinx.coroutines		coroutines	Dispatchers	CoroutineDispatcher	
+WhileSubscribed	fun	kotlinx.coroutines.flow		coroutines	SharingStarted	SharingStarted	
+WhileSubscribed	fun	kotlinx.coroutines.flow	SharingStarted.Companion	coroutines		SharingStarted	
+acquire	fun	kotlinx.coroutines.sync		coroutines			
+acquire	fun	kotlinx.coroutines.sync		coroutines	Semaphore		
+all	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Boolean	1.10.2+
+any	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Boolean	1.10.2+
+asDeferred	fun	kotlinx.coroutines	CompletableDeferred<T>	coroutines		Deferred	1.11.0
+asFlow	fun	kotlinx.coroutines.flow	(() -> T)	coroutines		Flow	
+asFlow	fun	kotlinx.coroutines.flow	(suspend () -> T)	coroutines		Flow	
+asFlow	fun	kotlinx.coroutines.flow	Array<T>	coroutines		Flow	
+asFlow	fun	kotlinx.coroutines.flow	IntArray	coroutines		Flow	
+asFlow	fun	kotlinx.coroutines.flow	IntRange	coroutines		Flow	
+asFlow	fun	kotlinx.coroutines.flow	Iterable<T>	coroutines		Flow	
+asFlow	fun	kotlinx.coroutines.flow	Iterator<T>	coroutines		Flow	
+asFlow	fun	kotlinx.coroutines.flow	LongArray	coroutines		Flow	
+asFlow	fun	kotlinx.coroutines.flow	LongRange	coroutines		Flow	
+asFlow	fun	kotlinx.coroutines.flow	Sequence<T>	coroutines		Flow	
+asFlow	fun	kotlinx.coroutines.flow	SharedFlow<T>	coroutines		Flow	1.11.0
+asSharedFlow	fun	kotlinx.coroutines.flow	MutableSharedFlow<T>	coroutines		SharedFlow	
+asStateFlow	fun	kotlinx.coroutines.flow	MutableStateFlow<T>	coroutines		StateFlow	
+associateBy	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Map	1.11.0
+associateByTo	fun	kotlinx.coroutines.flow	Flow<T>	coroutines			1.11.0
+associateTo	fun	kotlinx.coroutines.flow	Flow<T>	coroutines			1.11.0
+associateWith	fun	kotlinx.coroutines.flow	Flow<K>	coroutines		Map	1.11.0
+associateWithTo	fun	kotlinx.coroutines.flow	Flow<K>	coroutines			1.11.0
+async	fun	kotlinx.coroutines	CoroutineScope	coroutines		Deferred	
+availablePermits	property	kotlinx.coroutines.sync		coroutines		Int	
+availablePermits	property	kotlinx.coroutines.sync		coroutines	Semaphore	Int	
+await	fun	kotlinx.coroutines		coroutines	Deferred		
+awaitAll	fun	kotlinx.coroutines		coroutines		List	
+awaitAll	fun	kotlinx.coroutines	Collection<Deferred<T>>	coroutines		List	
+awaitCancellation	fun	kotlinx.coroutines		coroutines		Nothing	
+awaitClose	fun	kotlinx.coroutines.channels	ProducerScope<*>	coroutines			
+buffer	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+callbackFlow	fun	kotlinx.coroutines.flow		coroutines		Flow	
+cancel	fun	kotlinx.coroutines		coroutines	CancellableContinuation	Boolean	
+cancel	fun	kotlinx.coroutines		coroutines	Job		
+cancel	fun	kotlinx.coroutines	CoroutineContext	coroutines			
+cancel	fun	kotlinx.coroutines	CoroutineScope	coroutines		Unit	
+cancel	fun	kotlinx.coroutines	Job	coroutines		Unit	
+cancel	fun	kotlinx.coroutines.channels		coroutines	ReceiveChannel		
+cancelAndJoin	fun	kotlinx.coroutines	Job	coroutines			
+cancelChildren	fun	kotlinx.coroutines	CoroutineContext	coroutines			
+cancelChildren	fun	kotlinx.coroutines	Job	coroutines			
+cancellable	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+catch	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+channel	property	kotlinx.coroutines.channels		coroutines	ProducerScope	SendChannel	
+channelFlow	fun	kotlinx.coroutines.flow		coroutines		Flow	
+children	property	kotlinx.coroutines		coroutines	Job	Sequence	
+chunked	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	1.9.0+
+close	fun	kotlinx.coroutines		coroutines	CloseableCoroutineDispatcher		-1.8.1
+close	fun	kotlinx.coroutines.channels		coroutines	SendChannel	Boolean	
+collect	fun	kotlinx.coroutines.flow		coroutines	Flow		
+collect	fun	kotlinx.coroutines.flow	Flow<*>	coroutines		Unit	
+collectIndexed	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Unit	
+collectLatest	fun	kotlinx.coroutines.flow	Flow<T>	coroutines			
+collectLatest	fun	kotlinx.coroutines.flow	SharedFlow<T>	coroutines		Nothing	1.11.0
+collectSafely	fun	kotlinx.coroutines.flow		coroutines	AbstractFlow		
+combine	fun	kotlinx.coroutines.flow		coroutines		Flow	
+combine	fun	kotlinx.coroutines.flow	Flow<T1>	coroutines		Flow	
+combineTransform	fun	kotlinx.coroutines.flow		coroutines		Flow	
+combineTransform	fun	kotlinx.coroutines.flow	Flow<T1>	coroutines		Flow	
+command	fun	kotlinx.coroutines.flow		coroutines	SharingStarted	Flow	
+compareAndSet	fun	kotlinx.coroutines.flow		coroutines	MutableStateFlow	Boolean	
+complete	fun	kotlinx.coroutines		coroutines	CompletableDeferred	Boolean	
+complete	fun	kotlinx.coroutines		coroutines	CompletableJob	Boolean	
+completeExceptionally	fun	kotlinx.coroutines		coroutines	CompletableDeferred	Boolean	
+completeExceptionally	fun	kotlinx.coroutines		coroutines	CompletableJob	Boolean	
+completeWith	fun	kotlinx.coroutines	CompletableDeferred<T>	coroutines		Boolean	
+conflate	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+consume	fun	kotlinx.coroutines.channels	ReceiveChannel<E>	coroutines			
+consumeAsFlow	fun	kotlinx.coroutines.flow	ReceiveChannel<T>	coroutines		Flow	
+consumeEach	fun	kotlinx.coroutines.channels	ReceiveChannel<E>	coroutines		Unit	
+consumeTo	fun	kotlinx.coroutines.channels	ReceiveChannel<E>	coroutines			1.11.0
+coroutineContext	property	kotlinx.coroutines		coroutines	CoroutineScope	CoroutineContext	
+coroutineScope	fun	kotlinx.coroutines		coroutines			
+count	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Int	
+createCopy	fun	kotlinx.coroutines		coroutines	CopyableThrowable		
+currentCoroutineContext	fun	kotlinx.coroutines		coroutines		CoroutineContext	
+debounce	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+delay	fun	kotlinx.coroutines		coroutines		Unit	
+dispatch	fun	kotlinx.coroutines		coroutines	CoroutineDispatcher		
+dispose	fun	kotlinx.coroutines		coroutines	DisposableHandle		
+distinctUntilChanged	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+distinctUntilChangedBy	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+drop	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+dropWhile	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+emit	fun	kotlinx.coroutines.flow		coroutines	FlowCollector		
+emitAll	fun	kotlinx.coroutines.flow	FlowCollector<T>	coroutines		Unit	
+emptyFlow	fun	kotlinx.coroutines.flow		coroutines		Flow	
+ensureActive	fun	kotlinx.coroutines	CoroutineContext	coroutines			
+ensureActive	fun	kotlinx.coroutines	CoroutineScope	coroutines		Unit	
+ensureActive	fun	kotlinx.coroutines	Job	coroutines		Unit	
+filter	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+filterIsInstance	fun	kotlinx.coroutines.flow	Flow<*>	coroutines		Flow	
+filterNot	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+filterNotNull	fun	kotlinx.coroutines.flow	Flow<T?>	coroutines		Flow	
+first	fun	kotlinx.coroutines.flow	Flow<T>	coroutines			
+firstOrNull	fun	kotlinx.coroutines.flow	Flow<T>	coroutines			
+flatMapConcat	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+flatMapLatest	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+flatMapMerge	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+flattenConcat	fun	kotlinx.coroutines.flow	Flow<Flow<T>>	coroutines		Flow	
+flattenMerge	fun	kotlinx.coroutines.flow	Flow<Flow<T>>	coroutines		Flow	
+flow	fun	kotlinx.coroutines.flow		coroutines		Flow	
+flowOf	fun	kotlinx.coroutines.flow		coroutines		Flow	
+flowOn	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+fold	fun	kotlinx.coroutines.flow	Flow<T>	coroutines			
+getAndUpdate	fun	kotlinx.coroutines.flow	MutableStateFlow<T>	coroutines			
+getCompleted	fun	kotlinx.coroutines		coroutines	Deferred		
+getCompletionExceptionOrNull	fun	kotlinx.coroutines		coroutines	Deferred	Throwable	
+groupBy	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Map	1.11.0
+groupByTo	fun	kotlinx.coroutines.flow	Flow<T>	coroutines			1.11.0
+handleException	fun	kotlinx.coroutines		coroutines	CoroutineExceptionHandler		
+holdsLock	fun	kotlinx.coroutines.sync		coroutines	Mutex	Boolean	
+immediate	property	kotlinx.coroutines		coroutines	MainCoroutineDispatcher	MainCoroutineDispatcher	
+invoke	fun	kotlinx.coroutines	CoroutineDispatcher	coroutines			
+invoke	fun	kotlinx.coroutines.selects	SelectClause0	coroutines	SelectBuilder		
+invoke	fun	kotlinx.coroutines.selects	SelectClause1<Q>	coroutines	SelectBuilder		
+invoke	fun	kotlinx.coroutines.selects	SelectClause2<P, Q>	coroutines	SelectBuilder		
+invoke	fun	kotlinx.coroutines.selects	SelectClause2<P?, Q>	coroutines	SelectBuilder	Unit	
+invokeOnCancellation	fun	kotlinx.coroutines		coroutines	CancellableContinuation		
+invokeOnClose	fun	kotlinx.coroutines.channels		coroutines	SendChannel		
+invokeOnCompletion	fun	kotlinx.coroutines		coroutines	Job	DisposableHandle	
+isActive	property	kotlinx.coroutines		coroutines	CancellableContinuation	Boolean	
+isActive	property	kotlinx.coroutines		coroutines	Job	Boolean	
+isActive	property	kotlinx.coroutines	CoroutineContext	coroutines		Boolean	
+isActive	property	kotlinx.coroutines	CoroutineScope	coroutines		Boolean	
+isCancelled	property	kotlinx.coroutines		coroutines	CancellableContinuation	Boolean	
+isCancelled	property	kotlinx.coroutines		coroutines	Job	Boolean	
+isClosedForReceive	property	kotlinx.coroutines.channels		coroutines	ReceiveChannel	Boolean	
+isClosedForSend	property	kotlinx.coroutines.channels		coroutines	SendChannel	Boolean	
+isCompleted	property	kotlinx.coroutines		coroutines	CancellableContinuation	Boolean	
+isCompleted	property	kotlinx.coroutines		coroutines	Job	Boolean	
+isDispatchNeeded	fun	kotlinx.coroutines		coroutines	CoroutineDispatcher	Boolean	
+isEmpty	property	kotlinx.coroutines.channels		coroutines	ReceiveChannel	Boolean	
+isLocked	property	kotlinx.coroutines.sync		coroutines	Mutex	Boolean	
+iterator	fun	kotlinx.coroutines.channels		coroutines	ReceiveChannel	ChannelIterator	
+job	property	kotlinx.coroutines	CoroutineContext	coroutines		Job	
+join	fun	kotlinx.coroutines		coroutines	Job		
+joinAll	fun	kotlinx.coroutines		coroutines		Unit	
+joinAll	fun	kotlinx.coroutines	Collection<Job>	coroutines		Unit	
+last	fun	kotlinx.coroutines.flow	Flow<T>	coroutines			
+lastOrNull	fun	kotlinx.coroutines.flow	Flow<T>	coroutines			
+launch	fun	kotlinx.coroutines	CoroutineScope	coroutines		Job	
+launchIn	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Job	
+limitedParallelism	fun	kotlinx.coroutines		coroutines	CoroutineDispatcher	CoroutineDispatcher	
+lock	fun	kotlinx.coroutines.sync		coroutines	Mutex		
+map	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+mapLatest	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+mapNotNull	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+merge	fun	kotlinx.coroutines.flow		coroutines		Flow	
+merge	fun	kotlinx.coroutines.flow	Iterable<Flow<T>>	coroutines		Flow	
+name	property	kotlinx.coroutines		coroutines	CoroutineName	String	
+newCoroutineContext	fun	kotlinx.coroutines	CoroutineScope	coroutines		CoroutineContext	
+newFixedThreadPoolContext	fun	kotlinx.coroutines		coroutines		CloseableCoroutineDispatcher	
+newSingleThreadContext	fun	kotlinx.coroutines		coroutines		CloseableCoroutineDispatcher	
+none	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Boolean	1.10.2+
+onAwait	property	kotlinx.coroutines		coroutines	Deferred	SelectClause1	
+onCompletion	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+onEach	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+onEmpty	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+onJoin	property	kotlinx.coroutines		coroutines	Job	SelectClause0	
+onReceive	property	kotlinx.coroutines.channels		coroutines	ReceiveChannel	SelectClause1	
+onReceiveCatching	property	kotlinx.coroutines.channels		coroutines	ReceiveChannel	SelectClause1	
+onSend	property	kotlinx.coroutines.channels		coroutines	SendChannel	SelectClause2	
+onStart	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+onSubscription	fun	kotlinx.coroutines.flow	SharedFlow<T>	coroutines		SharedFlow	
+onSubscription	fun	kotlinx.coroutines.flow	StateFlow<T>	coroutines		StateFlow	1.11.0
+onTimeout	fun	kotlinx.coroutines.selects	SelectBuilder<R>	coroutines		Unit	
+parent	property	kotlinx.coroutines		coroutines	Job	Job	
+plus	fun	kotlinx.coroutines	CoroutineScope	coroutines		CoroutineScope	
+produce	fun	kotlinx.coroutines.channels	CoroutineScope	coroutines		ReceiveChannel	
+produceIn	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		ReceiveChannel	
+receive	fun	kotlinx.coroutines.channels		coroutines	ReceiveChannel		
+receiveAsFlow	fun	kotlinx.coroutines.flow	ReceiveChannel<T>	coroutines		Flow	
+receiveCatching	fun	kotlinx.coroutines.channels		coroutines	ReceiveChannel	ChannelResult	
+reduce	fun	kotlinx.coroutines.flow	Flow<T>	coroutines			
+release	fun	kotlinx.coroutines.sync		coroutines	Semaphore		
+replayCache	property	kotlinx.coroutines.flow		coroutines	SharedFlow	List	
+resetReplayCache	fun	kotlinx.coroutines.flow		coroutines	MutableSharedFlow		
+resume	fun	kotlinx.coroutines		coroutines	CancellableContinuation		
+resumeUndispatched	fun	kotlinx.coroutines	CoroutineDispatcher	coroutines	CancellableContinuation		
+resumeUndispatchedWithException	fun	kotlinx.coroutines	CoroutineDispatcher	coroutines	CancellableContinuation		
+retry	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+retryWhen	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+run	fun	kotlinx.coroutines		coroutines	Runnable		
+runBlocking	fun	kotlinx.coroutines		coroutines			
+runningFold	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+runningReduce	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+sample	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+scan	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+select	fun	kotlinx.coroutines.selects		coroutines			
+selectUnbiased	fun	kotlinx.coroutines.selects		coroutines			
+send	fun	kotlinx.coroutines.channels		coroutines	SendChannel		
+shareIn	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		SharedFlow	
+single	fun	kotlinx.coroutines.flow	Flow<T>	coroutines			
+singleOrNull	fun	kotlinx.coroutines.flow	Flow<T>	coroutines			
+start	fun	kotlinx.coroutines		coroutines	Job	Boolean	
+stateIn	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		StateFlow	
+subscriptionCount	property	kotlinx.coroutines.flow		coroutines	MutableSharedFlow	StateFlow	
+supervisorScope	fun	kotlinx.coroutines		coroutines			
+suspendCancellableCoroutine	fun	kotlinx.coroutines		coroutines			
+take	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+takeWhile	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+timeout	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+toCollection	fun	kotlinx.coroutines.flow	Flow<T>	coroutines			
+toList	fun	kotlinx.coroutines.channels	ReceiveChannel<E>	coroutines		List	
+toList	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		List	
+toList	fun	kotlinx.coroutines.flow	SharedFlow<T>	coroutines		Nothing	
+toSet	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Set	
+toSet	fun	kotlinx.coroutines.flow	SharedFlow<T>	coroutines		Nothing	
+transform	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+transformLatest	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+transformWhile	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+tryAcquire	fun	kotlinx.coroutines.sync		coroutines		Boolean	
+tryAcquire	fun	kotlinx.coroutines.sync		coroutines	Semaphore	Boolean	
+tryEmit	fun	kotlinx.coroutines.flow		coroutines	MutableSharedFlow	Boolean	
+tryLock	fun	kotlinx.coroutines.sync		coroutines	Mutex	Boolean	
+tryReceive	fun	kotlinx.coroutines.channels		coroutines	ReceiveChannel	ChannelResult	
+trySend	fun	kotlinx.coroutines.channels		coroutines	SendChannel	ChannelResult	
+trySendBlocking	fun	kotlinx.coroutines.channels	SendChannel<E>	coroutines		ChannelResult	
+unlock	fun	kotlinx.coroutines.sync		coroutines	Mutex		
+update	fun	kotlinx.coroutines.flow	MutableStateFlow<T>	coroutines			
+updateAndGet	fun	kotlinx.coroutines.flow	MutableStateFlow<T>	coroutines			
+value	property	kotlinx.coroutines.flow		coroutines	StateFlow		
+whileSelect	fun	kotlinx.coroutines.selects		coroutines			
+withContext	fun	kotlinx.coroutines		coroutines			
+withIndex	fun	kotlinx.coroutines.flow	Flow<T>	coroutines		Flow	
+withLock	fun	kotlinx.coroutines.sync	Mutex	coroutines			
+withPermit	fun	kotlinx.coroutines.sync	Semaphore	coroutines			
+withTimeout	fun	kotlinx.coroutines		coroutines			
+withTimeoutOrNull	fun	kotlinx.coroutines		coroutines			
+yield	fun	kotlinx.coroutines		coroutines		Unit	
+zip	fun	kotlinx.coroutines.flow	Flow<T1>	coroutines		Flow	

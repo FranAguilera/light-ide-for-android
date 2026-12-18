@@ -1,0 +1,25 @@
+# Generated from the public sources of these libraries: do not edit by hand.
+# Public declarations, one per line: name, kind, package, receiver (for
+# an extension), library, the class it is a member of (empty at the top
+# level), its type (what a function returns or a property holds, or for
+# a class what it extends), and the versions it is in (empty for all).
+#family	activity	Activity	1.7.2 1.8.2 1.9.3 1.10.1 1.11.0 1.12.4 1.13.0
+#library	activity-compose	activity
+BackHandler	fun	androidx.activity.compose		activity-compose			
+LocalActivity	property	androidx.activity.compose		activity-compose		ProvidableCompositionLocal	1.10.1+
+LocalActivityResultRegistryOwner	object	androidx.activity.compose		activity-compose			
+LocalFullyDrawnReporterOwner	object	androidx.activity.compose		activity-compose			
+LocalOnBackPressedDispatcherOwner	object	androidx.activity.compose		activity-compose			
+ManagedActivityResultLauncher	class	androidx.activity.compose		activity-compose		ActivityResultLauncher	
+PredictiveBackHandler	fun	androidx.activity.compose		activity-compose			1.8.2+
+ReportDrawn	fun	androidx.activity.compose		activity-compose		Unit	
+ReportDrawnAfter	fun	androidx.activity.compose		activity-compose			
+ReportDrawnWhen	fun	androidx.activity.compose		activity-compose			
+current	property	androidx.activity.compose		activity-compose	LocalActivityResultRegistryOwner	ActivityResultRegistryOwner	
+current	property	androidx.activity.compose		activity-compose	LocalFullyDrawnReporterOwner	FullyDrawnReporterOwner	
+current	property	androidx.activity.compose		activity-compose	LocalOnBackPressedDispatcherOwner	OnBackPressedDispatcherOwner	
+provides	fun	androidx.activity.compose		activity-compose	LocalActivityResultRegistryOwner	ProvidedValue	
+provides	fun	androidx.activity.compose		activity-compose	LocalFullyDrawnReporterOwner	ProvidedValue	
+provides	fun	androidx.activity.compose		activity-compose	LocalOnBackPressedDispatcherOwner	ProvidedValue	
+rememberLauncherForActivityResult	fun	androidx.activity.compose		activity-compose		ManagedActivityResultLauncher	
+setContent	fun	androidx.activity.compose	ComponentActivity	activity-compose			

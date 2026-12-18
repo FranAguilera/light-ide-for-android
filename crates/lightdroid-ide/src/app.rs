@@ -5,8 +5,11 @@ use crate::compare::{self, Compare};
 use crate::complete;
 use crate::edit;
 use crate::fileops;
+use crate::format;
+use crate::git;
 use crate::gitwin::{self, GitWindow};
 use crate::highlight::{self, Syntax};
+use crate::library;
 use crate::markdown;
 use crate::preview;
 use crate::problems;
@@ -14,6 +17,7 @@ use crate::scope;
 use crate::testrun;
 use crate::theme::{self, theme};
 use crate::tree::{NewKind, Tree, TreeAction};
+use crate::versions;
 use eframe::egui::{
     self, text::CCursor, text_selection::CCursorRange, Align, Align2, Color32, FontId, Galley, Key, Modifiers,
     RichText, Sense, TextBuffer,
@@ -122,6 +126,8 @@ struct Buffer {
     /// A file git does not track yet has none, so it shows no markers.
     base: Option<String>,
     changes: Option<(u64, Vec<edit::Change>)>,
+    /// Who last changed each line, beside the line numbers.
+    blame: BlameView,
     /// Markdown files open rendered; this switches to the source.
     preview: bool,
     /// The parsed document, for the text with this hash.
@@ -203,6 +209,11 @@ fn suggest(complete: &mut Completion, text: &str, syntax: Syntax, at: usize, lea
         complete.ask = Some(prefix.to_string());
     }
     let items = complete::items(text, syntax, &typed, known.map_or(&[][..], |(_, hits, _)| hits));
+    // A dot with nothing known about what is before it lists nothing.
+    if items.is_empty() && least == 0 {
+        (complete.list, complete.ask) = (None, None);
+        return;
+    }
     let was = complete.list.as_ref().filter(|_| keep).and_then(|l| l.items.get(l.chosen));
     let chosen = was.and_then(|was| items.iter().position(|i| i == was)).unwrap_or(0);
     let rect = complete.list.as_ref().and_then(|l| l.rect);
@@ -296,6 +307,86 @@ impl Buffer {
     }
 }
 
+/// The blame column of a file: `git blame`, read off the UI thread.
+#[derive(Default)]
+struct BlameView {
+    on: bool,
+    shown: Option<git::Blame>,
+    /// The text `shown` was read for, and whether a read is under way.
+    hash: Option<u64>,
+    busy: bool,
+    /// HEAD moved while a read was under way: what it brings is old.
+    again: bool,
+    /// Text not blamed yet, and since when it has been as it is: read once
+    /// typing pauses.
+    seen: Option<(u64, f64)>,
+    /// Why git could not say.
+    trouble: Option<String>,
+}
+
+/// The gutter's change bars for rows `first..last`: each run of rows added
+/// or edited alike as one bar, `(from, to, kind)`, and each place lines
+/// were removed as a mark of its own.
+fn change_runs(marks: &[edit::Change], first: usize, last: usize) -> Vec<(usize, usize, edit::Change)> {
+    let mut runs: Vec<(usize, usize, edit::Change)> = Vec::new();
+    for (i, kind) in marks.iter().enumerate().take(last).skip(first) {
+        match kind {
+            edit::Change::Added | edit::Change::Modified => match runs.last_mut() {
+                Some((_, to, k)) if *to == i && k == kind => *to = i + 1,
+                _ => runs.push((i, i + 1, *kind)),
+            },
+            edit::Change::RemovedAbove => runs.push((i, i, *kind)),
+            _ => {}
+        }
+    }
+    runs
+}
+
+/// The commit that last changed `row` (from 0).
+fn blamed(blame: &BlameView, row: usize) -> Option<git::Blamed> {
+    let shown = blame.shown.as_ref()?;
+    shown.lines.get(row).copied().flatten().map(|c| shown.commits[c].clone())
+}
+
+/// Reads the blame again when the column is on and the text has changed,
+/// once typing pauses.
+fn fill_blame(tx: &Sender<Msg>, buf: &mut Buffer, ctx: &egui::Context) {
+    let blame = &mut buf.blame;
+    if !blame.on || blame.busy || buf.is_picture {
+        return;
+    }
+    let hash = hash_of(&buf.text);
+    if blame.hash == Some(hash) {
+        return;
+    }
+    if blame.shown.is_some() || blame.trouble.is_some() {
+        let now = ctx.input(|i| i.time);
+        let since = match blame.seen {
+            Some((h, t)) if h == hash => now - t,
+            _ => {
+                blame.seen = Some((hash, now));
+                0.0
+            }
+        };
+        if since < 0.8 {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(0.85 - since));
+            return;
+        }
+    }
+    blame.busy = true;
+    let (tx, ctx, path, text) = (tx.clone(), ctx.clone(), buf.path.clone(), buf.text.clone());
+    std::thread::spawn(move || {
+        let found = match (path.parent(), path.file_name().and_then(|n| n.to_str())) {
+            (Some(dir), Some(name)) => {
+                git::Repo { top: dir.to_path_buf(), extra: Vec::new(), bin: None }.blame(name, &text)
+            }
+            _ => Err("This file is not in a folder".to_string()),
+        };
+        let _ = tx.send(Msg::Blame(path, hash, found));
+        ctx.request_repaint();
+    });
+}
+
 enum Nav {
     Definition(String),
     Usages(String),
@@ -304,13 +395,15 @@ enum Nav {
     CompareBranch,
     /// Every place a name would change if it were renamed.
     Rename(String),
+    /// Not a lookup: a commit, in the Changes and History window.
+    ShowCommit(String),
 }
 
 impl Nav {
     fn name(&self) -> &str {
         match self {
             Nav::Definition(n) | Nav::Usages(n) | Nav::Implementations(n) | Nav::Rename(n) => n,
-            Nav::CompareBranch => "",
+            Nav::CompareBranch | Nav::ShowCommit(_) => "",
         }
     }
 }
@@ -785,6 +878,14 @@ pub struct App {
     show_bottom: bool,
     show_about: bool,
     show_settings: bool,
+    /// The settings page shown: general, or completion.
+    settings_completion: bool,
+    /// The library versions the open project's Gradle files name.
+    library_found: Vec<(&'static str, String)>,
+    /// Whether to read those, and the minSdk, from the project at all.
+    library_detect: bool,
+    /// The library versions chosen in the settings, by family, over those.
+    library_set: Vec<(String, String)>,
     /// The run-tests button, and the commands behind it.
     tests_enabled: bool,
     test_cmd: String,
@@ -947,6 +1048,15 @@ impl App {
             show_bottom: true,
             show_about: false,
             show_settings: false,
+            settings_completion: false,
+            library_found: Vec::new(),
+            library_detect: stored("library_detect").as_deref() != Some("false"),
+            library_set: stored("library_versions")
+                .unwrap_or_default()
+                .lines()
+                .filter_map(|l| l.split_once('\t'))
+                .map(|(f, v)| (f.to_string(), v.to_string()))
+                .collect(),
             tests_enabled: stored("tests_enabled").is_none_or(|v| v != "false"),
             test_cmd: stored("test_cmd").unwrap_or_else(|| testrun::UNIT.to_string()),
             android_test_cmd: stored("android_test_cmd").unwrap_or_else(|| testrun::INSTRUMENTED.to_string()),
@@ -1041,8 +1151,42 @@ impl App {
             root.file_name().unwrap_or_default().to_string_lossy()
         )));
         self.watcher = watch(&root, self.fs_pending.clone(), self.tx.clone(), ctx.clone());
-        self.root = Some(root);
+        self.root = Some(root.clone());
+        self.detect_library_versions();
         self.start_index(ctx);
+    }
+
+    /// Reads the open project's library versions and minSdk, unless that
+    /// is turned off in the settings, and offers names by them.
+    /// The build files are read on another thread: a large repository's
+    /// lock files can take a moment.
+    fn detect_library_versions(&mut self) {
+        self.library_found.clear();
+        self.apply_library_versions();
+        let Some(root) = self.root.clone().filter(|_| self.library_detect) else { return };
+        let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            let files = versions::build_files(&root);
+            let found = versions::detect(&files.iter().map(String::as_str).collect::<Vec<_>>(), library::pack());
+            let _ = tx.send(Msg::Versions(root, found));
+            ctx.request_repaint();
+        });
+    }
+
+    /// Offers each library family's names at the version chosen in the
+    /// settings, or else the one the project names, or else the newest;
+    /// none of them when library names are turned off.
+    fn apply_library_versions(&self) {
+        let pack = library::pack();
+        for family in pack.families() {
+            let set = self.library_set.iter().find(|(f, _)| f == family.id).map(|(_, v)| v.as_str());
+            let found = self.library_found.iter().find(|(f, _)| *f == family.id).map(|(_, v)| v.as_str());
+            // Turned off: no library's names at all.
+            let chosen = if self.library_detect { set.or(found) } else { Some(library::NONE) };
+            pack.choose(family.id, chosen);
+        }
+        let min_sdk = self.library_found.iter().find(|(f, _)| *f == versions::MIN_SDK).map(|(_, v)| v.as_str());
+        pack.set_floor("android", min_sdk);
     }
 
     fn start_index(&mut self, ctx: &egui::Context) {
@@ -1159,6 +1303,7 @@ impl App {
             cursor: (0, 1, 1),
             base,
             changes: None,
+            blame: BlameView::default(),
             preview: is_markdown(path),
             drawable: None,
             is_picture,
@@ -1366,6 +1511,24 @@ impl App {
                         self.logcat.note = Some("The log stopped. Resume once the device is back.".to_string());
                     }
                 }
+                Msg::Versions(root, found) => {
+                    // Unless the project or the setting changed meanwhile.
+                    if self.root.as_ref() == Some(&root) && self.library_detect {
+                        self.library_found = found;
+                        self.apply_library_versions();
+                    }
+                }
+                Msg::Blame(path, hash, found) => {
+                    if let Some(buf) = self.tabs.iter_mut().find(|b| b.path == path) {
+                        let blame = &mut buf.blame;
+                        (blame.busy, blame.hash) = (false, (!blame.again).then_some(hash));
+                        blame.again = false;
+                        match found {
+                            Ok(shown) => (blame.shown, blame.trouble) = (Some(shown), None),
+                            Err(e) => (blame.shown, blame.trouble) = (None, Some(e)),
+                        }
+                    }
+                }
                 Msg::Base(path, base) => {
                     if let Some(buf) = self.tabs.iter_mut().find(|b| b.path == path) {
                         buf.problems.believed = Some(base.as_deref().is_none_or(|b| !problems::faulted(b, buf.syntax)));
@@ -1518,105 +1681,208 @@ impl App {
             ui.set_width(640.0);
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
             ui.label(RichText::new("Settings").size(18.0).strong());
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut self.settings_completion, false, "General");
+                ui.selectable_value(&mut self.settings_completion, true, "Completion");
+            });
             let help = |ui: &mut egui::Ui, text: &str| {
                 ui.add_space(2.0);
                 ui.label(RichText::new(text).color(theme().dim).small());
             };
-            section(ui, "Theme");
-            ui.horizontal(|ui| {
-                for t in theme::ALL {
-                    if ui.selectable_label(theme::key() == t.key, t.name).clicked() {
-                        theme::select(t.key, ctx);
-                        setup_fonts(ctx);
-                    }
-                }
-            });
-            // The colour schemes imported from a JetBrains-style IDE.
-            let themes = themes_dir();
-            for t in theme::custom() {
-                ui.horizontal(|ui| {
-                    if ui.selectable_label(theme::key() == t.key, t.name).clicked() {
-                        theme::select(t.key, ctx);
-                        setup_fonts(ctx);
-                    }
-                    if ui.small_button("Remove").on_hover_text("Forget this imported colour scheme").clicked() {
-                        theme::remove(&themes, t.key, ctx);
-                        setup_fonts(ctx);
-                    }
-                });
-            }
-            let mut import = None;
-            ui.horizontal(|ui| {
-                ui.menu_button("Import Colour Scheme…", |ui| {
-                    for (name, file) in theme::schemes_in_ides() {
-                        if ui.button(name).on_hover_text(file.to_string_lossy()).clicked() {
-                            import = Some(file);
-                            ui.close();
+            // The title and the buttons stay; what is between scrolls when
+            // the window is too short for it.
+            let tall = (ui.ctx().content_rect().height() - 200.0).max(200.0);
+            ui.add_space(4.0);
+            egui::ScrollArea::vertical().id_salt("settings").max_height(tall).auto_shrink([false, true]).show(
+                ui,
+                |ui| {
+                    ui.set_width(ui.available_width() - 14.0);
+                    if !self.settings_completion {
+                        section(ui, "Theme");
+                        ui.horizontal(|ui| {
+                            for t in theme::ALL {
+                                if ui.selectable_label(theme::key() == t.key, t.name).clicked() {
+                                    theme::select(t.key, ctx);
+                                    setup_fonts(ctx);
+                                }
+                            }
+                        });
+                        // The colour schemes imported from a JetBrains-style IDE.
+                        let themes = themes_dir();
+                        for t in theme::custom() {
+                            ui.horizontal(|ui| {
+                                if ui.selectable_label(theme::key() == t.key, t.name).clicked() {
+                                    theme::select(t.key, ctx);
+                                    setup_fonts(ctx);
+                                }
+                                if ui
+                                    .small_button("Remove")
+                                    .on_hover_text("Forget this imported colour scheme")
+                                    .clicked()
+                                {
+                                    theme::remove(&themes, t.key, ctx);
+                                    setup_fonts(ctx);
+                                }
+                            });
                         }
-                    }
-                    ui.separator();
-                    if ui.button("From a File…").clicked() {
-                        import = rfd::FileDialog::new().add_filter("Colour scheme", &["icls"]).pick_file();
-                        ui.close();
-                    }
-                });
-                ui.label(RichText::new(&self.theme_note).color(theme().red).small());
-            });
-            if let Some(file) = import {
-                match theme::import(&themes, &file) {
-                    Ok(key) => {
-                        theme::select(key, ctx);
-                        setup_fonts(ctx);
-                        self.theme_note.clear();
-                    }
-                    Err(why) => self.theme_note = why,
-                }
-            }
-            help(
+                        let mut import = None;
+                        ui.horizontal(|ui| {
+                            ui.menu_button("Import Colour Scheme…", |ui| {
+                                for (name, file) in theme::schemes_in_ides() {
+                                    if ui.button(name).on_hover_text(file.to_string_lossy()).clicked() {
+                                        import = Some(file);
+                                        ui.close();
+                                    }
+                                }
+                                ui.separator();
+                                if ui.button("From a File…").clicked() {
+                                    import = rfd::FileDialog::new().add_filter("Colour scheme", &["icls"]).pick_file();
+                                    ui.close();
+                                }
+                            });
+                            ui.label(RichText::new(&self.theme_note).color(theme().red).small());
+                        });
+                        if let Some(file) = import {
+                            match theme::import(&themes, &file) {
+                                Ok(key) => {
+                                    theme::select(key, ctx);
+                                    setup_fonts(ctx);
+                                    self.theme_note.clear();
+                                }
+                                Err(why) => self.theme_note = why,
+                            }
+                        }
+                        help(
                 ui,
                 "An .icls editor colour scheme from Android Studio or IntelliJ IDEA: its colours, font and line \
                  spacing for the code. What is around the code stays IDE Dark or IDE Light.",
             );
-            section(ui, "Install");
-            ui.add(setting_field(&mut self.gradle_args).hint_text(":app:installDebug"));
-            help(
-                ui,
-                "Gradle tasks are run with the project's ./gradlew and the app is started afterwards. \
+                        section(ui, "Install");
+                        ui.add(setting_field(&mut self.gradle_args).hint_text(":app:installDebug"));
+                        help(
+                            ui,
+                            "Gradle tasks are run with the project's ./gradlew and the app is started afterwards. \
                  Anything else is run as a whole command, for example:  bazel mobile-install //app:app --start_app",
-            );
-            section(ui, "Tests");
-            ui.checkbox(&mut self.tests_enabled, "Show the Test button when a test file is open");
-            ui.add_space(8.0);
-            ui.add_enabled_ui(self.tests_enabled, |ui| {
-                for (label, value) in [
-                    ("Unit tests", &mut self.test_cmd),
-                    ("Tests on a device (androidTest)", &mut self.android_test_cmd),
-                ] {
-                    ui.label(RichText::new(label).color(theme().dim).small());
-                    ui.add(setting_field(value));
-                    ui.add_space(8.0);
-                }
-            });
-            help(
+                        );
+                        section(ui, "Tests");
+                        ui.checkbox(&mut self.tests_enabled, "Show the Test button when a test file is open");
+                        ui.add_space(8.0);
+                        ui.add_enabled_ui(self.tests_enabled, |ui| {
+                            for (label, value) in [
+                                ("Unit tests", &mut self.test_cmd),
+                                ("Tests on a device (androidTest)", &mut self.android_test_cmd),
+                            ] {
+                                ui.label(RichText::new(label).color(theme().dim).small());
+                                ui.add(setting_field(value));
+                                ui.add_space(8.0);
+                            }
+                        });
+                        help(
                 ui,
                 "{module} is the Gradle path of the file's module (:feature:login), {test} its unit test task, \
                  {class} the test class with its package, {dir} the module folder and {file} the file. \
                  For Bazel, something like:  bazel test //{dir}:all",
             );
-            section(ui, "Experimental");
-            let mut suggests = complete::ENABLED.load(std::sync::atomic::Ordering::Relaxed);
-            if ui.checkbox(&mut suggests, "Suggest names while typing").changed() {
-                complete::ENABLED.store(suggests, std::sync::atomic::Ordering::Relaxed);
-            }
-            help(
+                    } else {
+                        section(ui, "Suggestions (experimental)");
+                        let mut suggests = complete::ENABLED.load(std::sync::atomic::Ordering::Relaxed);
+                        if ui.checkbox(&mut suggests, "Suggest names while typing").changed() {
+                            complete::ENABLED.store(suggests, std::sync::atomic::Ordering::Relaxed);
+                        }
+                        help(
+                        ui,
+                        "Names from the file, keywords and the project's classes and top-level functions, with their \
+                 import, then those of common libraries in Kotlin. There is no compiler behind it: after a dot \
+                 it offers a library type's members when the file shows the type, and otherwise the names \
+                 this file already uses after a dot.",
+                    );
+                        if ui.checkbox(&mut self.library_detect, "Library names").changed() {
+                            self.detect_library_versions();
+                        }
+                        help(
                 ui,
-                "Names from the file, keywords and the project's classes and top-level functions, with their \
-                 import. There is no compiler behind it: after a dot it offers only the names this file \
-                 already uses after a dot.",
+                "The names of the libraries below and the Android SDK, at the versions the Gradle or Bazel \
+                 files name, and a mark on a name newer than the minSdk with the API level it needs (API 26+). \
+                 The versions are a guess from the files, not the build; pick one below when it is wrong, or \
+                 None for a library you don't want.",
             );
-            ui.add_space(20.0);
+                        section(ui, "Library versions");
+                        let mut changed = false;
+                        ui.add_enabled_ui(self.library_detect, |ui| {
+                            egui::Grid::new("library_versions").num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
+                                for family in library::pack().families() {
+                                    let found = self
+                                        .library_found
+                                        .iter()
+                                        .find(|(f, _)| *f == family.id)
+                                        .map(|(_, v)| v.clone());
+                                    let at = self.library_set.iter().position(|(f, _)| f == family.id);
+                                    let mut choice = at.map(|i| self.library_set[i].1.clone());
+                                    let min_sdk = self.library_found.iter().find(|(f, _)| *f == versions::MIN_SDK);
+                                    let found = match (found, min_sdk) {
+                                        (Some(v), Some((_, min))) if family.id == "android" => {
+                                            Some(format!("{v}, minSdk {min}"))
+                                        }
+                                        (found, _) => found,
+                                    };
+                                    let project = match &found {
+                                        Some(v) => format!("From the project ({v})"),
+                                        None if self.library_detect => {
+                                            "From the project (not found: newest)".to_string()
+                                        }
+                                        None => "None (library names are off)".to_string(),
+                                    };
+                                    ui.add(egui::Label::new(family.shown).wrap_mode(egui::TextWrapMode::Extend));
+                                    let shown = match &choice {
+                                        Some(v) if v == library::NONE => "None".to_string(),
+                                        Some(v) => v.clone(),
+                                        None => project.clone(),
+                                    };
+                                    egui::ComboBox::from_id_salt(family.id).selected_text(shown).width(300.0).show_ui(
+                                        ui,
+                                        |ui| {
+                                            changed |= ui.selectable_value(&mut choice, None, project).changed();
+                                            for v in family.versions.iter().rev() {
+                                                changed |=
+                                                    ui.selectable_value(&mut choice, Some(v.to_string()), *v).changed();
+                                            }
+                                            ui.separator();
+                                            let none = Some(library::NONE.to_string());
+                                            changed |= ui
+                                                .selectable_value(&mut choice, none, "None: offer no names")
+                                                .changed();
+                                        },
+                                    );
+                                    ui.end_row();
+                                    match (at, choice) {
+                                        (Some(i), Some(v)) => self.library_set[i].1 = v,
+                                        (Some(i), None) => {
+                                            self.library_set.remove(i);
+                                        }
+                                        (None, Some(v)) => self.library_set.push((family.id.to_string(), v)),
+                                        (None, None) => {}
+                                    }
+                                }
+                            });
+                        });
+                        if changed {
+                            self.apply_library_versions();
+                        }
+                        help(
+                            ui,
+                            "Which version's names Kotlin completion offers. From the project reads the versions in \
+                 gradle/*.versions.toml and the build scripts at the top and one folder down, a Compose BOM \
+                 included, or for Bazel MODULE.bazel, WORKSPACE, .bzl files and maven_install.json, when the \
+                 folder is opened; for the Android SDK, the compileSdk or api_level. A version between two of \
+                 these counts as the older one.",
+                        );
+                    }
+                },
+            );
+            ui.add_space(14.0);
             ui.horizontal(|ui| {
-                if ui.button("Gradle defaults").clicked() {
+                if !self.settings_completion && ui.button("Gradle defaults").clicked() {
                     self.gradle_args = DEFAULT_INSTALL.to_string();
                     self.test_cmd = testrun::UNIT.to_string();
                     self.android_test_cmd = testrun::INSTRUMENTED.to_string();
@@ -1731,6 +1997,10 @@ impl App {
             }
             Nav::CompareBranch => {
                 self.pick_branch();
+                return;
+            }
+            Nav::ShowCommit(id) => {
+                self.show_commit(id);
                 return;
             }
             Nav::Rename(_) => self.nav_busy = Some(format!("Finding every {name}…")),
@@ -2053,6 +2323,35 @@ impl App {
         }
     }
 
+    /// Lays out the whitespace of the open file (see `format`), keeping the
+    /// cursor on its line.
+    fn reformat_file(&mut self) {
+        let Some(buf) = self.tabs.get_mut(self.active) else { return };
+        let (line, col) = (buf.cursor.1.max(1), buf.cursor.2.max(1));
+        let note = if !format::supports(buf.syntax) {
+            "Reformat File lays out Kotlin, Java, Gradle, Swift, Objective-C, Dart and JSON files."
+        } else {
+            match format::reformat(&buf.text, buf.syntax) {
+                None => "Nothing to reformat.",
+                Some(text) => {
+                    let indent = |text: &str| {
+                        let row = text.lines().nth(line as usize - 1).unwrap_or("");
+                        (row.chars().take_while(|c| *c == ' ' || *c == '\t').count(), row.chars().count())
+                    };
+                    let (was, _) = indent(&buf.text);
+                    buf.text = text;
+                    let (now, len) = indent(&buf.text);
+                    let col = (col as usize + now).saturating_sub(was).clamp(now + 1, len + 1);
+                    buf.jump = Some((line, col as u32));
+                    buf.recenter = false;
+                    buf.mark = None;
+                    return;
+                }
+            }
+        };
+        buf.note = Some((note.to_string(), buf.cursor.0, 0.0));
+    }
+
     /// Moves to the next or previous match of the find bar's text.
     fn find_step(&mut self, forward: bool) {
         let (Some(bar), Some(buf)) = (&self.find, self.tabs.get_mut(self.active)) else { return };
@@ -2129,6 +2428,10 @@ impl App {
             self.head = head;
             for path in self.tabs.iter().map(|b| b.path.clone()).collect::<Vec<_>>() {
                 self.fetch_base(&path);
+            }
+            for buf in &mut self.tabs {
+                buf.blame.hash = None;
+                buf.blame.again = buf.blame.busy;
             }
         }
         self.files_changed(ctx);
@@ -2283,10 +2586,12 @@ impl App {
                 picture_side(ui, buf, right, true);
                 ui.allocate_rect(area, Sense::hover());
                 fill_hover(&mut self.hover_jobs, self.db_path.as_ref(), self.root.as_deref(), buf, ui.ctx());
+                fill_blame(&self.tx, buf, ui.ctx());
                 fill_completion(&mut self.complete_jobs, self.db_path.as_ref(), buf, ui.ctx());
             } else {
                 nav = show_buffer(ui, buf, size);
                 fill_hover(&mut self.hover_jobs, self.db_path.as_ref(), self.root.as_deref(), buf, ui.ctx());
+                fill_blame(&self.tx, buf, ui.ctx());
                 fill_completion(&mut self.complete_jobs, self.db_path.as_ref(), buf, ui.ctx());
             }
         }
@@ -2298,6 +2603,7 @@ impl App {
         }
         match nav {
             Some(Nav::CompareBranch) => self.pick_branch(),
+            Some(Nav::ShowCommit(id)) => self.show_commit(&id),
             Some(Nav::Rename(name)) => self.ask_rename(name),
             Some(nav) => self.navigate(nav),
             None => {}
@@ -2497,10 +2803,26 @@ impl App {
     /// Asks which branch to compare the whole project with.
     /// Opens the Changes and History window, or brings it forward.
     fn open_git(&mut self, ctx: &egui::Context) {
-        match (&self.git, &self.root) {
-            (Some(_), _) => ctx.send_viewport_cmd_to(gitwin::id(), egui::ViewportCommand::Focus),
+        match (&mut self.git, &self.root) {
+            (Some(git), _) => {
+                git.show_list();
+                ctx.send_viewport_cmd_to(gitwin::id(), egui::ViewportCommand::Focus);
+            }
             (None, Some(root)) => self.git = Some(GitWindow::new(root, self.git_place, ctx)),
             (None, None) => {}
+        }
+    }
+
+    /// Opens the Changes and History window on a commit.
+    fn show_commit(&mut self, id: &str) {
+        let ctx = self.ctx.clone();
+        match (&mut self.git, &self.root) {
+            (Some(_), _) => ctx.send_viewport_cmd_to(gitwin::id(), egui::ViewportCommand::Focus),
+            (None, Some(root)) => self.git = Some(GitWindow::new(root, self.git_place, &ctx)),
+            (None, None) => {}
+        }
+        if let Some(git) = &mut self.git {
+            git.reveal(id);
         }
     }
 
@@ -3532,6 +3854,7 @@ impl App {
             "back" => self.go_back(),
             "forward" => self.go_forward(),
             "comment" => self.edit_line(LineOp::Comment),
+            "reformat" => self.reformat_file(),
             "index" if !self.indexing && self.root.is_some() => self.start_index(ctx),
             "build" => {
                 let tasks = android::gradle_args_of(&self.gradle_args)
@@ -3666,6 +3989,10 @@ impl App {
         }
         if hit(cmd, Key::E) {
             self.open_palette(PaletteMode::Recent);
+        }
+        // ⌘⌥L as in Android Studio, and ⌘⇧L; before ⌘L, which they also match.
+        if hit(cmd_alt, Key::L) || hit(cmd_shift, Key::L) {
+            self.reformat_file();
         }
         if hit(cmd, Key::L) && !self.tabs.is_empty() {
             self.open_palette(PaletteMode::Line);
@@ -4498,6 +4825,7 @@ impl App {
                     nav = show_buffer(ui, buf, size);
                 });
                 fill_hover(&mut self.hover_jobs, self.db_path.as_ref(), self.root.as_deref(), buf, ui.ctx());
+                fill_blame(&self.tx, buf, ui.ctx());
                 fill_completion(&mut self.complete_jobs, self.db_path.as_ref(), buf, ui.ctx());
                 let (top, row_h, down) = buf.view;
                 if let compare::Action::Edited(text) = view.show_left(ui, size, top, row_h, &buf.text) {
@@ -4524,6 +4852,7 @@ impl App {
             }
             match nav {
                 Some(Nav::CompareBranch) => self.pick_branch(),
+                Some(Nav::ShowCommit(id)) => self.show_commit(&id),
                 Some(Nav::Rename(name)) => self.ask_rename(name),
                 Some(nav) => self.navigate(nav),
                 None => {}
@@ -5418,8 +5747,11 @@ impl eframe::App for App {
         let hidden = crate::tree::SHOW_HIDDEN.load(std::sync::atomic::Ordering::Relaxed);
         storage.set_string("show_ignored", hidden.to_string());
         storage.set_string("code_share", self.code_share.to_string());
+        storage.set_string("library_detect", self.library_detect.to_string());
         storage.set_string("complete", complete::ENABLED.load(std::sync::atomic::Ordering::Relaxed).to_string());
         storage.set_string("theme", theme::key().to_string());
+        let set: Vec<String> = self.library_set.iter().map(|(f, v)| format!("{f}\t{v}")).collect();
+        storage.set_string("library_versions", set.join("\n"));
         if let Some(r) = self.git_place {
             storage.set_string("git_window", format!("{} {} {} {}", r.min.x, r.min.y, r.width(), r.height()));
         }
@@ -5560,7 +5892,8 @@ fn type_pairs(ui: &egui::Ui, id: egui::Id, text: &mut String, jump: &mut Option<
 fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, size: f32) -> Option<Nav> {
     let font = highlight::code_font(size);
     let line_count = buf.text.bytes().filter(|b| *b == b'\n').count() + 1;
-    let gutter_w = line_count.to_string().len().max(3) as f32 * size * 0.62 + 50.0;
+    let blame_w = if buf.blame.on { size * 0.62 * 24.0 } else { 0.0 };
+    let gutter_w = line_count.to_string().len().max(3) as f32 * size * 0.62 + 50.0 + blame_w;
     let mut nav = None;
     let Buffer {
         text,
@@ -5575,6 +5908,7 @@ fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, size: f32) -> Option<Nav> {
         id,
         base,
         changes,
+        blame,
         bands,
         typing,
         view,
@@ -5910,7 +6244,15 @@ fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, size: f32) -> Option<Nav> {
                 Some(at) => {
                     let open = complete.list.is_some();
                     if ask_now || (edited && (typed_now || (erased && open))) {
-                        let least = if ask_now || open { 1 } else { complete::SHORTEST };
+                        // Right after a dot, a type known lists its members.
+                        let dot = text[..edit::byte_of_char(text, at)].ends_with('.');
+                        let least = if dot {
+                            0
+                        } else if ask_now || open {
+                            1
+                        } else {
+                            complete::SHORTEST
+                        };
                         suggest(complete, text, syntax, at, least, false);
                     } else if complete.list.as_ref().is_some_and(|l| l.at != at || l.hash != hash_of(text)) {
                         complete.list = None;
@@ -5931,6 +6273,9 @@ fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, size: f32) -> Option<Nav> {
                     complete::From::File => String::new(),
                     complete::From::Keyword => "keyword".to_string(),
                     complete::From::Project => format!("{}  {}", item.kind, item.package),
+                    complete::From::Library | complete::From::Member => {
+                        format!("{}  {}  {}", item.kind, item.package, item.note)
+                    }
                 };
                 let start = edit::char_of_byte(text, list.range.start);
                 let word = word_rect(start, start);
@@ -6040,23 +6385,117 @@ fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, size: f32) -> Option<Nav> {
                         theme().line_number
                     },
                 );
-                // What changed since the last commit: green for new lines,
-                // orange for edited ones and where lines were removed.
-                let y = top + i as f32 * row_h;
+                // Who last changed it, once for each run of lines from the
+                // same commit, and on the top row so it is never unnamed.
+                let y = top + i as f32 * row_h + number_offset;
+                if let Some(shown) = blame.shown.as_ref().filter(|_| blame.on) {
+                    let commit = shown.lines.get(i).copied().flatten();
+                    let starts = i == first || shown.lines.get(i - 1).copied().flatten() != commit;
+                    if let Some(c) = commit.map(|c| &shown.commits[c]).filter(|_| starts) {
+                        let author: String = if c.author.chars().count() > 12 {
+                            c.author.chars().take(11).chain(['…']).collect()
+                        } else {
+                            c.author.clone()
+                        };
+                        ui.painter().text(
+                            egui::pos2(gutter.left() + 8.0, y),
+                            Align2::LEFT_TOP,
+                            format!("{}  {author}", c.date()),
+                            highlight::code_font(size * 0.85),
+                            theme().dim,
+                        );
+                    }
+                } else if blame.on && i == first {
+                    let said = if blame.trouble.is_some() { "No history" } else { "Blaming…" };
+                    ui.painter().text(
+                        egui::pos2(gutter.left() + 8.0, y),
+                        Align2::LEFT_TOP,
+                        said,
+                        highlight::code_font(size * 0.85),
+                        theme().dim,
+                    );
+                }
+            }
+
+            // What changed since the last commit: green for new lines,
+            // orange for edited ones and where lines were removed; one bar
+            // for each run of lines changed alike.
+            if let Some((_, marks)) = changes.as_ref() {
                 let bar = |from: f32, to: f32, color: Color32| {
                     let rect = egui::Rect::from_min_max(
                         egui::pos2(gutter.right() - 9.0, from),
                         egui::pos2(gutter.right() - 6.0, to),
                     );
-                    ui.painter().rect_filled(rect, 1.0, color);
+                    ui.painter().rect_filled(rect, 1.5, color);
                 };
-                match changes.as_ref().and_then(|(_, marks)| marks.get(i)) {
-                    Some(edit::Change::Added) => bar(y, y + row_h, theme().added),
-                    Some(edit::Change::Modified) => bar(y, y + row_h, theme().modified),
-                    Some(edit::Change::RemovedAbove) => bar(y - 3.0, y + 4.0, theme().modified),
-                    _ => {}
+                for (from, to, kind) in change_runs(marks, first, last) {
+                    let (y, end) = (top + from as f32 * row_h, top + to as f32 * row_h);
+                    match kind {
+                        edit::Change::Added => bar(y, end, theme().added),
+                        edit::Change::Modified => bar(y, end, theme().modified),
+                        _ => bar(y - 3.0, y + 4.0, theme().modified),
+                    }
                 }
             }
+
+            // The blame column: hover for the commit, click to show it,
+            // right-click for more. The line numbers' menu turns it on.
+            let numbers =
+                egui::Rect::from_x_y_ranges(gutter.left()..=rule - 1.0, top..=top + line_count as f32 * row_h);
+            let hit = ui.interact(numbers, id.with("gutter"), Sense::click());
+            let row_at = |p: egui::Pos2| ((p.y - top) / row_h).floor().max(0.0) as usize;
+            if let Some(p) = hit.hover_pos().filter(|p| blame.on && p.x < gutter.left() + blame_w) {
+                if let Some(c) = blamed(blame, row_at(p)) {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    if hit.clicked() {
+                        nav = Some(Nav::ShowCommit(c.id.clone()));
+                    }
+                    hit.clone().on_hover_ui_at_pointer(|ui| {
+                        ui.set_max_width(460.0);
+                        ui.label(
+                            RichText::new(format!("{}   {}   {}", c.short(), c.author, c.date())).color(theme().dim),
+                        );
+                        ui.label(RichText::new(&c.summary).color(theme().text));
+                        ui.label(
+                            RichText::new("Click to show the commit. Right-click to copy its hash.")
+                                .color(theme().dim)
+                                .size(size * 0.8),
+                        );
+                    });
+                } else if let Some(trouble) = &blame.trouble {
+                    hit.clone().on_hover_text_at_pointer(format!("git has no history for this file: {trouble}"));
+                } else if blame.shown.is_some() {
+                    hit.clone().on_hover_text_at_pointer("Not committed yet");
+                }
+            }
+            if let Some(p) = hit.interact_pointer_pos().filter(|_| hit.secondary_clicked()) {
+                ui.ctx().data_mut(|d| d.insert_temp(id.with("gutter_row"), row_at(p)));
+            }
+            hit.context_menu(|ui| {
+                let row = ui.ctx().data(|d| d.get_temp::<usize>(id.with("gutter_row"))).unwrap_or(0);
+                if !blame.on {
+                    if ui.button("Show blame").clicked() {
+                        blame.on = true;
+                        ui.close();
+                    }
+                    return;
+                }
+                if let Some(c) = blamed(blame, row) {
+                    if ui.button(format!("Copy commit hash   {}", c.short())).clicked() {
+                        ui.ctx().copy_text(c.id.clone());
+                        ui.close();
+                    }
+                    if ui.button("Show commit").clicked() {
+                        nav = Some(Nav::ShowCommit(c.id));
+                        ui.close();
+                    }
+                    ui.separator();
+                }
+                if ui.button("Hide blame").clicked() {
+                    blame.on = false;
+                    ui.close();
+                }
+            });
 
             // Indent guides: a faint line at each level a row is nested under.
             // A blank row continues the guides of the next row with text.
@@ -6183,6 +6622,10 @@ fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, size: f32) -> Option<Nav> {
                         nav = Some(Nav::CompareBranch);
                         ui.close();
                     }
+                    if ui.button(if blame.on { "Hide Blame" } else { "Show Blame" }).clicked() {
+                        blame.on = !blame.on;
+                        ui.close();
+                    }
                 });
             });
         });
@@ -6239,6 +6682,14 @@ fn section(ui: &mut egui::Ui, title: &str) {
         ui.painter().hline(rect.x_range(), rect.center().y, egui::Stroke::new(1.0, theme().line));
     });
     ui.add_space(8.0);
+}
+
+/// Whether the project declares a type named `ty`, so that a name of a
+/// library is not taken for it.
+fn project_declares_type(index: &Index, ty: &str) -> bool {
+    let types = ["class", "interface", "object", "enum", "typealias", "annotation"];
+    let hits = index.defs(ty, None, None, 50).unwrap_or_default();
+    hits.iter().any(|d| d.name == ty && types.contains(&d.kind.as_str()))
 }
 
 /// A picture as something the graphics card can draw.
@@ -6670,13 +7121,24 @@ fn hover_card(
     // through every declaration by that name.
     let on_line = line_col(text, a).0;
     let own = index.outline(rel).unwrap_or_default().into_iter().find(|d| d.name == word && d.line == on_line);
-    let defs: Vec<SymbolHit> = match own {
+    let on_own = own.is_some();
+    let mut defs: Vec<SymbolHit> = match own {
         Some(d) => vec![d],
         None => index.defs(word, None, None, 200).unwrap_or_default().into_iter().filter(|d| d.name == word).collect(),
     };
+    // `client.onJsAlert` with `client: WebViewClient`: not a project class's
+    // `onJsAlert`, only an extension on that type.
+    if !on_own {
+        let (start, row) = line_at(from);
+        if let Some(ty) = scope::library_receiver(text, row, from - start, syntax == Syntax::Kotlin) {
+            if !project_declares_type(index, &ty) {
+                defs.retain(|d| d.container.is_empty() && d.signature.contains(ty.as_str()));
+            }
+        }
+    }
     if defs.is_empty() {
         let (start, row) = line_at(from);
-        return card(Vec::new(), vec![scope::origin(text, row, from - start, word)]);
+        return card(Vec::new(), vec![scope::origin(text, row, from - start, word, syntax == Syntax::Kotlin)]);
     }
     let (line, col) = line_col(text, a);
     let describe = |d: &SymbolHit| {
@@ -6954,10 +7416,18 @@ fn resolve_nav(
             }
             return NavOutcome::Jump(rel.clone(), line_col(&text, text[..local.at].chars().count()));
         }
+        let at = scope::name_offset(&row, &name, *col).unwrap_or(in_row);
+        let kotlin = Syntax::from_path(Path::new(rel)) == Syntax::Kotlin;
+        // On a library type: an extension of the project's, not a member of
+        // one of its classes that happens to share the name.
+        if let Some(ty) = scope::library_receiver(&text, &row, at, kotlin) {
+            if !project_declares_type(index, &ty) {
+                defs.retain(|d| d.container.is_empty() && d.signature.contains(ty.as_str()));
+            }
+        }
         // Not the project's: say so where the question was asked.
         if defs.is_empty() {
-            let at = scope::name_offset(&row, &name, *col).unwrap_or(in_row);
-            return NavOutcome::Note(scope::origin(&text, &row, at, &name));
+            return NavOutcome::Note(scope::origin(&text, &row, at, &name, kotlin));
         }
     }
 

@@ -10,11 +10,13 @@ mod compare;
 mod complete;
 mod edit;
 mod fileops;
+mod format;
 #[cfg(test)]
 mod fuzz;
 mod git;
 mod gitwin;
 mod highlight;
+mod library;
 mod markdown;
 mod menu;
 mod preview;
@@ -24,6 +26,7 @@ mod scope;
 mod testrun;
 mod theme;
 mod tree;
+mod versions;
 
 use eframe::egui;
 use std::path::PathBuf;

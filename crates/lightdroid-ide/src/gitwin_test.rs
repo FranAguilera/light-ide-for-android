@@ -141,3 +141,84 @@ fn only_changes_that_can_show_wake_the_window() {
     assert!(!matters(&rel(".gradle/caches/x"), false));
     assert!(!matters(&rel(".git/objects/ab/cd"), false));
 }
+
+/// Reads the repository and waits for the answer.
+fn settle(window: &mut GitWindow, ctx: &egui::Context) {
+    if !window.read_once && window.busy.is_none() {
+        window.start_reading(ctx);
+    }
+    for _ in 0..500 {
+        window.poll(ctx);
+        window.take_opened();
+        if window.settled() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("git did not answer");
+}
+
+#[test]
+fn a_commit_blame_asks_for_is_shown_on_its_own_until_the_window_is_opened_again() {
+    let dir = std::env::temp_dir().join(format!("lightdroid-gitwin-reveal-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    git(&["init", "-q", "-b", "main"]);
+    let mut ids = Vec::new();
+    for n in 0..3 {
+        std::fs::write(dir.join("a.kt"), format!("val a = {n}\n")).unwrap();
+        git(&["add", "a.kt"]);
+        git(&["commit", "-q", "-m", &format!("Commit {n}")]);
+        ids.push(git(&["rev-parse", "HEAD"]));
+    }
+    let ctx = egui::Context::default();
+    let mut window = GitWindow::new(&dir, None, &ctx);
+    settle(&mut window, &ctx);
+
+    // On its own, with its files: no history read for it.
+    window.reveal(&ids[0]);
+    assert!(window.alone && window.tab == Tab::History);
+    assert!(window.shown.is_none() && window.opening.is_some(), "read on another thread");
+    settle(&mut window, &ctx);
+    let shown = window.shown.as_ref().unwrap();
+    assert_eq!((shown.commit.subject.as_str(), shown.files.as_ref().map(Vec::len)), ("Commit 0", Ok(1)));
+    assert!(window.diff.is_some());
+    // A refresh keeps it.
+    window.refresh();
+    settle(&mut window, &ctx);
+    assert!(window.alone && window.shown.is_some());
+    // Opened again from the menu: the list is back, the commit picked in it.
+    window.show_list();
+    assert_eq!((window.alone, window.picked.iter().copied().collect::<Vec<_>>()), (false, vec![2]));
+
+    // A file of the commit, worked out on another thread too.
+    window.show_commit_file(0);
+    assert!(window.diff.is_none() && window.opening_file.is_some());
+    settle(&mut window, &ctx);
+    assert_eq!(window.diff.as_ref().map(|d| d.path.as_str()), Some("a.kt"));
+    // Picked one after another, quicker than git answers: the last one wins.
+    window.show_commit(0);
+    window.show_commit(1);
+    settle(&mut window, &ctx);
+    assert_eq!(window.shown.as_ref().map(|s| s.commit.subject.as_str()), Some("Commit 1"));
+
+    // One the list does not have is let go of on the way back.
+    window.reveal("0000000");
+    assert!(!window.alone, "no such commit: nothing changes");
+    window.log.truncate(1);
+    window.reveal(&ids[0]);
+    window.show_list();
+    assert!(window.picked.is_empty() && window.shown.is_none());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

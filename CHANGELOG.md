@@ -8,10 +8,66 @@ the notes on the GitHub release page.
 [Unreleased]: https://github.com/FranAguilera/light-ide-for-android/compare/v0.6.0...HEAD
 
 ### Added
+- Kotlin completion offers the public names of the Kotlin standard library,
+  kotlinx.coroutines and the common androidx libraries (Compose, Material 3,
+  lifecycle, activity, core), with their import: types and functions where
+  a name starts, extensions such as `collectLatest` or `padding` after a dot,
+  and those of a scope or a view model, such as `launch` or
+  `viewModelScope`, without one. After a dot, when the file shows the type
+  before it (a declared type, a constructor, a library function, a class, a
+  number), the dot alone lists that type's members and extensions, its
+  supertypes' included. Hovering one of these names says which library and
+  version it is from.
+- The names are those of the version the project's build files name, from
+  Kotlin 1.9, coroutines 1.7, Compose 1.5, Material 3 1.1, lifecycle 2.6,
+  activity 1.7 and core 1.10 on; Settings → Library versions can pick
+  another. For Gradle: version catalogs, build scripts and a Compose BOM.
+  For Bazel: `maven_install` artifacts in MODULE.bazel, WORKSPACE and .bzl
+  files (variables and `%s`, `+` and `.format()` included), the
+  maven_install lock file, `api_level`, `min_sdk_version` and
+  `manifest_values`. An Android manifest's `minSdkVersion` counts too. This
+  reading is a guess from the files, not the build, so it is marked
+  experimental: Settings → Completion → Library names turns all of this
+  off, and a library can be set to None there on its own.
+- The Android SDK's classes and members, with the parts of Java Android has
+  (`System.out`, `Build.VERSION.SDK_INT`, `Manifest.permission.CAMERA`,
+  `java.util`, `java.time`…), are offered too, at the API level of the
+  project's `compileSdk` (21 to 37). Java getters are offered as Kotlin
+  reads them, `packageName` beside `getPackageName()`, and `java.lang`
+  needs no import. Names removed or deprecated at an API level are not
+  offered from that level on, and Settings → Completion can turn any of
+  these libraries off (None). A name newer than the project's `minSdk` is
+  marked "API 26+" in the list, and its hover says to check
+  `Build.VERSION.SDK_INT` first. That list is generated from the Android
+  public API stub sources and their api-versions.xml.
+- The lists are built into the app, one file for each family of libraries,
+  generated from the libraries' public sources ahead of a release. The app
+  downloads nothing for them and reads nothing outside the open folder.
+  NOTICE credits the projects whose public API names they hold.
+
+- Code → Reformat File (⌘⌥L, as in Android Studio, or ⌘⇧L) lays out the
+  indentation, line ends and blank lines of a Kotlin, Java, Gradle,
+  Swift, Objective-C, Dart or JSON file, without a formatter to install. It
+  follows brackets, chained calls, wrapped declarations, accessors and
+  `case` labels, Java's 8-space continuation included, and leaves strings,
+  comments and the spaces inside a line as they are.
+- Blame beside the line numbers: right-click them → Show blame (or Git →
+  Show Blame in the editor's menu) to see who last changed each line and
+  when. Hovering a line gives the commit's summary, clicking it opens the
+  commit on its own in Changes and History (⌘0 brings the list back), and
+  right-clicking copies its hash. Lines not committed yet are left blank.
+  It runs the local `git blame` on the text as it is in the editor, off the
+  UI thread.
 
 ### Changed
+- Changes and History opens at once and asks git for the changes, the
+  history and the branch side by side, not one after another. A commit,
+  or a file of one, is read on another thread while the window says it is
+  loading, so a large one never holds the window up.
 
 ### Fixed
+- The gutter's change marks are one bar for each run of changed lines,
+  without gaps between the lines.
 
 ## [0.6.0] - 2026-12-15
 [0.6.0]: https://github.com/FranAguilera/light-ide-for-android/compare/v0.5.0...v0.6.0

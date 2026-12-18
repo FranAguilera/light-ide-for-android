@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn says_where_a_name_comes_from() {
     let text = "package demo.app\n\nimport androidx.compose.runtime.remember\nimport java.util.Date as Day;\nimport kotlinx.coroutines.*\n";
-    let of = |line: &str, name: &str| origin(text, line, line.find(name).unwrap(), name);
+    let of = |line: &str, name: &str| origin(text, line, line.find(name).unwrap(), name, false);
     assert!(of("val x = remember { 1 }", "remember").contains("imported from androidx.compose.runtime:"));
     assert!(of("val d = Day()", "Day").contains("imported from java.util:"));
     assert!(of("val l: List<Int>", "List").contains("standard library, or from kotlinx.coroutines.*, and"));
@@ -12,7 +12,32 @@ fn says_where_a_name_comes_from() {
     assert_eq!(of("import androidx.compose.runtime.remember", "compose"), "compose is part of a package name.");
     assert!(of("import androidx.compose.runtime.remember", "remember").contains("imported from"));
     assert_eq!(of("package demo.app", "demo"), "demo is part of a package name.");
-    assert!(origin("", "val l: List<Int>", 7, "List").contains("standard library, and"));
+    assert!(origin("", "val l: List<Int>", 7, "List", false).contains("standard library, and"));
+}
+
+#[test]
+fn a_name_of_a_library_completion_knows_says_which_one_in_kotlin() {
+    let text = "import kotlinx.coroutines.flow.MutableStateFlow\nimport androidx.compose.runtime.*\n";
+    let of = |line: &str, name: &str, kotlin| origin(text, line, line.find(name).unwrap(), name, kotlin);
+    let flow = of("val f = MutableStateFlow(0)", "MutableStateFlow", true);
+    assert!(flow.contains("It's an interface in kotlinx.coroutines.flow, from coroutines "), "{flow}");
+    assert!(flow.contains("no file to open"), "{flow}");
+    // Through a wildcard import, or one every Kotlin file has.
+    assert!(of("val x = remember { 1 }", "remember", true)
+        .contains("a function in androidx.compose.runtime, from Compose runtime"));
+    assert!(of("val l = listOf(1)", "listOf", true).contains("a function in kotlin.collections, from Kotlin"));
+    // Not in Java, whose libraries are others.
+    assert!(
+        of("val f = MutableStateFlow(0)", "MutableStateFlow", false).contains("imported from kotlinx.coroutines.flow:")
+    );
+    assert!(of("String s;", "String", false).contains("Kotlin or Java standard library"));
+    // A member, when the file shows the type before the dot.
+    let text = "fun f(context: Context) {}\n";
+    let line = "    context.packageName";
+    let said = origin(text, line, line.find("packageName").unwrap(), "packageName", true);
+    assert!(said.contains("It's a property of Context in android.content, from Android API"), "{said}");
+    assert!(origin(text, line, line.find("packageName").unwrap(), "packageName", false)
+        .contains("member of a library type"));
 }
 
 #[test]
@@ -149,7 +174,7 @@ fn declared_types_kotlin_and_java() {
 #[test]
 fn origins_by_import_style() {
     let text = "import static org.junit.Assert.assertEquals;\nimport a.b.C\nimport Top\n";
-    let of = |line: &str, name: &str| origin(text, line, line.find(name).unwrap(), name);
+    let of = |line: &str, name: &str| origin(text, line, line.find(name).unwrap(), name, false);
     assert!(of("assertEquals(1, x);", "assertEquals").contains("imported from org.junit.Assert:"));
     assert!(of("C.make()", "C").contains("imported from a.b:"));
     assert!(of("C.make()", "make").contains("member of a library type"));
@@ -160,7 +185,7 @@ fn origins_by_import_style() {
     assert!(of("import a.b.C", "C").starts_with("C isn't declared in this project."));
     // No more than three wildcard imports are listed.
     let many = "import a.*\nimport b.*\nimport c.*\nimport d.*\n";
-    let said = origin(many, "val x: Foo", 7, "Foo");
+    let said = origin(many, "val x: Foo", 7, "Foo", false);
     assert!(said.contains("or from a.*, b.*, c.*, and") && !said.contains("d.*"), "{said}");
 }
 
@@ -307,11 +332,30 @@ fn fuzz_names_and_types_on_token_soup() {
             let source = if name.as_bytes()[0].is_ascii_uppercase() { name } else { text.as_str() };
             assert!(source.contains(&ty), "{note}: {ty:?} is not in {source:?}");
         }
-        assert!(origin(&text, &line, at, name).starts_with(name), "{note}");
+        assert!(origin(&text, &line, at, name, at.is_multiple_of(2)).starts_with(name), "{note}");
         if let Some(ty) = guess_type(&line) {
             let known = ["Boolean", "String", "Int", "Long", "Float", "Double"].contains(&ty.as_str());
             assert!(known || line.trim_start().starts_with(&format!("{ty}(")), "{note}: {ty:?} for {line:?}");
         }
         let _ = mentions(&text, name);
     }
+}
+
+#[test]
+fn a_name_on_a_library_type_is_looked_up_on_that_type() {
+    let text = "class V : WebView {\n    override fun setWebViewClient(client: WebViewClient) {\n        client.onJsAlert()\n    }\n}\n";
+    let line = "        client.onJsAlert()";
+    let at = line.find("onJsAlert").unwrap();
+    assert_eq!(library_receiver(text, line, at, true).as_deref(), Some("WebViewClient"));
+    assert_eq!(library_receiver(text, line, at, false), None, "Kotlin only");
+    let said = origin(text, line, at, "onJsAlert", true);
+    assert!(said.contains("onJsAlert isn't a member of WebViewClient"), "{said}");
+    // A member it has is named.
+    let line = "        client.onPageFinished()";
+    let said = origin(text, line, line.find("onPageFinished").unwrap(), "onPageFinished", true);
+    assert!(said.contains("It's a function of WebViewClient in android.webkit"), "{said}");
+    // An unknown type, or none: nothing to look up.
+    let other = "fun f(x: Unknown) {\n    x.foo()\n}\n";
+    assert_eq!(library_receiver(other, "    x.foo()", 6, true), None);
+    assert_eq!(library_receiver(text, "foo()", 0, true), None);
 }

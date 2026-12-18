@@ -22,6 +22,10 @@ pub enum Msg {
     TextResults(String, Vec<crate::edit::TextHit>, bool),
     /// The committed version of a file, read from git off the UI thread.
     Base(std::path::PathBuf, Option<String>),
+    /// The library versions and minSdk a project's build files name.
+    Versions(std::path::PathBuf, Vec<(&'static str, String)>),
+    /// Who last changed each line of a file, for the text with this hash.
+    Blame(std::path::PathBuf, u64, Result<crate::git::Blame, String>),
     /// Find in Files as you type: which search this answers, its hits, and
     /// whether there are more.
     LiveResults(u64, Vec<crate::edit::TextHit>, bool),

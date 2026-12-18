@@ -3,10 +3,18 @@
 //! There is no compiler behind it. It offers the names written in the file,
 //! the keywords, and the project's top-level declarations from the index,
 //! adding the import when one of those is picked. After a dot it does not
-//! know the type on the left, so it offers only the names this file already
-//! uses after a dot.
+//! know the type on the left, so it offers the names this file already uses
+//! after a dot. In Kotlin both lists end with the built-in names of common
+//! libraries (see `library`): plain declarations where a name starts, and
+//! extensions after a dot or, for those of a scope or a view model, there
+//! too. When the file shows the type before a Kotlin dot and it is one of
+//! those libraries' (`flow: StateFlow<Int>`, `= MutableStateFlow(0)`,
+//! `= listOf(1)`, `Dispatchers`, `16`), the list is that type's members and
+//! extensions instead, even before a letter is typed.
 
 use crate::highlight::{self, Syntax};
+use crate::library::{self, Pack};
+use crate::scope;
 use lightdroid_core::query::SymbolHit;
 use std::collections::HashSet;
 use std::ops::Range;
@@ -51,15 +59,21 @@ pub enum From {
     File,
     Keyword,
     Project,
+    Library,
+    /// A member of a library's class: it needs no import.
+    Member,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
     pub name: String,
     pub from: From,
-    /// For a declaration of the project: what it is and its package.
+    /// For a declaration of the project or a library: what it is and its
+    /// package.
     pub kind: String,
     pub package: String,
+    /// For a library's: what an extension extends, and the library.
+    pub note: String,
 }
 
 /// The word being typed: its bytes up to the cursor, and whether it follows
@@ -125,12 +139,35 @@ pub fn typed(text: &str, syntax: Syntax, at: usize) -> Option<Typed> {
 }
 
 /// The names to offer for what is typed, best first: those of the file, the
-/// keywords, then the project's declarations the index found (`hits`).
+/// keywords, the project's declarations the index found (`hits`), then
+/// the built-in names of libraries.
 pub fn items(text: &str, syntax: Syntax, typed: &Typed, hits: &[SymbolHit]) -> Vec<Item> {
+    items_with(text, syntax, typed, hits, library::pack())
+}
+
+/// The same, with the libraries' names taken from `pack`.
+pub fn items_with(text: &str, syntax: Syntax, typed: &Typed, hits: &[SymbolHit], pack: &Pack) -> Vec<Item> {
     let prefix = &text[typed.range.clone()];
-    let item = |name: &str, from| Item { name: name.to_string(), from, kind: String::new(), package: String::new() };
+    let item = |name: &str, from| Item {
+        name: name.to_string(),
+        from,
+        kind: String::new(),
+        package: String::new(),
+        note: String::new(),
+    };
     // The spelling typed comes before the one in the other case.
     let order = |name: &str| (!name.starts_with(prefix), name.len(), name.to_string());
+
+    if typed.after_dot {
+        let ty = (syntax == Syntax::Kotlin).then(|| receiver_type(text, typed.range.start, pack, 0)).flatten();
+        if let Some(ty) = ty.filter(|ty| pack.knows(ty)) {
+            return on_type(pack, &ty, prefix);
+        }
+        // Nothing typed after the dot: only a type known says what could come.
+        if prefix.is_empty() {
+            return Vec::new();
+        }
+    }
 
     let mut in_file = HashSet::new();
     let mut seen = HashSet::new();
@@ -148,14 +185,16 @@ pub fn items(text: &str, syntax: Syntax, typed: &Typed, hits: &[SymbolHit]) -> V
         }
     }
     out.sort_by_key(|i| order(&i.name));
+    let header = header(text);
     if typed.after_dot {
+        let taken: HashSet<String> = out.iter().map(|i| i.name.clone()).collect();
+        out.extend(from_library(pack, &header, syntax, prefix, true, &taken));
         out.truncate(MOST);
         return out;
     }
     let words = highlight::keywords(syntax).iter().filter(|w| w.len() > prefix.len() && w.starts_with(prefix));
     out.extend(words.map(|w| item(w, From::Keyword)));
 
-    let header = header(text);
     let mut found: Vec<&SymbolHit> = hits
         .iter()
         .filter(|h| starts(&h.name, prefix) && !in_file.contains(h.name.as_str()))
@@ -171,9 +210,171 @@ pub fn items(text: &str, syntax: Syntax, typed: &Typed, hits: &[SymbolHit]) -> V
         from: From::Project,
         kind: h.kind.clone(),
         package: h.package.clone(),
+        note: String::new(),
     }));
+    let mut taken: HashSet<String> = out.iter().map(|i| i.name.clone()).collect();
+    taken.extend(in_file.iter().map(|n| n.to_string()));
+    out.extend(from_library(pack, &header, syntax, prefix, false, &taken));
     out.truncate(MOST);
     out
+}
+
+/// The names of libraries to offer in Kotlin for `prefix`: the extensions
+/// after a dot, the rest elsewhere. One item for each name and package, none
+/// for a name in `taken`: a name of the file or the project comes first.
+fn from_library(
+    pack: &Pack,
+    header: &Header,
+    syntax: Syntax,
+    prefix: &str,
+    after_dot: bool,
+    taken: &HashSet<String>,
+) -> Vec<Item> {
+    if syntax != Syntax::Kotlin || prefix.is_empty() {
+        return Vec::new();
+    }
+    let needs_import = |n: &library::Name| {
+        !library::imported_by_default(n.package) && header.import_for(n.package, n.name, syntax).is_some()
+    };
+    // A type before the function that makes one, as with `MutableStateFlow`.
+    let is_type = |kind: &str| !matches!(kind, "fun" | "property");
+    let mut found: Vec<&library::Name> = pack
+        .starting(prefix)
+        .into_iter()
+        .filter(|n| match after_dot {
+            true => !n.receiver.is_empty(),
+            false => n.receiver.is_empty() || library::called_without_dot(n.receiver),
+        })
+        .filter(|n| !taken.contains(n.name))
+        // Typed in full: worth offering only for the import it brings.
+        .filter(|n| n.name != prefix || needs_import(n))
+        .collect();
+    // Without a dot, a plain name before an extension of a scope.
+    found.sort_by_key(|n| {
+        let extension = !after_dot && !n.receiver.is_empty();
+        (extension, (!n.name.starts_with(prefix), n.name.len(), n.name), n.package, !is_type(n.kind))
+    });
+    let mut items = Vec::new();
+    let mut listed = HashSet::new();
+    for same in found.chunk_by(|a, b| a.name == b.name && a.package == b.package) {
+        let first = same[0];
+        if !listed.insert((first.name, first.package)) {
+            continue;
+        }
+        let mut receivers: Vec<&str> = same.iter().map(|n| n.receiver).filter(|r| !r.is_empty()).collect();
+        receivers.dedup();
+        let on = match receivers[..] {
+            [] => String::new(),
+            [one] => format!("on {one} · "),
+            [one, two] => format!("on {one}, {two} · "),
+            [one, two, ref more @ ..] => format!("on {one}, {two} and {} more · ", more.len()),
+        };
+        items.push(Item {
+            name: first.name.to_string(),
+            from: From::Library,
+            kind: first.kind.to_string(),
+            package: first.package.to_string(),
+            note: format!("{on}{}", pack.note(first)),
+        });
+    }
+    items
+}
+
+/// The simple name of the type of what comes before the dot that ends at
+/// byte `dot_end` of Kotlin `text`, when the file shows it: a class or
+/// object named there, a number, a name declared with its type or set to a
+/// constructor or a library function whose type is known, or a property of
+/// any of those (`MaterialTheme.colorScheme`).
+fn receiver_type(text: &str, dot_end: usize, pack: &Pack, depth: usize) -> Option<String> {
+    let before = text[..dot_end].strip_suffix('.')?.trim_end_matches(['?', '!']);
+    let start = before.char_indices().rev().take_while(|(_, c)| is_word(*c)).last().map(|(i, _)| i)?;
+    let word = &before[start..];
+    let left = &before[..start];
+    if word.bytes().all(|b| b.is_ascii_digit()) {
+        // `1.5.` is a Double; `16.` an Int.
+        let decimal = left.strip_suffix('.').is_some_and(|l| l.ends_with(|c: char| c.is_ascii_digit()));
+        return Some(if decimal { "Double" } else { "Int" }.to_string());
+    }
+    if left.ends_with('.') {
+        // A property of what is before it, when its type is known too, or a
+        // class nested in it: `Build.VERSION`, `Manifest.permission`.
+        if depth > 4 {
+            return None;
+        }
+        let of = receiver_type(text, start, pack, depth + 1)?;
+        let member = pack
+            .on_type(&of)
+            .into_iter()
+            .map(|(n, _)| n)
+            .find(|n| n.name == word && (!n.is_value() || !n.type_.is_empty()));
+        return member.map(|n| if n.is_value() { n.type_ } else { n.name }.to_string());
+    }
+    if matches!(word, "this" | "it" | "super") {
+        return None;
+    }
+    if word.starts_with(|c: char| c.is_ascii_uppercase()) {
+        return Some(word.to_string());
+    }
+    if let Some(ty) = scope::declared_type(text, word) {
+        return Some(ty);
+    }
+    // `val items = listOf(1, 2)`: what the library function returns.
+    pack.returns(assigned_call(text, word)?).map(str::to_string)
+}
+
+/// The function `name` is set to the result of in `text`: `listOf` in
+/// `val name = listOf(1)`.
+fn assigned_call<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    let b = text.as_bytes();
+    for (i, _) in text.match_indices(name) {
+        let end = i + name.len();
+        if (i > 0 && (is_word(b[i - 1] as char) || b[i - 1] == b'.')) || b.get(end).is_some_and(|c| is_word(*c as char))
+        {
+            continue;
+        }
+        let Some(rest) = text[end..].trim_start_matches([' ', '\t']).strip_prefix('=') else { continue };
+        if rest.starts_with('=') {
+            continue;
+        }
+        let rest = rest.trim_start_matches([' ', '\t']);
+        let call_end = rest.find(|c: char| !is_word(c)).unwrap_or(rest.len());
+        if call_end > 0 && rest[call_end..].starts_with(['(', '<', '{']) {
+            return Some(&rest[..call_end]);
+        }
+    }
+    None
+}
+
+/// The members and extensions of the library type `ty` that start with
+/// `prefix`: those of the type itself first, then of what it extends.
+fn on_type(pack: &Pack, ty: &str, prefix: &str) -> Vec<Item> {
+    let mut found: Vec<(&library::Name, usize)> =
+        pack.on_type(ty).into_iter().filter(|(n, _)| n.name != prefix && starts(n.name, prefix)).collect();
+    found.sort_by_key(|(n, far)| {
+        (*far, n.member_of.is_empty(), (!n.name.starts_with(prefix), n.name.len(), n.name), n.package)
+    });
+    let mut listed = HashSet::new();
+    let mut items = Vec::new();
+    for (n, _) in found {
+        if !listed.insert(n.name) {
+            continue;
+        }
+        let (from, note) = match n.member_of {
+            "" => (From::Library, format!("on {} · {}", n.receiver, pack.note(n))),
+            class => (From::Member, format!("in {class} · {}", pack.note(n))),
+        };
+        items.push(Item {
+            name: n.name.to_string(),
+            from,
+            kind: n.kind.to_string(),
+            package: n.package.to_string(),
+            note,
+        });
+        if items.len() == MOST {
+            break;
+        }
+    }
+    items
 }
 
 /// What a file says before its first declaration.
@@ -260,13 +461,19 @@ pub fn import_edit(text: &str, syntax: Syntax, package: &str, name: &str) -> Opt
 }
 
 /// Puts the item in place of the word being typed and adds its import, in
-/// Kotlin and Java. Dart imports files, Swift modules and Rust paths: there
-/// it adds none.
+/// Kotlin and Java (for a library's name, in Kotlin when its package is not
+/// imported by default). Dart imports files, Swift modules and Rust paths:
+/// there it adds none.
 /// Returns where the cursor goes and, when a line was added above, where.
 pub fn accept(text: &mut String, syntax: Syntax, range: Range<usize>, item: &Item) -> (usize, Option<usize>) {
     text.replace_range(range.clone(), &item.name);
     let cursor = range.start + item.name.len();
-    if item.from != From::Project || !matches!(syntax, Syntax::Kotlin | Syntax::Java) {
+    let imports = match item.from {
+        From::Project => matches!(syntax, Syntax::Kotlin | Syntax::Java),
+        From::Library => syntax == Syntax::Kotlin && !library::imported_by_default(&item.package),
+        From::File | From::Keyword | From::Member => false,
+    };
+    if !imports {
         return (cursor, None);
     }
     match import_edit(text, syntax, &item.package, &item.name) {

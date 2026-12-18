@@ -2,3 +2,53 @@ Light IDE for Android
 Copyright 2026 Fran Aguilera
 
 Licensed under the Apache License, Version 2.0. See LICENSE.
+
+-------------------------------------------------------------------------------
+
+Library names for completion
+
+The files in crates/lightdroid-ide/data/ list the public API names of the
+libraries below: class, function and property names, their types, their
+packages and the versions they appear in. They contain no source code or
+documentation from these projects. They are generated from the projects'
+public sources ahead of a release.
+
+Kotlin standard library
+  Copyright JetBrains s.r.o. and Kotlin Programming Language contributors.
+  Licensed under the Apache License, Version 2.0.
+  https://github.com/JetBrains/kotlin
+
+kotlinx.coroutines
+  Copyright JetBrains s.r.o. and Kotlin Programming Language contributors.
+  Licensed under the Apache License, Version 2.0.
+  https://github.com/Kotlin/kotlinx.coroutines
+
+AndroidX: Compose (runtime, UI, foundation, animation, Material 3),
+lifecycle, activity and core
+  Copyright The Android Open Source Project.
+  Licensed under the Apache License, Version 2.0.
+  https://android.googlesource.com/platform/frameworks/support
+
+Android API
+  The names of the public Android API, and the API level each was added,
+  deprecated or removed in, read from the public API stub sources of the
+  Android Open Source Project (android-stubs-src.jar) and its
+  api-versions.xml.
+  Copyright The Android Open Source Project.
+  Licensed under the Apache License, Version 2.0.
+  https://source.android.com/docs/setup/about/licenses
+
+Java class library on Android (java.*)
+  The names of the parts of the Java class library Android provides, read
+  from the same stub sources, which come from OpenJDK through Android's
+  libcore.
+  Copyright Oracle and/or its affiliates, and The Android Open Source
+  Project.
+  Licensed under the GNU General Public License, version 2, with the
+  Classpath Exception. Only names and types are taken; no source code is
+  included. https://openjdk.org/legal/gplv2+ce.html
+
+Android is a trademark of Google LLC. Java is a registered trademark of
+Oracle and/or its affiliates. Kotlin is a trademark of the Kotlin Foundation.
+This project is not affiliated with or endorsed by any of the projects or
+companies named here.
