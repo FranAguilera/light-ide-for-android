@@ -30,14 +30,20 @@ fn hit(name: &str, kind: &str, package: &str) -> SymbolHit {
     }
 }
 
+/// What is offered, with no library names: those have tests of their own.
 fn offered(marked: &str, syntax: Syntax, hits: &[SymbolHit]) -> Vec<String> {
+    offered_with(marked, syntax, hits, &Pack::default())
+}
+
+fn offered_with(marked: &str, syntax: Syntax, hits: &[SymbolHit], pack: &Pack) -> Vec<String> {
     let (text, typed) = at(marked, syntax);
-    let list = items(&text, syntax, &typed.expect("something typed"), hits);
+    let list = items_with(&text, syntax, &typed.expect("something typed"), hits, pack);
     list.iter()
         .map(|i| match i.from {
             From::File => i.name.clone(),
             From::Keyword => format!("{} (keyword)", i.name),
             From::Project => format!("{} ({} {})", i.name, i.kind, i.package),
+            From::Library | From::Member => format!("{} ({} {}, {})", i.name, i.kind, i.package, i.note),
         })
         .collect()
 }
@@ -265,11 +271,22 @@ fn accepted(marked: &str, item: &Item) -> String {
 
 #[test]
 fn accepting_replaces_the_word_and_adds_the_import() {
-    let file = Item { name: "recorder".to_string(), from: From::File, kind: String::new(), package: String::new() };
+    let file = Item {
+        name: "recorder".to_string(),
+        from: From::File,
+        kind: String::new(),
+        package: String::new(),
+        note: String::new(),
+    };
     assert_eq!(accepted("val x = rec|\n", &file), "val x = recorder|\n");
     assert_eq!(accepted("val x = f(rec|)\n", &file), "val x = f(recorder|)\n");
-    let class =
-        Item { name: "Recorder".to_string(), from: From::Project, kind: "class".into(), package: "audio".into() };
+    let class = Item {
+        name: "Recorder".to_string(),
+        from: From::Project,
+        kind: "class".into(),
+        package: "audio".into(),
+        note: String::new(),
+    };
     assert_eq!(
         accepted("package app\n\nimport a.B\n\nval x = rec|\n", &class),
         "package app\n\nimport a.B\nimport audio.Recorder\n\nval x = Recorder|\n"
@@ -408,8 +425,13 @@ fn dart_gets_nothing_where_no_name_is_meant() {
 
 #[test]
 fn dart_adds_no_import() {
-    let item =
-        Item { name: "Capture".to_string(), from: From::Project, kind: "class".to_string(), package: "x".to_string() };
+    let item = Item {
+        name: "Capture".to_string(),
+        from: From::Project,
+        kind: "class".to_string(),
+        package: "x".to_string(),
+        note: String::new(),
+    };
     let (mut text, typed) = at("void f() { Cap| }", DART);
     let (cursor, added) = accept(&mut text, DART, typed.unwrap().range, &item);
     assert_eq!((text.as_str(), cursor, added), ("void f() { Capture }", 18, None));
@@ -421,8 +443,13 @@ fn rust_and_swift_get_names_but_no_import() {
     assert_eq!(offered("fn f() { let b = Buf| }", Syntax::Rust, &hits), ["Buffer (class )"]);
     assert_eq!(offered("fn f() { mat| }", Syntax::Rust, &[]), ["match (keyword)"]);
     assert_eq!(offered("func f() { gua| }", Syntax::Swift, &[]), ["guard (keyword)"]);
-    let item =
-        Item { name: "Buffer".to_string(), from: From::Project, kind: "class".to_string(), package: "a".to_string() };
+    let item = Item {
+        name: "Buffer".to_string(),
+        from: From::Project,
+        kind: "class".to_string(),
+        package: "a".to_string(),
+        note: String::new(),
+    };
     for syntax in [Syntax::Rust, Syntax::Swift] {
         let (mut text, typed) = at("x = Buf|", syntax);
         let (_, added) = accept(&mut text, syntax, typed.unwrap().range, &item);
@@ -453,4 +480,237 @@ fn rust_and_swift_get_nothing_where_no_name_is_meant() {
         assert_eq!(at(marked, Syntax::Swift).1, None, "{marked}");
     }
     assert!(at("extension Buf|", Syntax::Swift).1.is_some(), "a type that is there already");
+}
+
+const LIBRARIES: &str = "#library\tkotlin\tKotlin 2.5.0\tx
+#library\tcoroutines\tcoroutines 1.11.0\tx
+Flow\tinterface\tkotlinx.coroutines.flow\t\tcoroutines
+MutableStateFlow\tfun\tkotlinx.coroutines.flow\t\tcoroutines
+MutableStateFlow\tinterface\tkotlinx.coroutines.flow\t\tcoroutines
+collectLatest\tfun\tkotlinx.coroutines.flow\tFlow<T>\tcoroutines
+collectLatest\tfun\tkotlinx.coroutines.flow\tSharedFlow<T>\tcoroutines
+filter\tfun\tkotlin.collections\tIterable<T>\tkotlin
+filter\tfun\tkotlin.collections\tArray<out T>\tkotlin
+filter\tfun\tkotlin.collections\tIntArray\tkotlin
+filter\tfun\tkotlinx.coroutines.flow\tFlow<T>\tcoroutines
+listOf\tfun\tkotlin.collections\t\tkotlin
+launch\tfun\tkotlinx.coroutines\tCoroutineScope\tcoroutines
+lazy\tfun\tkotlin\t\tkotlin
+";
+
+fn libraries() -> Pack {
+    Pack::parse(LIBRARIES)
+}
+
+#[test]
+fn kotlin_offers_library_names_after_the_project() {
+    let pack = libraries();
+    let hits = [hit("Mutator", "class", "app")];
+    assert_eq!(
+        offered_with("val s = Mut|", KT, &hits, &pack),
+        ["Mutator (class app)", "MutableStateFlow (interface kotlinx.coroutines.flow, coroutines 1.11.0)",]
+    );
+    assert_eq!(offered_with("val s = lis|", KT, &[], &pack), ["listOf (fun kotlin.collections, Kotlin 2.5.0)"]);
+    // Not in Java, which has its own libraries.
+    assert!(offered_with("var s = Mut|", Syntax::Java, &[], &pack).is_empty());
+}
+
+#[test]
+fn a_name_of_the_project_or_the_file_hides_the_library_one() {
+    let pack = libraries();
+    let hits = [hit("Flow", "class", "app.flow")];
+    assert_eq!(offered_with("val f: Fl|", KT, &hits, &pack), ["Flow (class app.flow)"]);
+    assert_eq!(offered_with("val listOf2 = 1\nval x = lis|", KT, &[], &pack)[0], "listOf2");
+    assert_eq!(offered_with("fun listOf() {}\nval x = lis|", KT, &[], &pack), ["listOf"]);
+}
+
+#[test]
+fn extensions_are_offered_after_a_dot_only() {
+    let pack = libraries();
+    assert_eq!(
+        offered_with("flow.collectL|", KT, &[], &pack),
+        ["collectLatest (fun kotlinx.coroutines.flow, on Flow<T>, SharedFlow<T> · coroutines 1.11.0)"]
+    );
+    assert_eq!(
+        offered_with("items.fil|", KT, &[], &pack),
+        [
+            "filter (fun kotlin.collections, on Array<out T>, IntArray and 1 more · Kotlin 2.5.0)",
+            "filter (fun kotlinx.coroutines.flow, on Flow<T> · coroutines 1.11.0)",
+        ]
+    );
+    assert!(offered_with("val x = collectL|", KT, &[], &pack).is_empty());
+    assert!(offered_with("x.lis|", KT, &[], &pack).is_empty());
+    // A name the file uses after a dot comes first and is not repeated.
+    assert_eq!(offered_with("a.filter { }\nb.fil|", KT, &[], &pack)[0], "filter");
+    assert_eq!(offered_with("a.filter { }\nb.fil|", KT, &[], &pack).len(), 1);
+}
+
+#[test]
+fn a_library_name_typed_in_full_is_offered_for_its_import() {
+    let pack = libraries();
+    assert_eq!(offered_with("val f: Flow|", KT, &[], &pack).len(), 1);
+    assert!(offered_with("import kotlinx.coroutines.flow.Flow\n\nval f: Flow|", KT, &[], &pack).is_empty());
+    assert!(offered_with("val x = listOf|", KT, &[], &pack).is_empty());
+}
+
+#[test]
+fn accepting_a_library_name_adds_its_import_unless_kotlin_has_it() {
+    let pack = libraries();
+    let pick = |marked: &str, name: &str| {
+        let (text, typed) = at(marked, KT);
+        let list = items_with(&text, KT, &typed.unwrap(), &[], &pack);
+        let item = list.into_iter().find(|i| i.name == name).expect(name);
+        accepted(marked, &item)
+    };
+    assert_eq!(
+        pick("package app\n\nval s = MutableS|\n", "MutableStateFlow"),
+        "package app\n\nimport kotlinx.coroutines.flow.MutableStateFlow\n\nval s = MutableStateFlow|\n"
+    );
+    assert_eq!(
+        pick("package app\n\nfun f() = flow.collectL|\n", "collectLatest"),
+        "package app\n\nimport kotlinx.coroutines.flow.collectLatest\n\nfun f() = flow.collectLatest|\n"
+    );
+    assert_eq!(pick("package app\n\nval x = lis|\n", "listOf"), "package app\n\nval x = listOf|\n");
+}
+
+const TYPED: &str = "#library\tkotlin\tKotlin 2.5.0\tx
+#library\tcoroutines\tcoroutines 1.11.0\tx
+#library\tunit\tCompose UI unit 1.13.1\tx
+#library\tmaterial3\tMaterial 3 1.5.0\tx
+Flow\tinterface\tkotlinx.coroutines.flow\t\tcoroutines\t\t
+StateFlow\tinterface\tkotlinx.coroutines.flow\t\tcoroutines\t\tFlow
+MutableStateFlow\tinterface\tkotlinx.coroutines.flow\t\tcoroutines\t\tStateFlow
+MutableStateFlow\tfun\tkotlinx.coroutines.flow\t\tcoroutines\t\tMutableStateFlow
+value\tproperty\tkotlinx.coroutines.flow\t\tcoroutines\tStateFlow\t
+compareAndSet\tfun\tkotlinx.coroutines.flow\t\tcoroutines\tMutableStateFlow\tBoolean
+collect\tfun\tkotlinx.coroutines.flow\t\tcoroutines\tFlow\t
+update\tfun\tkotlinx.coroutines.flow\tMutableStateFlow<T>\tcoroutines\t\t
+collectLatest\tfun\tkotlinx.coroutines.flow\tFlow<T>\tcoroutines\t\t
+let\tfun\tkotlin\tT\tkotlin\t\t
+Dispatchers\tobject\tkotlinx.coroutines\t\tcoroutines\t\t
+IO\tproperty\tkotlinx.coroutines\t\tcoroutines\tDispatchers\tCoroutineDispatcher
+Main\tproperty\tkotlinx.coroutines\t\tcoroutines\tDispatchers\tMainCoroutineDispatcher
+dp\tproperty\tandroidx.compose.ui.unit\tInt\tunit\t\tDp
+List\tinterface\tkotlin.collections\t\tkotlin\t\tCollection
+Collection\tinterface\tkotlin.collections\t\tkotlin\t\tIterable
+size\tproperty\tkotlin.collections\t\tkotlin\tCollection\tInt
+filter\tfun\tkotlin.collections\tIterable<T>\tkotlin\t\tList
+listOf\tfun\tkotlin.collections\t\tkotlin\t\tList
+MaterialTheme\tobject\tandroidx.compose.material3\t\tmaterial3\t\t
+colorScheme\tproperty\tandroidx.compose.material3\t\tmaterial3\tMaterialTheme\tColorScheme
+primary\tproperty\tandroidx.compose.material3\t\tmaterial3\tColorScheme\tColor
+";
+
+fn typed_pack() -> Pack {
+    Pack::parse(TYPED)
+}
+
+fn names_after(marked: &str) -> Vec<String> {
+    let (text, typed) = at(marked, KT);
+    items_with(&text, KT, &typed.expect("something typed"), &[], &typed_pack()).into_iter().map(|i| i.name).collect()
+}
+
+#[test]
+fn a_type_the_file_shows_lists_its_members_and_extensions_after_a_dot() {
+    // Its own first, an extension of it after its members, then those of
+    // what it extends, nearest first.
+    let flow = "val flow = MutableStateFlow(0)\nfun f() { flow.| }";
+    assert_eq!(names_after(flow), ["compareAndSet", "update", "value", "collect", "collectLatest", "let"]);
+    assert_eq!(names_after("val flow: StateFlow<Int>\nfun f() { flow.c| }"), ["collect", "collectLatest"]);
+    assert_eq!(names_after("fun f(flow: StateFlow<Int>?) = flow?.v|"), ["value"]);
+    // The names this file uses after other dots are left out: the type says.
+    assert_eq!(
+        names_after("val a = other.colour\nval flow = MutableStateFlow(0)\nval b = flow.co|"),
+        ["compareAndSet", "collect", "collectLatest"]
+    );
+}
+
+#[test]
+fn a_type_comes_from_a_class_a_number_a_library_function_or_a_property() {
+    assert_eq!(names_after("val d = Dispatchers.|"), ["IO", "Main", "let"]);
+    assert_eq!(names_after("val pad = 16.|"), ["dp", "let"]);
+    assert_eq!(names_after("val items = listOf(1, 2)\nval n = items.|"), ["size", "filter", "let"]);
+    assert_eq!(names_after("val c = MaterialTheme.colorScheme.|"), ["primary", "let"]);
+}
+
+#[test]
+fn an_unknown_type_lists_nothing_until_a_letter_is_typed() {
+    assert!(names_after("val x = repo.|").is_empty());
+    assert!(names_after("val x = load().|").is_empty());
+    assert!(names_after("val x = it.|").is_empty());
+    // With a letter, the names used after a dot and the extensions, as before.
+    assert_eq!(names_after("val a = other.colour\nval x = repo.co|"), ["colour", "collectLatest"]);
+}
+
+#[test]
+fn a_member_adds_no_import_and_an_extension_does() {
+    let pack = typed_pack();
+    let pick = |marked: &str, name: &str| {
+        let (text, typed) = at(marked, KT);
+        let list = items_with(&text, KT, &typed.unwrap(), &[], &pack);
+        let item = list.into_iter().find(|i| i.name == name).expect(name);
+        (item.note.clone(), accepted(marked, &item))
+    };
+    let start = "package app\n\nval flow = MutableStateFlow(0)\nfun f() = flow.";
+    assert_eq!(
+        pick(&format!("{start}|\n"), "value"),
+        ("in StateFlow · coroutines 1.11.0".to_string(), format!("{start}value|\n"))
+    );
+    assert_eq!(
+        pick(&format!("{start}up|\n"), "update"),
+        (
+            "on MutableStateFlow<T> · coroutines 1.11.0".to_string(),
+            "package app\n\nimport kotlinx.coroutines.flow.update\n\nval flow = MutableStateFlow(0)\nfun f() = flow.update|\n"
+                .to_string()
+        )
+    );
+}
+
+#[test]
+fn the_android_sdk_and_java_reach_the_list_through_chains() {
+    let pack = Pack::parse_all(&crate::library::BUILT_IN_FOR_TESTS);
+    let after = |marked: &str| {
+        let (text, typed) = at(marked, KT);
+        items_with(&text, KT, &typed.unwrap(), &[], &pack).into_iter().map(|i| i.name).collect::<Vec<_>>()
+    };
+    assert!(after("fun f() { System.| }").contains(&"out".to_string()));
+    assert!(after("fun f() { System.out.prin| }").contains(&"println".to_string()));
+    assert!(after("val v = Build.VERSION.| ").contains(&"SDK_INT".to_string()));
+    assert!(after("val p = Manifest.permission.CAM|").contains(&"CAMERA".to_string()));
+    let (text, typed) = at("fun f() { Syste| }", KT);
+    let list = items_with(&text, KT, &typed.unwrap(), &[], &pack);
+    let system = list.iter().find(|i| i.name == "System").expect("System");
+    assert_eq!((system.package.as_str(), system.note.as_str()), ("java.lang", "Android API 37"));
+    // A member newer than the minSdk says which API it needs.
+    pack.set_floor("android", Some("21"));
+    let (text, typed) = at("fun f(context: Context) { context.getCol| }", KT);
+    let list = items_with(&text, KT, &typed.unwrap(), &[], &pack);
+    let color = list.iter().find(|i| i.name == "getColor").expect("getColor");
+    assert_eq!(color.note, "in Context · Android API 37 · API 23+");
+    // java.lang needs no import in Kotlin.
+    assert_eq!(accepted("fun f() { Syste| }", system), "fun f() { System| }");
+}
+
+#[test]
+fn the_built_in_names_reach_the_list() {
+    let (text, typed) = at("package app\n\nval s = MutableStateF|", KT);
+    let list = items(&text, KT, &typed.unwrap(), &[]);
+    assert!(list.iter().any(|i| i.from == From::Library && i.name == "MutableStateFlow" && i.kind == "interface"));
+}
+
+#[test]
+fn an_extension_of_a_scope_is_offered_without_a_dot_after_plain_names() {
+    let pack = libraries();
+    assert_eq!(
+        offered_with("fun f() { la| }", KT, &[], &pack),
+        [
+            "lateinit (keyword)",
+            "lazy (fun kotlin, Kotlin 2.5.0)",
+            "launch (fun kotlinx.coroutines, on CoroutineScope · coroutines 1.11.0)",
+        ]
+    );
+    assert_eq!(
+        offered_with("scope.la|", KT, &[], &pack),
+        ["launch (fun kotlinx.coroutines, on CoroutineScope · coroutines 1.11.0)"]
+    );
 }

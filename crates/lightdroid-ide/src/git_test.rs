@@ -336,3 +336,40 @@ fn what_git_prints_never_breaks_the_readers() {
         let _ = as_text(Some(rng.bytes(40)));
     }
 }
+
+#[test]
+fn blame_names_who_last_changed_each_line_and_leaves_unsaved_lines_blank() {
+    let repo = repo("blame");
+    write(&repo, "a.kt", "one\ntwo\nthree\n");
+    let first = commit_all(&repo, "First");
+    write(&repo, "a.kt", "one\nTWO\nthree\n");
+    let second = commit_all(&repo, "Second change");
+    // The editor's text, with a line typed and not saved.
+    let blame = repo.blame("a.kt", "one\nTWO\nnew\nthree\n").unwrap();
+    let ids: Vec<Option<&str>> = blame.lines.iter().map(|l| l.map(|i| blame.commits[i].id.as_str())).collect();
+    assert_eq!(ids, [Some(first.as_str()), Some(second.as_str()), None, Some(first.as_str())]);
+    let last = &blame.commits[blame.lines[1].unwrap()];
+    assert_eq!((last.author.as_str(), last.summary.as_str()), ("Test", "Second change"));
+    assert_eq!(last.date().len(), 10);
+    assert_eq!(repo.find_commit(&second).map(|c| c.subject), Some("Second change".to_string()));
+    // A file git does not know has no blame.
+    write(&repo, "b.kt", "x\n");
+    assert!(repo.blame("b.kt", "x\n").is_err());
+}
+
+#[test]
+fn blame_output_is_read_line_by_line() {
+    let a = "a".repeat(40);
+    let zero = "0".repeat(40);
+    let out = format!(
+        "{a} 1 1 2\nauthor Ana Ruiz\nauthor-time 1760400000\nauthor-tz -0700\nsummary Fix it\nfilename f\n\tx\n\
+         {a} 2 2\n\ty\n{zero} 3 3 1\nauthor Not Committed Yet\nsummary Version of f\nfilename f\n\tz\n"
+    );
+    let blame = parse_blame(&out);
+    assert_eq!(blame.lines, [Some(0), Some(0), None]);
+    let c = &blame.commits[0];
+    assert_eq!((c.author.as_str(), c.summary.as_str(), c.short()), ("Ana Ruiz", "Fix it", "aaaaaaaa"));
+    // 2025-10-14 00:00 UTC is still the 13th seven hours west.
+    assert_eq!(c.date(), "2025-10-13");
+    assert_eq!(parse_blame("nonsense\n\tline\n"), Blame::default());
+}

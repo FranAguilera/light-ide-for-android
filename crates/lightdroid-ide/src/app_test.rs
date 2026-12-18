@@ -1248,3 +1248,25 @@ fn bazel_labels_are_followed_exactly() {
     assert_eq!(looked_up(&root, Nav::Usages, "a/Main.kt", "lib"), ["a/Main.kt:2"]);
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn changed_lines_in_a_row_make_one_bar() {
+    use edit::Change::{Added as A, Modified as M, RemovedAbove as R, Same as S};
+    let marks = [S, A, A, A, M, M, S, R, A, S];
+    assert_eq!(change_runs(&marks, 0, marks.len()), [(1, 4, A), (4, 6, M), (7, 7, R), (8, 9, A)]);
+    // Only the rows on screen, a run cut where the screen ends.
+    assert_eq!(change_runs(&marks, 2, 5), [(2, 4, A), (4, 5, M)]);
+    assert_eq!(change_runs(&marks, 3, 99), [(3, 4, A), (4, 6, M), (7, 7, R), (8, 9, A)]);
+    assert_eq!(change_runs(&[], 0, 10), []);
+}
+
+#[test]
+fn the_blame_column_names_the_commit_of_a_row() {
+    let commit = git::Blamed { id: "c".repeat(40), author: "Ana".to_string(), ..Default::default() };
+    let shown = git::Blame { commits: vec![commit.clone()], lines: vec![Some(0), None] };
+    let blame = BlameView { on: true, shown: Some(shown), ..Default::default() };
+    assert_eq!(blamed(&blame, 0), Some(commit));
+    assert_eq!(blamed(&blame, 1), None, "not committed yet");
+    assert_eq!(blamed(&blame, 7), None, "past the end");
+    assert_eq!(blamed(&BlameView::default(), 0), None);
+}

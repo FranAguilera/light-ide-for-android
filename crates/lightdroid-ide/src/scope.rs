@@ -110,7 +110,17 @@ pub fn declared_type(text: &str, ident: &str) -> Option<String> {
 
 /// Why `name`, at byte `at` of `line` in the file `text`, has no declaration
 /// in the project: where the file says it comes from, in a sentence or two.
-pub fn origin(text: &str, line: &str, at: usize, name: &str) -> String {
+/// In Kotlin (`kotlin`), a name of the libraries completion knows says which
+/// one, and its version.
+/// The library type the name at `at` in `line` is looked up on, when the
+/// file shows it: `client.onJsAlert` with `client: WebViewClient`.
+pub fn library_receiver(text: &str, line: &str, at: usize, kotlin: bool) -> Option<String> {
+    let Receiver::Name(x) = receiver(line, at) else { return None };
+    let ty = declared_type(text, &x).filter(|_| kotlin)?;
+    crate::library::pack().knows(&ty).then_some(ty)
+}
+
+pub fn origin(text: &str, line: &str, at: usize, name: &str, kotlin: bool) -> String {
     let lead = format!("{name} isn't declared in this project.");
     const LIBRARY: &str = "library sources aren't indexed";
     let imports: Vec<(&str, &str)> = text
@@ -128,13 +138,52 @@ pub fn origin(text: &str, line: &str, at: usize, name: &str) -> String {
         return format!("{name} is part of a package name.");
     }
     if !start.starts_with("import ") && !matches!(receiver(line, at), Receiver::None) {
+        // `context.display` with `context: Context` in the file: which one.
+        let ty = match receiver(line, at) {
+            Receiver::Name(x) if kotlin => declared_type(text, &x),
+            _ => None,
+        };
+        let pack = crate::library::pack();
+        let member = ty.and_then(|ty| pack.on_type(&ty).into_iter().map(|(n, _)| *n).find(|n| n.name == name));
+        if let Some(n) = member {
+            return format!(
+                "{lead} It's {}. Library sources aren't indexed, so there's no file to open.",
+                pack.describe(&n)
+            );
+        }
+        if let Some(ty) = library_receiver(text, line, at, kotlin) {
+            return format!(
+                "{name} isn't a member of {ty}, nor of its supertypes, at the library versions offered, and the \
+                 project has no extension by that name on it."
+            );
+        }
         return format!("{lead} It's a member of a library type, and {LIBRARY}.");
     }
+    // One of the libraries completion knows: say which, and its version.
+    let known = |package: &str| {
+        let pack = crate::library::pack();
+        // `MutableStateFlow` is a type before it is the function that makes one.
+        let mut same = pack.named(name).filter(|n| kotlin && n.package == package).collect::<Vec<_>>();
+        same.sort_by_key(|n| n.is_value());
+        same.first().map(|n| {
+            format!("{lead} It's {}. Library sources aren't indexed, so there's no file to open.", pack.describe(n))
+        })
+    };
     if let Some((path, _)) = imports.iter().find(|(_, n)| *n == name) {
+        if let Some(known) = path.rsplit_once('.').and_then(|(package, _)| known(package)) {
+            return known;
+        }
         return match path.rsplit_once('.') {
             Some((package, _)) => format!("{lead} It's imported from {package}: a library, and {LIBRARY}."),
             None => format!("{lead} It's imported from a library, and {LIBRARY}."),
         };
+    }
+    let by_default = crate::library::pack().named(name).find(|n| {
+        crate::library::imported_by_default(n.package)
+            || imports.iter().any(|(p, _)| p.strip_suffix(".*") == Some(n.package))
+    });
+    if let Some(known) = by_default.and_then(|n| known(n.package)) {
+        return known;
     }
     let wild: Vec<&str> = imports.iter().map(|(p, _)| *p).filter(|p| p.ends_with(".*")).take(3).collect();
     let mut from = "the Kotlin or Java standard library".to_string();

@@ -340,6 +340,15 @@ fn fitted_path(ui: &egui::Ui, path: &str, size: f32, width: f32) -> std::sync::A
 }
 
 /// A message in the middle of an empty area.
+/// A spinner and what is being read, in the middle of what is left.
+fn loading(ui: &mut egui::Ui, what: &str) {
+    ui.vertical_centered(|ui| {
+        ui.add_space((ui.available_height() / 2.0 - 20.0).max(10.0));
+        ui.add(egui::Spinner::new().color(theme().dim));
+        ui.label(RichText::new(what).color(theme().dim));
+    });
+}
+
 fn centred(ui: &mut egui::Ui, title: &str, detail: &str) {
     ui.vertical_centered(|ui| {
         ui.add_space((ui.available_height() / 2.0 - 30.0).max(10.0));
@@ -469,7 +478,7 @@ pub struct GitWindow {
     pub shot: Option<PathBuf>,
     /// Sees files change on disk, and git's own files: a commit, a checkout
     /// or a staged file elsewhere shows up without asking.
-    _watcher: Option<notify::RecommendedWatcher>,
+    _watcher: Arc<std::sync::Mutex<Option<notify::RecommendedWatcher>>>,
     changed: Arc<AtomicBool>,
     /// When the last change was seen: read once things settle.
     changed_at: Option<Instant>,
@@ -477,6 +486,41 @@ pub struct GitWindow {
     demo_go: bool,
     demo_commit: bool,
     demo_undo: bool,
+    /// A commit opened from the editor's blame, shown on its own without
+    /// the list: reaching an old one there would mean reading the history
+    /// as far back as it is. Opening the window again brings the list back.
+    alone: bool,
+    /// A commit being read on another thread, by its id: its message, its
+    /// files and the first file's difference arrive together.
+    opening: Option<(String, Receiver<Opened>)>,
+    /// A file of the commit shown, its difference being worked out.
+    opening_file: Option<Receiver<DiffView>>,
+    ctx: egui::Context,
+}
+
+/// A commit read on another thread, with its first file's difference.
+type Opened = (Shown, Option<DiffView>);
+
+/// A file of a commit beside the same file in the commit before it.
+fn commit_diff(repo: &Repo, commit: &Commit, path: &str) -> DiffView {
+    let old = commit.parents.first().and_then(|p| repo.file_at(p, path));
+    DiffView::new(path, old, repo.file_at(&commit.id, path), false)
+}
+
+/// What the window shows of the repository. git is asked three things at
+/// once: one after another took as long as all three, `status` most of it.
+fn read(repo: &Repo) -> Read {
+    std::thread::scope(|scope| {
+        let changes = scope.spawn(|| repo.status());
+        let log = scope.spawn(|| repo.log(HISTORY));
+        let branch = repo.branch();
+        let failed = "git stopped before it answered";
+        Read {
+            branch,
+            changes: changes.join().unwrap_or_else(|_| Err(failed.to_string())),
+            log: log.join().unwrap_or_else(|_| Err(failed.to_string())),
+        }
+    })
 }
 
 impl GitWindow {
@@ -485,7 +529,18 @@ impl GitWindow {
     pub fn new(dir: &Path, place: Option<egui::Rect>, ctx: &egui::Context) -> Self {
         let repo = Repo::open(dir);
         let changed = Arc::new(AtomicBool::new(false));
-        let watcher = repo.as_ref().and_then(|r| watch(r, changed.clone(), ctx.clone()));
+        // Watching a large repository takes a moment: done on another
+        // thread, and kept while the window is open.
+        let watcher = Arc::new(std::sync::Mutex::new(None));
+        if let Some(repo) = repo.clone() {
+            let (kept, changed, ctx) = (watcher.clone(), changed.clone(), ctx.clone());
+            std::thread::spawn(move || {
+                let made = watch(&repo, changed, ctx);
+                if let Ok(mut kept) = kept.lock() {
+                    *kept = made;
+                }
+            });
+        }
         let name = repo
             .as_ref()
             .map_or(dir, |r| r.top.as_path())
@@ -523,6 +578,10 @@ impl GitWindow {
             demo_go: false,
             demo_commit: false,
             demo_undo: false,
+            alone: false,
+            opening: None,
+            opening_file: None,
+            ctx: ctx.clone(),
         }
     }
 
@@ -556,7 +615,7 @@ impl GitWindow {
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             let outcome = work(&repo);
-            let read = Read { branch: repo.branch(), changes: repo.status(), log: repo.log(HISTORY) };
+            let read = read(&repo);
             let _ = tx.send((outcome, read));
             ctx.request_repaint();
         });
@@ -601,11 +660,12 @@ impl GitWindow {
         self.log = log;
         if !same_history {
             // Keep the commit on screen if it is still there.
-            let kept = self.shown.as_ref().and_then(|s| self.log.iter().position(|c| c.id == s.commit.id));
+            let current = self.shown.as_ref().map(|s| &s.commit.id).or(self.opening.as_ref().map(|(id, _)| id));
+            let kept = current.and_then(|id| self.log.iter().position(|c| &c.id == id));
             self.picked = kept.into_iter().collect();
             self.anchor = kept.unwrap_or(0);
-            if kept.is_none() {
-                self.shown = None;
+            if kept.is_none() && !self.alone {
+                (self.shown, self.opening, self.opening_file) = (None, None, None);
                 if self.tab == Tab::History {
                     self.diff = None;
                 }
@@ -652,25 +712,77 @@ impl GitWindow {
         self.diff = Some(view);
     }
 
-    /// Shows the commit picked in History, with its first file.
-    fn show_commit(&mut self, at: usize) {
-        let (Some(repo), Some(commit)) = (&self.repo, self.log.get(at)) else { return };
-        let files = repo.commit_files(commit);
-        let first = files.as_ref().ok().filter(|f| !f.is_empty()).map(|_| 0);
-        self.shown = Some(Shown { commit: commit.clone(), message: repo.message(&commit.id), files, file: None });
-        self.diff = None;
-        if let Some(first) = first {
-            self.show_commit_file(first);
+    /// Shows a commit in History: the editor's blame asked for it.
+    pub fn reveal(&mut self, id: &str) {
+        let Some(commit) = self.repo.as_ref().and_then(|r| r.find_commit(id)) else { return };
+        self.tab = Tab::History;
+        // Picked in the list too, if it is there, for when the list is back.
+        let at = self.log.iter().position(|c| c.id == commit.id);
+        (self.picked, self.anchor) = (at.into_iter().collect(), at.unwrap_or(0));
+        self.alone = true;
+        self.show(commit);
+    }
+
+    /// The window opened again from the menu: the list is back.
+    pub fn show_list(&mut self) {
+        if std::mem::take(&mut self.alone) && self.picked.is_empty() {
+            (self.shown, self.diff, self.opening, self.opening_file) = (None, None, None, None);
         }
     }
 
+    /// Shows the commit picked in History, with its first file.
+    fn show_commit(&mut self, at: usize) {
+        if let Some(commit) = self.log.get(at).cloned() {
+            self.show(commit);
+        }
+    }
+
+    /// Reads a commit on another thread; the commit area says it is loading
+    /// until it is in. A commit picked meanwhile takes its place.
+    fn show(&mut self, commit: Commit) {
+        let Some(repo) = self.repo.clone() else { return };
+        let (tx, rx) = channel();
+        let (ctx, id) = (self.ctx.clone(), commit.id.clone());
+        std::thread::spawn(move || {
+            let files = repo.commit_files(&commit);
+            let message = repo.message(&commit.id);
+            let first = files.as_ref().ok().and_then(|f| f.first()).map(|f| commit_diff(&repo, &commit, &f.path));
+            let file = first.as_ref().map(|_| 0);
+            let _ = tx.send((Shown { commit, message, files, file }, first));
+            ctx.request_repaint();
+        });
+        (self.opening, self.opening_file, self.shown, self.diff) = (Some((id, rx)), None, None, None);
+    }
+
     fn show_commit_file(&mut self, at: usize) {
-        let (Some(repo), Some(shown)) = (&self.repo, &mut self.shown) else { return };
-        let Some(file) = shown.files.as_ref().ok().and_then(|f| f.get(at)) else { return };
-        let old = shown.commit.parents.first().and_then(|p| repo.file_at(p, &file.path));
-        let new = repo.file_at(&shown.commit.id, &file.path);
-        self.diff = Some(DiffView::new(&file.path, old, new, false));
+        let (Some(repo), Some(shown)) = (self.repo.clone(), &mut self.shown) else { return };
+        let Some(path) = shown.files.as_ref().ok().and_then(|f| f.get(at)).map(|f| f.path.clone()) else { return };
+        let (tx, rx) = channel();
+        let (ctx, commit) = (self.ctx.clone(), shown.commit.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(commit_diff(&repo, &commit, &path));
+            ctx.request_repaint();
+        });
         shown.file = Some(at);
+        (self.opening_file, self.diff) = (Some(rx), None);
+    }
+
+    /// Takes in a commit, or a file of one, read on another thread.
+    fn take_opened(&mut self) {
+        if let Some((_, rx)) = &self.opening {
+            match rx.try_recv() {
+                Ok((shown, diff)) => (self.shown, self.diff, self.opening) = (Some(shown), diff, None),
+                Err(TryRecvError::Disconnected) => self.opening = None,
+                Err(TryRecvError::Empty) => {}
+            }
+        }
+        if let Some(rx) = &self.opening_file {
+            match rx.try_recv() {
+                Ok(diff) => (self.diff, self.opening_file) = (Some(diff), None),
+                Err(TryRecvError::Disconnected) => self.opening_file = None,
+                Err(TryRecvError::Empty) => {}
+            }
+        }
     }
 
     /// The window, drawn into its own viewport.
@@ -678,6 +790,7 @@ impl GitWindow {
         let ctx = ui.ctx().clone();
         let mut action = Action::None;
         self.poll(&ctx);
+        self.take_opened();
         let (close, focused, outer, inner) = ui.input(|i| {
             let v = i.viewport();
             (v.close_requested(), i.focused, v.outer_rect, v.inner_rect)
@@ -719,7 +832,7 @@ impl GitWindow {
                 i.consume_key(Modifiers::NONE, Key::ArrowDown) as i32
                     - i.consume_key(Modifiers::NONE, Key::ArrowUp) as i32
             });
-            if step != 0 {
+            if step != 0 && !self.alone {
                 self.step(step);
             }
         }
@@ -736,21 +849,24 @@ impl GitWindow {
                 .show(ui, |ui| self.banner_ui(ui, &ctx));
         }
         let gap = 6;
-        egui::Panel::left("git list")
-            .frame(back.inner_margin(egui::Margin { left: gap, right: gap / 2, top: 0, bottom: gap }))
-            .show_separator_line(false)
-            .resizable(true)
-            .default_size(330.0)
-            .min_size(240.0)
-            .show(ui, |ui| {
-                surface(ui, theme().bg_panel, egui::Margin::symmetric(0, 6), |ui| {
-                    self.tabs(ui);
-                    match self.tab {
-                        Tab::Changes => self.changes_ui(ui, &ctx, &mut action),
-                        Tab::History => self.history_ui(ui),
-                    }
+        // A commit opened from blame is shown on its own, without the list.
+        if !self.alone {
+            egui::Panel::left("git list")
+                .frame(back.inner_margin(egui::Margin { left: gap, right: gap / 2, top: 0, bottom: gap }))
+                .show_separator_line(false)
+                .resizable(true)
+                .default_size(330.0)
+                .min_size(240.0)
+                .show(ui, |ui| {
+                    surface(ui, theme().bg_panel, egui::Margin::symmetric(0, 6), |ui| {
+                        self.tabs(ui);
+                        match self.tab {
+                            Tab::Changes => self.changes_ui(ui, &ctx, &mut action),
+                            Tab::History => self.history_ui(ui),
+                        }
+                    });
                 });
-            });
+        }
         egui::CentralPanel::default()
             .frame(back.inner_margin(egui::Margin { left: gap / 2, right: gap, top: 0, bottom: gap }))
             .show(ui, |ui| {
@@ -761,7 +877,7 @@ impl GitWindow {
                 });
             });
         self.confirm_ui(&ctx);
-        if self.busy.is_none() && self.read_once {
+        if self.settled() {
             if let Some(path) = self.shot.take() {
                 ctx.request_screenshot(move |image| {
                     let (w, h) = (image.width() as u32, image.height() as u32);
@@ -817,7 +933,7 @@ impl GitWindow {
 
     /// Whether git has answered and nothing is under way: scripted steps wait for it.
     pub fn settled(&self) -> bool {
-        self.read_once && self.busy.is_none()
+        self.read_once && self.busy.is_none() && self.opening.is_none() && self.opening_file.is_none()
     }
 
     /// ↑ or ↓ in the list on screen.
@@ -1285,6 +1401,10 @@ impl GitWindow {
                     self.squash_card(ui);
                     return None;
                 }
+                if self.opening.is_some() {
+                    loading(ui, "Loading commit…");
+                    return None;
+                }
                 let Some(shown) = &self.shown else {
                     if self.read_once && !self.log.is_empty() {
                         centred(ui, "Pick a commit", "⇧-click to pick several, to squash them.");
@@ -1292,6 +1412,10 @@ impl GitWindow {
                     return None;
                 };
                 self.commit_ui(ui, shown.file);
+                if self.opening_file.is_some() {
+                    loading(ui, "Loading the file…");
+                    return None;
+                }
                 let view = self.diff.as_mut()?;
                 view.header(ui);
                 ui.add_space(4.0);

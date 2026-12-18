@@ -1,0 +1,2063 @@
+# Generated from the public sources of these libraries: do not edit by hand.
+# Public declarations, one per line: name, kind, package, receiver (for
+# an extension), library, the class it is a member of (empty at the top
+# level), its type (what a function returns or a property holds, or for
+# a class what it extends), and the versions it is in (empty for all).
+#family	material3	Material 3	1.1.2 1.2.1 1.3.2 1.4.0 1.5.0
+#library	material3	Material 3
+Above	class	androidx.compose.material3		material3	TextFieldLabelPosition	TextFieldLabelPosition	1.4.0+
+Above	property	androidx.compose.material3		material3	MenuAnchorPosition	MenuAnchorPosition	1.5.0
+Above	property	androidx.compose.material3		material3	TooltipAnchorPosition	TooltipAnchorPosition	1.4.0+
+ActionPerformed	enum entry	androidx.compose.material3		material3	SnackbarResult		
+ActiveIcon	fun	androidx.compose.material3		material3	SegmentedButtonDefaults		1.2.1+
+AlertDialog	fun	androidx.compose.material3		material3			
+AlertDialogDefaults	object	androidx.compose.material3		material3			
+AllDates	property	androidx.compose.material3		material3	DatePickerDefaults	SelectableDates	1.2.1+
+AppBarColumn	fun	androidx.compose.material3		material3			1.4.0+
+AppBarColumnScope	interface	androidx.compose.material3		material3		AppBarScope	1.4.0+
+AppBarContentPadding	property	androidx.compose.material3		material3	SearchBarDefaults	PaddingValues	1.5.0
+AppBarMenuState	class	androidx.compose.material3		material3			1.4.0+
+AppBarOverflowIndicator	fun	androidx.compose.material3		material3			1.5.0
+AppBarRow	fun	androidx.compose.material3		material3			1.4.0+
+AppBarRowScope	interface	androidx.compose.material3		material3		AppBarScope	1.4.0+
+AppBarScope	interface	androidx.compose.material3		material3			1.4.0+
+AppBarWithSearch	fun	androidx.compose.material3		material3			1.5.0
+AppBarWithSearchColors	class	androidx.compose.material3		material3			1.5.0
+Arch	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+Arrow	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+AssistChip	fun	androidx.compose.material3		material3			
+AssistChipDefaults	object	androidx.compose.material3		material3			
+Attached	class	androidx.compose.material3		material3	TextFieldLabelPosition	TextFieldLabelPosition	1.4.0
+AvatarSize	property	androidx.compose.material3		material3	InputChipDefaults	Dp	
+Badge	fun	androidx.compose.material3		material3			
+BadgeDefaults	object	androidx.compose.material3		material3			
+BadgedBox	fun	androidx.compose.material3		material3			
+BasicAlertDialog	fun	androidx.compose.material3		material3			1.2.1+
+Below	property	androidx.compose.material3		material3	MenuAnchorPosition	MenuAnchorPosition	1.5.0
+Below	property	androidx.compose.material3		material3	TooltipAnchorPosition	TooltipAnchorPosition	1.4.0+
+Boom	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+BorderWidth	property	androidx.compose.material3		material3	SegmentedButtonDefaults	Dp	1.2.1+
+Bottom	property	androidx.compose.material3		material3	FloatingToolbarExitDirection	FloatingToolbarExitDirection	1.5.0
+Bottom	property	androidx.compose.material3		material3	FloatingToolbarVerticalFabPosition	FloatingToolbarVerticalFabPosition	1.5.0
+BottomAppBar	fun	androidx.compose.material3		material3			
+BottomAppBarDefaults	object	androidx.compose.material3		material3			
+BottomAppBarScrollBehavior	interface	androidx.compose.material3		material3			1.5.0
+BottomAppBarState	fun	androidx.compose.material3		material3		BottomAppBarState	1.2.1+
+BottomAppBarState	interface	androidx.compose.material3		material3			1.2.1+
+BottomSheet	fun	androidx.compose.material3		material3			1.5.0
+BottomSheetDefaults	object	androidx.compose.material3		material3			-1.4.0
+BottomSheetScaffold	fun	androidx.compose.material3		material3			
+BottomSheetScaffoldState	class	androidx.compose.material3		material3			
+Bun	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+Burst	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+Button	fun	androidx.compose.material3		material3			
+ButtonColors	class	androidx.compose.material3		material3			-1.2.1
+ButtonDefaults	object	androidx.compose.material3		material3			-1.2.1
+ButtonElevation	class	androidx.compose.material3		material3			-1.2.1
+ButtonGroup	fun	androidx.compose.material3		material3			1.5.0
+ButtonGroupDefaults	object	androidx.compose.material3		material3			1.5.0
+ButtonGroupMenuState	class	androidx.compose.material3		material3			1.5.0
+ButtonGroupScope	interface	androidx.compose.material3		material3			1.5.0
+ButtonWithIconContentPadding	property	androidx.compose.material3		material3		PaddingValues	1.3.2+
+ButtonWithIconContentPadding	property	androidx.compose.material3		material3	ButtonDefaults		-1.2.1
+CalendarLocale	class	androidx.compose.material3		material3			1.4.0+
+CalendarLocale	typealias	androidx.compose.material3		material3			1.2.1+
+Card	fun	androidx.compose.material3		material3			
+CardColors	class	androidx.compose.material3		material3			
+CardDefaults	object	androidx.compose.material3		material3			
+CardElevation	class	androidx.compose.material3		material3			
+CaretProperties	class	androidx.compose.material3		material3			1.2.1
+CaretScope	interface	androidx.compose.material3		material3			1.2.1
+CarouselDefaults	object	androidx.compose.material3.carousel		material3			1.3.2+
+CarouselItemDrawInfo	interface	androidx.compose.material3.carousel		material3			1.4.0+
+CarouselItemInfo	interface	androidx.compose.material3.carousel		material3			1.3.2
+CarouselItemScope	interface	androidx.compose.material3.carousel		material3			1.3.2+
+CarouselParallaxScrollEffectItemInfo	class	androidx.compose.material3.carousel		material3			1.5.0
+CarouselParallaxScrollEffectState	fun	androidx.compose.material3.carousel		material3		CarouselParallaxScrollEffectState	1.5.0
+CarouselParallaxScrollEffectState	interface	androidx.compose.material3.carousel		material3			1.5.0
+CarouselState	class	androidx.compose.material3.carousel		material3		ScrollableState	1.3.2+
+Center	property	androidx.compose.material3		material3	FabPosition	FabPosition	
+CenterAlignedTopAppBar	fun	androidx.compose.material3		material3		Unit	
+Centered	property	androidx.compose.material3		material3	ShortNavigationBarArrangement	ShortNavigationBarArrangement	1.4.0+
+CheckableDropdownMenuItem	fun	androidx.compose.material3		material3			1.5.0
+Checkbox	fun	androidx.compose.material3		material3			
+CheckboxColors	class	androidx.compose.material3		material3			
+CheckboxDefaults	object	androidx.compose.material3		material3			
+ChipBorder	class	androidx.compose.material3		material3			1.1.2
+ChipColors	class	androidx.compose.material3		material3			
+ChipElevation	class	androidx.compose.material3		material3			
+ChipShapes	class	androidx.compose.material3		material3			1.5.0
+Circle	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+CircularContainerSize	property	androidx.compose.material3		material3	WavyProgressIndicatorDefaults	Dp	1.5.0
+CircularDeterminateStrokeCap	property	androidx.compose.material3		material3	ProgressIndicatorDefaults	StrokeCap	
+CircularIndeterminateStrokeCap	property	androidx.compose.material3		material3	ProgressIndicatorDefaults	StrokeCap	
+CircularIndicatorTrackGapSize	property	androidx.compose.material3		material3	ProgressIndicatorDefaults	Dp	1.3.2+
+CircularIndicatorTrackGapSize	property	androidx.compose.material3		material3	WavyProgressIndicatorDefaults	Dp	1.5.0
+CircularProgressIndicator	fun	androidx.compose.material3		material3			
+CircularStrokeWidth	property	androidx.compose.material3		material3	ProgressIndicatorDefaults	Dp	
+CircularWavelength	property	androidx.compose.material3		material3	WavyProgressIndicatorDefaults	Dp	1.5.0
+CircularWavyProgressIndicator	fun	androidx.compose.material3		material3			1.5.0
+ClamShell	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+Closed	enum entry	androidx.compose.material3		material3	DrawerValue		
+Clover4Leaf	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+Clover8Leaf	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+Collapsed	enum entry	androidx.compose.material3		material3	SearchBarValue		1.4.0+
+Collapsed	enum entry	androidx.compose.material3		material3	WideNavigationRailValue		1.4.0+
+ColorScheme	class	androidx.compose.material3		material3			
+CompactHorizontalSpacing	property	androidx.compose.material3		material3	FilterChipDefaults	Dp	1.5.0
+CompactHorizontalSpacing	property	androidx.compose.material3		material3	InputChipDefaults	Dp	1.5.0
+ComposeMaterial3Flags	object	androidx.compose.material3		material3			1.5.0
+ConnectedSpaceBetween	property	androidx.compose.material3		material3	ButtonGroupDefaults	Dp	1.5.0
+ContainedLoadingIndicator	fun	androidx.compose.material3		material3		Unit	1.5.0
+Container	fun	androidx.compose.material3		material3	OutlinedTextFieldDefaults		1.3.2+
+Container	fun	androidx.compose.material3		material3	TextFieldDefaults		1.3.2+
+ContainerBox	fun	androidx.compose.material3		material3	OutlinedTextFieldDefaults	Unit	
+ContainerBox	fun	androidx.compose.material3		material3	TextFieldDefaults	Unit	
+ContainerCollapsedElevation	property	androidx.compose.material3		material3	FloatingToolbarDefaults	Dp	1.5.0
+ContainerCollapsedElevationWithFab	property	androidx.compose.material3		material3	FloatingToolbarDefaults	Dp	1.5.0
+ContainerColor	property	androidx.compose.material3		material3	BottomSheetDefaults	Color	-1.4.0
+ContainerColor	property	androidx.compose.material3		material3	NavigationRailDefaults	Color	
+ContainerElevation	property	androidx.compose.material3		material3	BottomAppBarDefaults	Dp	
+ContainerExpandedElevation	property	androidx.compose.material3		material3	FloatingToolbarDefaults	Dp	1.5.0
+ContainerExpandedElevationWithFab	property	androidx.compose.material3		material3	FloatingToolbarDefaults	Dp	1.5.0
+ContainerHeight	property	androidx.compose.material3		material3	LoadingIndicatorDefaults	Dp	1.5.0
+ContainerShape	property	androidx.compose.material3		material3	FloatingToolbarDefaults	Shape	1.5.0
+ContainerSize	property	androidx.compose.material3		material3	FloatingToolbarDefaults	Dp	1.5.0
+ContainerWidth	property	androidx.compose.material3		material3	LoadingIndicatorDefaults	Dp	1.5.0
+ContentPadding	property	androidx.compose.material3		material3		PaddingValues	1.3.2+
+ContentPadding	property	androidx.compose.material3		material3	AssistChipDefaults	PaddingValues	1.5.0
+ContentPadding	property	androidx.compose.material3		material3	BottomAppBarDefaults	PaddingValues	
+ContentPadding	property	androidx.compose.material3		material3	ButtonDefaults		-1.2.1
+ContentPadding	property	androidx.compose.material3		material3	FilterChipDefaults	PaddingValues	1.5.0
+ContentPadding	property	androidx.compose.material3		material3	FloatingToolbarDefaults	PaddingValues	1.5.0
+ContentPadding	property	androidx.compose.material3		material3	ListItemDefaults	PaddingValues	1.5.0
+ContentPadding	property	androidx.compose.material3		material3	SegmentedButtonDefaults	PaddingValues	1.4.0+
+ContentPadding	property	androidx.compose.material3		material3	SuggestionChipDefaults	PaddingValues	1.5.0
+ContentPadding	property	androidx.compose.material3		material3	TopAppBarDefaults	PaddingValues	1.5.0
+ContentPadding	property	androidx.compose.material3		material3	WideNavigationRailDefaults	PaddingValues	1.5.0
+ContentPadding	property	androidx.compose.material3.carousel		material3	CarouselDefaults	PaddingValues	1.5.0
+Cookie12Sided	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+Cookie4Sided	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+Cookie6Sided	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+Cookie7Sided	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+Cookie9Sided	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+CrossAxisTrackInset	property	androidx.compose.material3		material3	NonInteractiveScrollbarDefaults	Dp	1.5.0
+Custom	fun	androidx.compose.material3		material3	MenuAnchorPosition	MenuAnchorPosition	1.5.0
+Cutout	class	androidx.compose.material3		material3	TextFieldLabelPosition	TextFieldLabelPosition	1.5.0
+DatePicker	fun	androidx.compose.material3		material3			
+DatePickerColors	class	androidx.compose.material3		material3			
+DatePickerDefaults	object	androidx.compose.material3		material3			
+DatePickerDialog	fun	androidx.compose.material3		material3			
+DatePickerFormatter	class	androidx.compose.material3		material3			1.1.2
+DatePickerFormatter	interface	androidx.compose.material3		material3			1.2.1+
+DatePickerHeadline	fun	androidx.compose.material3		material3	DatePickerDefaults		
+DatePickerState	class	androidx.compose.material3		material3			1.1.2
+DatePickerState	fun	androidx.compose.material3		material3		DatePickerState	1.2.1+
+DatePickerState	interface	androidx.compose.material3		material3			1.4.0+
+DatePickerTitle	fun	androidx.compose.material3		material3	DatePickerDefaults		
+DateRangePicker	fun	androidx.compose.material3		material3			
+DateRangePickerDefaults	object	androidx.compose.material3		material3			
+DateRangePickerHeadline	fun	androidx.compose.material3		material3	DateRangePickerDefaults		
+DateRangePickerState	class	androidx.compose.material3		material3			1.1.2
+DateRangePickerState	fun	androidx.compose.material3		material3		DateRangePickerState	1.2.1+
+DateRangePickerState	interface	androidx.compose.material3		material3			1.4.0+
+DateRangePickerTitle	fun	androidx.compose.material3		material3	DateRangePickerDefaults		
+DecorationBox	fun	androidx.compose.material3		material3	OutlinedTextFieldDefaults		
+DecorationBox	fun	androidx.compose.material3		material3	TextFieldDefaults		
+Default	enum entry	androidx.compose.material3		material3	DismissValue		1.1.2
+DefaultMenuProperties	property	androidx.compose.material3		material3	MenuDefaults	PopupProperties	1.5.0
+DefaultTooltipCaretShape	class	androidx.compose.material3		material3		Shape	1.4.0+
+DeterminateIndicatorPolygons	property	androidx.compose.material3		material3	LoadingIndicatorDefaults	List	1.5.0
+Diamond	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+DismissDirection	enum	androidx.compose.material3		material3			1.1.2
+DismissState	class	androidx.compose.material3		material3			1.1.2
+DismissValue	enum	androidx.compose.material3		material3			1.1.2
+Dismissed	enum entry	androidx.compose.material3		material3	SnackbarResult		
+DismissedToEnd	enum entry	androidx.compose.material3		material3	DismissValue		1.1.2
+DismissedToStart	enum entry	androidx.compose.material3		material3	DismissValue		1.1.2
+DismissibleDrawerElevation	property	androidx.compose.material3		material3	DrawerDefaults	Dp	
+DismissibleDrawerSheet	fun	androidx.compose.material3		material3			
+DismissibleNavigationDrawer	fun	androidx.compose.material3		material3			
+DisplayMode	class	androidx.compose.material3		material3			
+DisplayModeToggle	fun	androidx.compose.material3		material3			1.4.0
+DisplayModeToggle	fun	androidx.compose.material3		material3	TimePickerDialogDefaults		1.5.0
+Divider	fun	androidx.compose.material3		material3			1.1.2
+DividerDefaults	object	androidx.compose.material3		material3			
+DockedSearchBar	fun	androidx.compose.material3		material3			
+DragHandle	fun	androidx.compose.material3		material3	BottomSheetDefaults		-1.4.0
+DragHandleColors	class	androidx.compose.material3		material3			1.4.0+
+DragHandleShapes	class	androidx.compose.material3		material3			1.4.0+
+DragHandleSizes	class	androidx.compose.material3		material3			1.4.0+
+DrawerDefaults	object	androidx.compose.material3		material3			
+DrawerState	class	androidx.compose.material3		material3			
+DrawerValue	enum	androidx.compose.material3		material3			
+DropdownMenu	fun	androidx.compose.material3		material3			
+DropdownMenuGroup	fun	androidx.compose.material3		material3			1.5.0
+DropdownMenuGroupContentPadding	property	androidx.compose.material3		material3	MenuDefaults	PaddingValues	1.5.0
+DropdownMenuGroupLabel	fun	androidx.compose.material3		material3	MenuDefaults		1.5.0
+DropdownMenuGroupLabelHorizontalPadding	property	androidx.compose.material3		material3	MenuDefaults	PaddingValues	1.5.0
+DropdownMenuItem	fun	androidx.compose.material3		material3			
+DropdownMenuItemContentPadding	property	androidx.compose.material3		material3			1.3.2-1.4.0
+DropdownMenuItemContentPadding	property	androidx.compose.material3		material3	MenuDefaults	PaddingValues	1.1.2,1.2.1,1.5.0
+DropdownMenuItemHorizontalArrangement	property	androidx.compose.material3		material3	MenuDefaults	Horizontal	1.5.0
+DropdownMenuItemTrailingLabel	fun	androidx.compose.material3		material3	MenuDefaults		1.5.0
+DropdownMenuItemTrailingLabelHorizontalPadding	property	androidx.compose.material3		material3	MenuDefaults	PaddingValues	1.5.0
+DropdownMenuPopup	fun	androidx.compose.material3		material3			1.5.0
+DropdownMenuPopupPositionProvider	interface	androidx.compose.material3		material3		PopupPositionProvider	1.5.0
+DropdownMenuSelectableItemContentPadding	property	androidx.compose.material3		material3	MenuDefaults	PaddingValues	1.5.0
+ElevatedAssistChip	fun	androidx.compose.material3		material3			
+ElevatedButton	fun	androidx.compose.material3		material3		Unit	
+ElevatedCard	fun	androidx.compose.material3		material3		Unit	
+ElevatedFilterChip	fun	androidx.compose.material3		material3			
+ElevatedLeadingButton	fun	androidx.compose.material3		material3	SplitButtonDefaults		1.5.0
+ElevatedSuggestionChip	fun	androidx.compose.material3		material3			
+ElevatedToggleButton	fun	androidx.compose.material3		material3			1.5.0
+ElevatedToggleButtonDefaults	object	androidx.compose.material3		material3			1.5.0
+ElevatedTrailingButton	fun	androidx.compose.material3		material3	SplitButtonDefaults		1.5.0
+Elevation	property	androidx.compose.material3		material3	BottomSheetDefaults		-1.4.0
+Elevation	property	androidx.compose.material3		material3	ListItemDefaults	Dp	-1.4.0
+Elevation	property	androidx.compose.material3		material3	NavigationBarDefaults	Dp	
+Elevation	property	androidx.compose.material3		material3	SearchBarDefaults	Dp	1.1.2
+Elevation	property	androidx.compose.material3.pulltorefresh		material3	PullToRefreshDefaults	Dp	1.3.2+
+End	property	androidx.compose.material3		material3	FabPosition	FabPosition	
+End	property	androidx.compose.material3		material3	FloatingToolbarExitDirection	FloatingToolbarExitDirection	1.5.0
+End	property	androidx.compose.material3		material3	FloatingToolbarHorizontalFabPosition	FloatingToolbarHorizontalFabPosition	1.5.0
+End	property	androidx.compose.material3		material3	MenuAnchorPosition	MenuAnchorPosition	1.5.0
+End	property	androidx.compose.material3		material3	TooltipAnchorPosition	TooltipAnchorPosition	1.4.0+
+EndOverlay	property	androidx.compose.material3		material3	FabPosition	FabPosition	1.2.1+
+EndToStart	enum entry	androidx.compose.material3		material3	DismissDirection		1.1.2
+EndToStart	enum entry	androidx.compose.material3		material3	SwipeToDismissBoxValue		1.2.1+
+EqualWeight	property	androidx.compose.material3		material3	ShortNavigationBarArrangement	ShortNavigationBarArrangement	1.4.0+
+Expanded	enum entry	androidx.compose.material3		material3	SearchBarValue		1.4.0+
+Expanded	enum entry	androidx.compose.material3		material3	SheetValue		
+Expanded	enum entry	androidx.compose.material3		material3	WideNavigationRailValue		1.4.0+
+ExpandedDockedSearchBar	fun	androidx.compose.material3		material3		Unit	1.4.0+
+ExpandedDockedSearchBarWithGap	fun	androidx.compose.material3		material3			1.5.0
+ExpandedFullScreenContainedSearchBar	fun	androidx.compose.material3		material3			1.5.0
+ExpandedFullScreenSearchBar	fun	androidx.compose.material3		material3			1.4.0+
+ExpandedRatio	property	androidx.compose.material3		material3	ButtonGroupDefaults	Float	1.5.0
+ExpandedShape	property	androidx.compose.material3		material3	BottomSheetDefaults	Shape	-1.4.0
+ExperimentalMaterial3Api	annotation	androidx.compose.material3		material3			1.5.0
+ExperimentalMaterial3ExpressiveApi	annotation	androidx.compose.material3		material3			1.5.0
+ExposedDropdownMenu	fun	androidx.compose.material3		material3	ExposedDropdownMenuBoxScope		-1.4.0
+ExposedDropdownMenu	fun	androidx.compose.material3	ExposedDropdownMenuBoxScope	material3			1.5.0
+ExposedDropdownMenuAnchorType	class	androidx.compose.material3		material3			1.4.0+
+ExposedDropdownMenuBox	fun	androidx.compose.material3		material3			
+ExposedDropdownMenuBoxScope	class	androidx.compose.material3		material3			1.2.1+
+ExposedDropdownMenuBoxScope	interface	androidx.compose.material3		material3			1.1.2
+ExposedDropdownMenuDefaults	object	androidx.compose.material3		material3			
+ExtendedFloatingActionButton	fun	androidx.compose.material3		material3			
+ExtraExtraLarge	property	androidx.compose.material3		material3	ShapeDefaults	CornerBasedShape	1.5.0
+ExtraLarge	property	androidx.compose.material3		material3	ShapeDefaults	CornerBasedShape	
+ExtraLarge	property	androidx.compose.material3		material3	ToggleButtonSize	ToggleButtonSize	1.5.0
+ExtraLargeContainerHeight	property	androidx.compose.material3		material3		Dp	1.5.0
+ExtraLargeContainerHeight	property	androidx.compose.material3		material3	SplitButtonDefaults	Dp	1.5.0
+ExtraLargeContentPadding	property	androidx.compose.material3		material3		PaddingValues	1.5.0
+ExtraLargeIconSize	property	androidx.compose.material3		material3		Dp	1.5.0
+ExtraLargeIconSpacing	property	androidx.compose.material3		material3		Dp	1.5.0
+ExtraLargeIncreased	property	androidx.compose.material3		material3	ShapeDefaults	CornerBasedShape	1.5.0
+ExtraLargeInnerCornerSize	property	androidx.compose.material3		material3	SplitButtonDefaults	CornerSize	1.5.0
+ExtraLargeInnerCornerSizePressed	property	androidx.compose.material3		material3	SplitButtonDefaults	CornerSize	1.5.0
+ExtraLargeLeadingButtonContentPadding	property	androidx.compose.material3		material3	SplitButtonDefaults	PaddingValues	1.5.0
+ExtraLargeTrailingButtonContentPadding	property	androidx.compose.material3		material3	SplitButtonDefaults	PaddingValues	1.5.0
+ExtraLargeTrailingButtonIconSize	property	androidx.compose.material3		material3	SplitButtonDefaults	Dp	1.5.0
+ExtraSmall	property	androidx.compose.material3		material3	ShapeDefaults	CornerBasedShape	
+ExtraSmall	property	androidx.compose.material3		material3	ToggleButtonSize	ToggleButtonSize	1.5.0
+ExtraSmallContainerHeight	property	androidx.compose.material3		material3		Dp	1.5.0
+ExtraSmallContainerHeight	property	androidx.compose.material3		material3	SplitButtonDefaults	Dp	1.5.0
+ExtraSmallContentPadding	property	androidx.compose.material3		material3		PaddingValues	1.5.0
+ExtraSmallIconSize	property	androidx.compose.material3		material3		Dp	1.5.0
+ExtraSmallIconSpacing	property	androidx.compose.material3		material3		Dp	1.5.0
+ExtraSmallInnerCornerSize	property	androidx.compose.material3		material3	SplitButtonDefaults	CornerSize	1.5.0
+ExtraSmallInnerCornerSizePressed	property	androidx.compose.material3		material3	SplitButtonDefaults	CornerSize	1.5.0
+ExtraSmallLeadingButtonContentPadding	property	androidx.compose.material3		material3	SplitButtonDefaults	PaddingValues	1.5.0
+ExtraSmallTrailingButtonContentPadding	property	androidx.compose.material3		material3	SplitButtonDefaults	PaddingValues	1.5.0
+ExtraSmallTrailingButtonIconSize	property	androidx.compose.material3		material3	SplitButtonDefaults	Dp	1.5.0
+FabPosition	class	androidx.compose.material3		material3			
+Fan	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+FilledIconButton	fun	androidx.compose.material3		material3		Unit	
+FilledIconToggleButton	fun	androidx.compose.material3		material3		Unit	
+FilledTonalButton	fun	androidx.compose.material3		material3		Unit	
+FilledTonalIconButton	fun	androidx.compose.material3		material3		Unit	
+FilledTonalIconToggleButton	fun	androidx.compose.material3		material3		Unit	
+FilledTonalToggleButton	fun	androidx.compose.material3		material3			1.5.0
+FilledTonalToggleButtonDefaults	object	androidx.compose.material3		material3			1.5.0
+FilterChip	fun	androidx.compose.material3		material3			
+FilterChipDefaults	object	androidx.compose.material3		material3			
+FixedPositionalThreshold	property	androidx.compose.material3		material3	SwipeToDismissDefaults		1.1.2
+FlexibleBottomAppBar	fun	androidx.compose.material3		material3			1.5.0
+FlexibleBottomAppBarHeight	property	androidx.compose.material3		material3	BottomAppBarDefaults	Dp	1.5.0
+FlexibleContentPadding	property	androidx.compose.material3		material3	BottomAppBarDefaults	PaddingValues	1.5.0
+FlexibleFixedHorizontalArrangement	property	androidx.compose.material3		material3	BottomAppBarDefaults	Horizontal	1.5.0
+FlexibleHorizontalArrangement	property	androidx.compose.material3		material3	BottomAppBarDefaults	Horizontal	1.5.0
+FloatingActionButton	fun	androidx.compose.material3		material3		Unit	
+FloatingActionButtonDefaults	object	androidx.compose.material3		material3			
+FloatingActionButtonElevation	class	androidx.compose.material3		material3			
+FloatingActionButtonMenu	fun	androidx.compose.material3		material3			1.5.0
+FloatingActionButtonMenuItem	fun	androidx.compose.material3	FloatingActionButtonMenuScope	material3			1.5.0
+FloatingActionButtonMenuScope	interface	androidx.compose.material3		material3			1.5.0
+FloatingToolbarColors	class	androidx.compose.material3		material3			1.5.0
+FloatingToolbarDefaults	object	androidx.compose.material3		material3			1.5.0
+FloatingToolbarExitDirection	class	androidx.compose.material3		material3			1.5.0
+FloatingToolbarHorizontalFabPosition	class	androidx.compose.material3		material3			1.5.0
+FloatingToolbarScrollBehavior	interface	androidx.compose.material3		material3		NestedScrollConnection	1.5.0
+FloatingToolbarState	fun	androidx.compose.material3		material3		FloatingToolbarState	1.5.0
+FloatingToolbarState	interface	androidx.compose.material3		material3			1.5.0
+FloatingToolbarVerticalFabPosition	class	androidx.compose.material3		material3			1.5.0
+Flower	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+Focus	class	androidx.compose.material3		material3	RippleConfiguration		1.5.0
+Focus	class	androidx.compose.material3		material3	RippleThemeConfiguration		1.5.0
+FocusedBorderThickness	property	androidx.compose.material3		material3	OutlinedTextFieldDefaults	Dp	
+FocusedIndicatorThickness	property	androidx.compose.material3		material3	TextFieldDefaults	Dp	
+Gem	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+Ghostish	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+GroupSpacing	property	androidx.compose.material3		material3	MenuDefaults	Dp	1.5.0
+Heart	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+Height	property	androidx.compose.material3		material3	AssistChipDefaults	Dp	
+Height	property	androidx.compose.material3		material3	FilterChipDefaults	Dp	
+Height	property	androidx.compose.material3		material3	InputChipDefaults	Dp	
+Height	property	androidx.compose.material3		material3	SuggestionChipDefaults	Dp	
+Hidden	enum entry	androidx.compose.material3		material3	SheetValue		
+HiddenShape	property	androidx.compose.material3		material3	BottomSheetDefaults	Shape	-1.4.0
+Horizontal	property	androidx.compose.material3		material3	TimePickerLayoutType	TimePickerLayoutType	
+HorizontalArrangement	property	androidx.compose.material3		material3	ButtonGroupDefaults	Horizontal	1.5.0
+HorizontalCenteredHeroCarousel	fun	androidx.compose.material3.carousel		material3			1.4.0+
+HorizontalDivider	fun	androidx.compose.material3		material3		Unit	1.2.1+
+HorizontalDividerPadding	property	androidx.compose.material3		material3	MenuDefaults	PaddingValues	1.5.0
+HorizontalFloatingToolbar	fun	androidx.compose.material3		material3			1.5.0
+HorizontalMultiBrowseCarousel	fun	androidx.compose.material3.carousel		material3			1.3.2+
+HorizontalSpacing	property	androidx.compose.material3		material3	AssistChipDefaults	Dp	1.5.0
+HorizontalSpacing	property	androidx.compose.material3		material3	FilterChipDefaults	Dp	1.5.0
+HorizontalSpacing	property	androidx.compose.material3		material3	InputChipDefaults	Dp	1.5.0
+HorizontalSpacing	property	androidx.compose.material3		material3	SuggestionChipDefaults	Dp	1.5.0
+HorizontalUncontainedCarousel	fun	androidx.compose.material3.carousel		material3			1.3.2+
+Hour	property	androidx.compose.material3		material3	TimePickerSelectionMode	TimePickerSelectionMode	1.3.2+
+Icon	fun	androidx.compose.material3		material3			
+Icon	fun	androidx.compose.material3		material3	SegmentedButtonDefaults		1.2.1+
+IconButton	fun	androidx.compose.material3		material3			
+IconButtonColors	class	androidx.compose.material3		material3			
+IconButtonDefaults	object	androidx.compose.material3		material3			
+IconButtonShapes	class	androidx.compose.material3		material3			1.5.0
+IconButtonWidthOption	class	androidx.compose.material3		material3	IconButtonDefaults		1.4.0+
+IconSize	property	androidx.compose.material3		material3		Dp	1.3.2+
+IconSize	property	androidx.compose.material3		material3	AlertDialogDefaults	Dp	1.5.0
+IconSize	property	androidx.compose.material3		material3	AssistChipDefaults	Dp	
+IconSize	property	androidx.compose.material3		material3	ButtonDefaults		-1.2.1
+IconSize	property	androidx.compose.material3		material3	ElevatedToggleButtonDefaults	Dp	1.5.0
+IconSize	property	androidx.compose.material3		material3	FilledTonalToggleButtonDefaults	Dp	1.5.0
+IconSize	property	androidx.compose.material3		material3	FilterChipDefaults	Dp	
+IconSize	property	androidx.compose.material3		material3	InputChipDefaults	Dp	
+IconSize	property	androidx.compose.material3		material3	OutlinedToggleButtonDefaults	Dp	1.5.0
+IconSize	property	androidx.compose.material3		material3	SegmentedButtonDefaults	Dp	1.2.1+
+IconSize	property	androidx.compose.material3		material3	SuggestionChipDefaults	Dp	
+IconSize	property	androidx.compose.material3		material3	SwitchDefaults	Dp	
+IconSize	property	androidx.compose.material3		material3	ToggleButtonDefaults	Dp	1.5.0
+IconSpacing	property	androidx.compose.material3		material3		Dp	1.3.2+
+IconSpacing	property	androidx.compose.material3		material3	ButtonDefaults		-1.2.1
+IconSpacing	property	androidx.compose.material3		material3	ElevatedToggleButtonDefaults	Dp	1.5.0
+IconSpacing	property	androidx.compose.material3		material3	FilledTonalToggleButtonDefaults	Dp	1.5.0
+IconSpacing	property	androidx.compose.material3		material3	OutlinedToggleButtonDefaults	Dp	1.5.0
+IconSpacing	property	androidx.compose.material3		material3	ToggleButtonDefaults	Dp	1.5.0
+IconToggleButton	fun	androidx.compose.material3		material3			
+IconToggleButtonColors	class	androidx.compose.material3		material3			
+IconToggleButtonShapes	class	androidx.compose.material3		material3			1.5.0
+Indefinite	enum entry	androidx.compose.material3		material3	SnackbarDuration		
+IndeterminateIndicatorPolygons	property	androidx.compose.material3		material3	LoadingIndicatorDefaults	List	1.5.0
+Indicator	fun	androidx.compose.material3		material3	TabRowDefaults		1.1.2
+Indicator	fun	androidx.compose.material3.pulltorefresh		material3	PullToRefreshDefaults		1.2.1+
+IndicatorBox	fun	androidx.compose.material3.pulltorefresh		material3	PullToRefreshDefaults		1.4.0+
+IndicatorCollapsedPadding	property	androidx.compose.material3		material3	WideNavigationRailItemDefaults	PaddingValues	1.5.0
+IndicatorExpandedPadding	property	androidx.compose.material3		material3	WideNavigationRailItemDefaults	PaddingValues	1.5.0
+IndicatorMaxDistance	property	androidx.compose.material3.pulltorefresh		material3	PullToRefreshDefaults	Dp	1.4.0+
+IndicatorSize	property	androidx.compose.material3		material3	LoadingIndicatorDefaults	Dp	1.5.0
+Input	property	androidx.compose.material3		material3	DisplayMode	DisplayMode	
+Input	property	androidx.compose.material3		material3	TimePickerDisplayMode	TimePickerDisplayMode	1.5.0
+InputChip	fun	androidx.compose.material3		material3			
+InputChipDefaults	object	androidx.compose.material3		material3			
+InputField	fun	androidx.compose.material3		material3	SearchBarDefaults		1.3.2+
+InputFieldHeight	property	androidx.compose.material3		material3	SearchBarDefaults	Dp	
+InsetFocusRingThemeConfiguration	property	androidx.compose.material3		material3	RippleDefaults	RippleThemeConfiguration	1.5.0
+InsetRing	class	androidx.compose.material3		material3	Focus	Focus	1.5.0
+Inside	class	androidx.compose.material3		material3	TextFieldLabelPosition	TextFieldLabelPosition	1.5.0
+InternalAtomicReference	class	androidx.compose.material3		material3			1.1.2
+Item	fun	androidx.compose.material3		material3	ScrollFieldDefaults		1.5.0
+ItemContentPadding	property	androidx.compose.material3		material3	ExposedDropdownMenuDefaults	PaddingValues	
+ItemPadding	property	androidx.compose.material3		material3	NavigationDrawerItemDefaults	PaddingValues	
+ItemSpacing	property	androidx.compose.material3.carousel		material3	CarouselDefaults	Dp	1.5.0
+Label	fun	androidx.compose.material3		material3			1.2.1+
+Large	property	androidx.compose.material3		material3	ShapeDefaults	CornerBasedShape	
+Large	property	androidx.compose.material3		material3	ToggleButtonSize	ToggleButtonSize	1.5.0
+LargeAppBarCollapsedHeight	property	androidx.compose.material3		material3	TopAppBarDefaults	Dp	1.3.2+
+LargeAppBarExpandedHeight	property	androidx.compose.material3		material3	TopAppBarDefaults	Dp	1.3.2+
+LargeContainerHeight	property	androidx.compose.material3		material3		Dp	1.5.0
+LargeContainerHeight	property	androidx.compose.material3		material3	SplitButtonDefaults	Dp	1.5.0
+LargeContentPadding	property	androidx.compose.material3		material3		PaddingValues	1.5.0
+LargeExtendedFloatingActionButton	fun	androidx.compose.material3		material3		Unit	1.5.0
+LargeFlexibleAppBarWithSubtitleExpandedHeight	property	androidx.compose.material3		material3	TopAppBarDefaults	Dp	1.4.0+
+LargeFlexibleAppBarWithoutSubtitleExpandedHeight	property	androidx.compose.material3		material3	TopAppBarDefaults	Dp	1.4.0+
+LargeFlexibleTopAppBar	fun	androidx.compose.material3		material3			1.5.0
+LargeFloatingActionButton	fun	androidx.compose.material3		material3			
+LargeIconSize	property	androidx.compose.material3		material3		Dp	1.5.0
+LargeIconSize	property	androidx.compose.material3		material3	FloatingActionButtonDefaults	Dp	
+LargeIconSpacing	property	androidx.compose.material3		material3		Dp	1.5.0
+LargeIncreased	property	androidx.compose.material3		material3	ShapeDefaults	CornerBasedShape	1.5.0
+LargeInnerCornerSize	property	androidx.compose.material3		material3	SplitButtonDefaults	CornerSize	1.5.0
+LargeInnerCornerSizePressed	property	androidx.compose.material3		material3	SplitButtonDefaults	CornerSize	1.5.0
+LargeLeadingButtonContentPadding	property	androidx.compose.material3		material3	SplitButtonDefaults	PaddingValues	1.5.0
+LargeTopAppBar	fun	androidx.compose.material3		material3		Unit	
+LargeTrailingButtonContentPadding	property	androidx.compose.material3		material3	SplitButtonDefaults	PaddingValues	1.5.0
+LargeTrailingButtonIconSize	property	androidx.compose.material3		material3	SplitButtonDefaults	Dp	1.5.0
+LeadingButton	fun	androidx.compose.material3		material3	SplitButtonDefaults		1.5.0
+LeadingIconSize	property	androidx.compose.material3		material3	MenuDefaults	Dp	1.5.0
+LeadingIconSize	property	androidx.compose.material3		material3	SplitButtonDefaults	Dp	1.5.0
+LeadingIconTab	fun	androidx.compose.material3		material3			
+Left	property	androidx.compose.material3		material3	MenuAnchorPosition	MenuAnchorPosition	1.5.0
+Left	property	androidx.compose.material3		material3	TooltipAnchorPosition	TooltipAnchorPosition	1.4.0+
+LinearContainerHeight	property	androidx.compose.material3		material3	WavyProgressIndicatorDefaults	Dp	1.5.0
+LinearContainerWidth	property	androidx.compose.material3		material3	WavyProgressIndicatorDefaults	Dp	1.5.0
+LinearDeterminateWavelength	property	androidx.compose.material3		material3	WavyProgressIndicatorDefaults	Dp	1.5.0
+LinearIndeterminateWavelength	property	androidx.compose.material3		material3	WavyProgressIndicatorDefaults	Dp	1.5.0
+LinearIndicatorTrackGapSize	property	androidx.compose.material3		material3	ProgressIndicatorDefaults	Dp	1.3.2+
+LinearIndicatorTrackGapSize	property	androidx.compose.material3		material3	WavyProgressIndicatorDefaults	Dp	1.5.0
+LinearProgressIndicator	fun	androidx.compose.material3		material3			
+LinearStrokeCap	property	androidx.compose.material3		material3	ProgressIndicatorDefaults	StrokeCap	
+LinearTrackStopIndicatorSize	property	androidx.compose.material3		material3	ProgressIndicatorDefaults	Dp	1.3.2+
+LinearTrackStopIndicatorSize	property	androidx.compose.material3		material3	WavyProgressIndicatorDefaults	Dp	1.5.0
+LinearWavyProgressIndicator	fun	androidx.compose.material3		material3			1.5.0
+ListItem	fun	androidx.compose.material3		material3			
+ListItemColors	class	androidx.compose.material3		material3			
+ListItemDefaults	object	androidx.compose.material3		material3			
+ListItemElevation	class	androidx.compose.material3		material3			1.5.0
+ListItemShapes	class	androidx.compose.material3		material3			1.5.0
+LoadingIndicator	fun	androidx.compose.material3		material3		Unit	1.5.0
+LoadingIndicator	fun	androidx.compose.material3.pulltorefresh		material3	PullToRefreshDefaults		1.5.0
+LoadingIndicatorDefaults	object	androidx.compose.material3		material3			1.5.0
+LoadingIndicatorElevation	property	androidx.compose.material3.pulltorefresh		material3	PullToRefreshDefaults	Dp	1.4.0+
+LocalAbsoluteTonalElevation	property	androidx.compose.material3		material3		ProvidableCompositionLocal	
+LocalContentColor	property	androidx.compose.material3		material3		ProvidableCompositionLocal	
+LocalMaterialTheme	property	androidx.compose.material3		material3	MaterialTheme	CompositionLocal	1.5.0
+LocalMinimumInteractiveComponentEnforcement	property	androidx.compose.material3		material3		ProvidableCompositionLocal	-1.2.1
+LocalMinimumInteractiveComponentSize	property	androidx.compose.material3		material3		ProvidableCompositionLocal	1.3.2+
+LocalRippleConfiguration	property	androidx.compose.material3		material3		ProvidableCompositionLocal	1.3.2+
+LocalRippleThemeConfiguration	property	androidx.compose.material3		material3		ProvidableCompositionLocal	1.5.0
+LocalTextStyle	property	androidx.compose.material3		material3		ProvidableCompositionLocal	
+LocalTonalElevationEnabled	property	androidx.compose.material3		material3		ProvidableCompositionLocal	1.2.1+
+LocalUseFallbackRippleImplementation	property	androidx.compose.material3		material3		ProvidableCompositionLocal	1.3.2
+Long	enum entry	androidx.compose.material3		material3	SnackbarDuration		
+MainAxisTrackInset	property	androidx.compose.material3		material3	NonInteractiveScrollbarDefaults	Dp	1.5.0
+MaterialExpressiveTheme	fun	androidx.compose.material3		material3			1.5.0
+MaterialShapes	class	androidx.compose.material3		material3			1.5.0
+MaterialTheme	fun	androidx.compose.material3		material3			
+MaterialTheme	object	androidx.compose.material3		material3			
+MaxSmallItemSize	property	androidx.compose.material3.carousel		material3	CarouselDefaults	Dp	1.4.0+
+MaximumDrawerWidth	property	androidx.compose.material3		material3	DrawerDefaults	Dp	
+Medium	property	androidx.compose.material3		material3	ShapeDefaults	CornerBasedShape	
+Medium	property	androidx.compose.material3		material3	ToggleButtonSize	ToggleButtonSize	1.5.0
+MediumAppBarCollapsedHeight	property	androidx.compose.material3		material3	TopAppBarDefaults	Dp	1.3.2+
+MediumAppBarExpandedHeight	property	androidx.compose.material3		material3	TopAppBarDefaults	Dp	1.3.2+
+MediumContainerHeight	property	androidx.compose.material3		material3		Dp	1.5.0
+MediumContainerHeight	property	androidx.compose.material3		material3	SplitButtonDefaults	Dp	1.5.0
+MediumContentPadding	property	androidx.compose.material3		material3		PaddingValues	1.5.0
+MediumExtendedFloatingActionButton	fun	androidx.compose.material3		material3		Unit	1.5.0
+MediumFlexibleAppBarWithSubtitleExpandedHeight	property	androidx.compose.material3		material3	TopAppBarDefaults	Dp	1.4.0+
+MediumFlexibleAppBarWithoutSubtitleExpandedHeight	property	androidx.compose.material3		material3	TopAppBarDefaults	Dp	1.4.0+
+MediumFlexibleTopAppBar	fun	androidx.compose.material3		material3			1.5.0
+MediumFloatingActionButton	fun	androidx.compose.material3		material3			1.5.0
+MediumIconSize	property	androidx.compose.material3		material3		Dp	1.5.0
+MediumIconSize	property	androidx.compose.material3		material3	FloatingActionButtonDefaults	Dp	1.5.0
+MediumIconSpacing	property	androidx.compose.material3		material3		Dp	1.5.0
+MediumInnerCornerSize	property	androidx.compose.material3		material3	SplitButtonDefaults	CornerSize	1.5.0
+MediumInnerCornerSizePressed	property	androidx.compose.material3		material3	SplitButtonDefaults	CornerSize	1.5.0
+MediumLeadingButtonContentPadding	property	androidx.compose.material3		material3	SplitButtonDefaults	PaddingValues	1.5.0
+MediumTopAppBar	fun	androidx.compose.material3		material3		Unit	
+MediumTrailingButtonContentPadding	property	androidx.compose.material3		material3	SplitButtonDefaults	PaddingValues	1.5.0
+MediumTrailingButtonIconSize	property	androidx.compose.material3		material3	SplitButtonDefaults	Dp	1.5.0
+MenuAnchorPosition	class	androidx.compose.material3		material3			1.5.0
+MenuAnchorType	class	androidx.compose.material3		material3			1.3.2
+MenuDefaults	object	androidx.compose.material3		material3			
+MenuGroupShapes	class	androidx.compose.material3		material3			1.5.0
+MenuItemColors	class	androidx.compose.material3		material3			1.1.2,1.2.1,1.5.0
+MenuItemShapes	class	androidx.compose.material3		material3			1.5.0
+MenuPositionScope	interface	androidx.compose.material3		material3			1.5.0
+MinHeight	property	androidx.compose.material3		material3		Dp	1.3.2+
+MinHeight	property	androidx.compose.material3		material3	ButtonDefaults		-1.2.1
+MinHeight	property	androidx.compose.material3		material3	ElevatedToggleButtonDefaults	Dp	1.5.0
+MinHeight	property	androidx.compose.material3		material3	FilledTonalToggleButtonDefaults	Dp	1.5.0
+MinHeight	property	androidx.compose.material3		material3	OutlinedTextFieldDefaults	Dp	
+MinHeight	property	androidx.compose.material3		material3	OutlinedToggleButtonDefaults	Dp	1.5.0
+MinHeight	property	androidx.compose.material3		material3	TextFieldDefaults	Dp	
+MinHeight	property	androidx.compose.material3		material3	ToggleButtonDefaults	Dp	1.5.0
+MinHeightForTimePicker	property	androidx.compose.material3		material3		Dp	1.4.0
+MinHeightForTimePicker	property	androidx.compose.material3		material3	TimePickerDialogDefaults	Dp	1.5.0
+MinSmallItemSize	property	androidx.compose.material3.carousel		material3	CarouselDefaults	Dp	1.4.0+
+MinWidth	property	androidx.compose.material3		material3		Dp	1.3.2+
+MinWidth	property	androidx.compose.material3		material3	ButtonDefaults		-1.2.1
+MinWidth	property	androidx.compose.material3		material3	OutlinedTextFieldDefaults	Dp	
+MinWidth	property	androidx.compose.material3		material3	TextFieldDefaults	Dp	
+MinimumInteractiveLeftAlignmentLine	property	androidx.compose.material3		material3		VerticalAlignmentLine	1.5.0
+MinimumInteractiveTopAlignmentLine	property	androidx.compose.material3		material3		HorizontalAlignmentLine	1.5.0
+Minute	property	androidx.compose.material3		material3	TimePickerSelectionMode	TimePickerSelectionMode	1.3.2+
+ModalBottomSheet	fun	androidx.compose.material3		material3			
+ModalBottomSheetDefaults	object	androidx.compose.material3		material3			1.2.1,1.5.0
+ModalBottomSheetProperties	class	androidx.compose.material3		material3			1.2.1+
+ModalDrawerElevation	property	androidx.compose.material3		material3	DrawerDefaults	Dp	
+ModalDrawerSheet	fun	androidx.compose.material3		material3			
+ModalExpandedProperties	property	androidx.compose.material3		material3	WideNavigationRailDefaults	ModalWideNavigationRailProperties	1.4.0+
+ModalNavigationDrawer	fun	androidx.compose.material3		material3			
+ModalWideNavigationRail	fun	androidx.compose.material3		material3			1.4.0+
+ModalWideNavigationRailProperties	class	androidx.compose.material3		material3			1.4.0+
+MotionScheme	interface	androidx.compose.material3		material3			1.5.0
+MultiChoiceSegmentedButtonRow	fun	androidx.compose.material3		material3			1.2.1+
+MultiChoiceSegmentedButtonRowScope	interface	androidx.compose.material3		material3		RowScope	1.2.1+
+Narrow	property	androidx.compose.material3		material3	IconButtonWidthOption	IconButtonWidthOption	1.4.0+
+NavigationBar	fun	androidx.compose.material3		material3			
+NavigationBarDefaults	object	androidx.compose.material3		material3			
+NavigationBarItem	fun	androidx.compose.material3	RowScope	material3			
+NavigationBarItemColors	class	androidx.compose.material3		material3			
+NavigationBarItemDefaults	object	androidx.compose.material3		material3			
+NavigationDrawerItem	fun	androidx.compose.material3		material3			
+NavigationDrawerItemColors	interface	androidx.compose.material3		material3			
+NavigationDrawerItemDefaults	object	androidx.compose.material3		material3			
+NavigationItemColors	class	androidx.compose.material3		material3			1.4.0+
+NavigationItemIconPosition	class	androidx.compose.material3		material3			1.4.0+
+NavigationRail	fun	androidx.compose.material3		material3			
+NavigationRailDefaults	object	androidx.compose.material3		material3			
+NavigationRailItem	fun	androidx.compose.material3		material3			
+NavigationRailItemColors	class	androidx.compose.material3		material3			
+NavigationRailItemDefaults	object	androidx.compose.material3		material3			
+NonInteractiveScrollbarDefaults	object	androidx.compose.material3		material3			1.5.0
+Opacity	object	androidx.compose.material3		material3	Focus	Focus	1.5.0
+OpacityFocusThemeConfiguration	property	androidx.compose.material3		material3	RippleDefaults	RippleThemeConfiguration	1.5.0
+Open	enum entry	androidx.compose.material3		material3	DrawerValue		
+OuterCornerSize	property	androidx.compose.material3		material3	SplitButtonDefaults	CornerSize	1.5.0
+OutlinedBorderContainerBox	fun	androidx.compose.material3		material3	TextFieldDefaults		-1.2.1
+OutlinedButton	fun	androidx.compose.material3		material3		Unit	
+OutlinedCard	fun	androidx.compose.material3		material3		Unit	
+OutlinedIconButton	fun	androidx.compose.material3		material3		Unit	
+OutlinedIconToggleButton	fun	androidx.compose.material3		material3		Unit	
+OutlinedLeadingButton	fun	androidx.compose.material3		material3	SplitButtonDefaults		1.5.0
+OutlinedSecureTextField	fun	androidx.compose.material3		material3			1.4.0+
+OutlinedTextField	fun	androidx.compose.material3		material3			
+OutlinedTextFieldDecorationBox	fun	androidx.compose.material3		material3	TextFieldDefaults		-1.2.1
+OutlinedTextFieldDefaults	object	androidx.compose.material3		material3			
+OutlinedToggleButton	fun	androidx.compose.material3		material3			1.5.0
+OutlinedToggleButtonDefaults	object	androidx.compose.material3		material3			1.5.0
+OutlinedTrailingButton	fun	androidx.compose.material3		material3	SplitButtonDefaults		1.5.0
+Oval	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+OverflowIndicator	fun	androidx.compose.material3		material3	ButtonGroupDefaults		1.5.0
+PartiallyExpanded	enum entry	androidx.compose.material3		material3	SheetValue		
+Pentagon	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+PermanentDrawerElevation	property	androidx.compose.material3		material3	DrawerDefaults	Dp	
+PermanentDrawerSheet	fun	androidx.compose.material3		material3			
+PermanentNavigationDrawer	fun	androidx.compose.material3		material3			
+Picker	property	androidx.compose.material3		material3	DisplayMode	DisplayMode	
+Picker	property	androidx.compose.material3		material3	TimePickerDisplayMode	TimePickerDisplayMode	1.5.0
+Pill	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+PixelCircle	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+PixelTriangle	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+PlainTooltip	fun	androidx.compose.material3	CaretScope	material3			1.2.1
+PlainTooltip	fun	androidx.compose.material3	TooltipScope	material3			1.3.2+
+PlainTooltipBox	fun	androidx.compose.material3		material3			1.1.2
+PlainTooltipState	class	androidx.compose.material3		material3		TooltipState	1.1.2
+PositionalThreshold	property	androidx.compose.material3.pulltorefresh		material3	PullToRefreshDefaults	Dp	1.2.1+
+PrimaryEditable	property	androidx.compose.material3		material3	ExposedDropdownMenuAnchorType	ExposedDropdownMenuAnchorType	1.4.0+
+PrimaryEditable	property	androidx.compose.material3		material3	MenuAnchorType		1.3.2
+PrimaryIndicator	fun	androidx.compose.material3		material3	TabRowDefaults		1.2.1+
+PrimaryNotEditable	property	androidx.compose.material3		material3	ExposedDropdownMenuAnchorType	ExposedDropdownMenuAnchorType	1.4.0+
+PrimaryNotEditable	property	androidx.compose.material3		material3	MenuAnchorType		1.3.2
+PrimaryScrollableTabRow	fun	androidx.compose.material3		material3			1.2.1+
+PrimaryTabRow	fun	androidx.compose.material3		material3			1.2.1+
+ProgressAnimationSpec	property	androidx.compose.material3		material3	ProgressIndicatorDefaults	SpringSpec	
+ProgressAnimationSpec	property	androidx.compose.material3		material3	WavyProgressIndicatorDefaults	AnimationSpec	1.5.0
+ProgressIndicatorDefaults	object	androidx.compose.material3		material3			
+ProvideTextStyle	fun	androidx.compose.material3		material3			
+Puffy	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+PuffyDiamond	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+PullToRefreshBox	fun	androidx.compose.material3.pulltorefresh		material3			1.3.2+
+PullToRefreshContainer	fun	androidx.compose.material3.pulltorefresh		material3			1.2.1
+PullToRefreshDefaults	object	androidx.compose.material3.pulltorefresh		material3			1.2.1+
+PullToRefreshState	fun	androidx.compose.material3.pulltorefresh		material3		PullToRefreshState	1.2.1+
+PullToRefreshState	interface	androidx.compose.material3.pulltorefresh		material3			1.4.0+
+RadioButton	fun	androidx.compose.material3		material3			
+RadioButtonColors	class	androidx.compose.material3		material3			
+RadioButtonDefaults	object	androidx.compose.material3		material3			
+RangeSlider	fun	androidx.compose.material3		material3			
+RichTooltip	fun	androidx.compose.material3		material3			1.2.1
+RichTooltip	fun	androidx.compose.material3	TooltipScope	material3			1.3.2+
+RichTooltipBox	fun	androidx.compose.material3		material3			1.1.2
+RichTooltipColors	class	androidx.compose.material3		material3			
+RichTooltipState	class	androidx.compose.material3		material3		TooltipState	1.1.2
+Right	property	androidx.compose.material3		material3	MenuAnchorPosition	MenuAnchorPosition	1.5.0
+Right	property	androidx.compose.material3		material3	TooltipAnchorPosition	TooltipAnchorPosition	1.4.0+
+RippleAlpha	property	androidx.compose.material3		material3	RippleDefaults	RippleAlpha	1.3.2-1.4.0
+RippleConfiguration	class	androidx.compose.material3		material3			1.3.2+
+RippleDefaults	object	androidx.compose.material3		material3			1.3.2+
+RippleThemeConfiguration	class	androidx.compose.material3		material3			1.5.0
+Saver	fun	androidx.compose.material3		material3	DatePickerState	Saver	1.1.2
+Saver	fun	androidx.compose.material3		material3	DateRangePickerState	Saver	1.1.2
+Saver	fun	androidx.compose.material3		material3	DismissState		1.1.2
+Saver	fun	androidx.compose.material3		material3	DrawerState	Saver	
+Saver	fun	androidx.compose.material3		material3	SearchBarState	Saver	1.4.0+
+Saver	fun	androidx.compose.material3		material3	SheetState	Saver	
+Saver	fun	androidx.compose.material3		material3	SwipeToDismissBoxState	Saver	1.2.1+
+Saver	fun	androidx.compose.material3		material3	TimePickerState	Saver	-1.2.1
+Saver	property	androidx.compose.material3		material3	BottomAppBarState	Saver	1.2.1+
+Saver	property	androidx.compose.material3		material3	SearchBarScrollState	Saver	1.5.0
+Saver	property	androidx.compose.material3		material3	TopAppBarState	Saver	
+Saver	property	androidx.compose.material3.carousel		material3	CarouselState	Saver	1.3.2+
+Scaffold	fun	androidx.compose.material3		material3			
+ScaffoldDefaults	object	androidx.compose.material3		material3			
+ScaffoldSubcomposeInMeasureFix	property	androidx.compose.material3		material3			1.2.1
+ScreenOffset	property	androidx.compose.material3		material3	FloatingToolbarDefaults	Dp	1.5.0
+Scrim	fun	androidx.compose.material3		material3			1.5.0
+ScrimColor	property	androidx.compose.material3		material3	BottomSheetDefaults	Color	-1.4.0
+ScrimDefaults	object	androidx.compose.material3		material3			1.5.0
+Scroll	property	androidx.compose.material3		material3	TimePickerDisplayMode	TimePickerDisplayMode	1.5.0
+ScrollDisplayModeToggle	fun	androidx.compose.material3		material3	TimePickerDialogDefaults		1.5.0
+ScrollDistanceThreshold	property	androidx.compose.material3		material3	FloatingToolbarDefaults	Dp	1.5.0
+ScrollField	fun	androidx.compose.material3		material3			1.5.0
+ScrollFieldColors	class	androidx.compose.material3		material3			1.5.0
+ScrollFieldDefaults	object	androidx.compose.material3		material3			1.5.0
+ScrollFieldHeight	property	androidx.compose.material3		material3	ScrollFieldDefaults	Dp	1.5.0
+ScrollFieldState	class	androidx.compose.material3		material3			1.5.0
+ScrollableTabRow	fun	androidx.compose.material3		material3			-1.3.2
+ScrollableTabRowEdgeStartPadding	property	androidx.compose.material3		material3	TabRowDefaults	Dp	1.2.1+
+ScrollableTabRowMinTabWidth	property	androidx.compose.material3		material3	TabRowDefaults	Dp	1.4.0+
+SearchBar	fun	androidx.compose.material3		material3			
+SearchBarColors	class	androidx.compose.material3		material3			1.1.2,1.2.1,1.4.0,1.5.0
+SearchBarDefaults	object	androidx.compose.material3		material3			
+SearchBarScrollBehavior	interface	androidx.compose.material3		material3			1.5.0
+SearchBarScrollState	class	androidx.compose.material3		material3			1.5.0
+SearchBarState	class	androidx.compose.material3		material3			1.4.0+
+SearchBarValue	enum	androidx.compose.material3		material3			1.4.0+
+SecondaryEditable	property	androidx.compose.material3		material3	ExposedDropdownMenuAnchorType	ExposedDropdownMenuAnchorType	1.4.0+
+SecondaryEditable	property	androidx.compose.material3		material3	MenuAnchorType		1.3.2
+SecondaryIndicator	fun	androidx.compose.material3		material3	TabRowDefaults		1.2.1+
+SecondaryScrollableTabRow	fun	androidx.compose.material3		material3			1.2.1+
+SecondaryTabRow	fun	androidx.compose.material3		material3			1.2.1+
+SecureTextField	fun	androidx.compose.material3		material3			1.4.0+
+SegmentedButton	fun	androidx.compose.material3	MultiChoiceSegmentedButtonRowScope	material3			1.2.1+
+SegmentedButton	fun	androidx.compose.material3	SingleChoiceSegmentedButtonRowScope	material3			1.2.1+
+SegmentedButtonColors	class	androidx.compose.material3		material3			1.2.1+
+SegmentedButtonDefaults	object	androidx.compose.material3		material3			1.2.1+
+SegmentedGap	property	androidx.compose.material3		material3	ListItemDefaults	Dp	1.5.0
+SegmentedListItem	fun	androidx.compose.material3		material3			1.5.0
+SelectableChipBorder	class	androidx.compose.material3		material3			1.1.2
+SelectableChipColors	class	androidx.compose.material3		material3			
+SelectableChipElevation	class	androidx.compose.material3		material3			
+SelectableDates	interface	androidx.compose.material3		material3			1.4.0+
+SelectableDropdownMenuItem	fun	androidx.compose.material3		material3			1.5.0
+SelectableMenuItemColors	class	androidx.compose.material3		material3			1.5.0
+SemiCircle	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+Settled	enum entry	androidx.compose.material3		material3	SwipeToDismissBoxValue		1.2.1+
+ShadowElevation	property	androidx.compose.material3		material3			1.3.2-1.4.0
+ShadowElevation	property	androidx.compose.material3		material3	MenuDefaults	Dp	1.5.0
+ShadowElevation	property	androidx.compose.material3		material3	SearchBarDefaults	Dp	1.2.1+
+ShapeDefaults	object	androidx.compose.material3		material3			
+Shapes	class	androidx.compose.material3		material3			
+SheetMaxWidth	property	androidx.compose.material3		material3	BottomSheetDefaults		1.2.1-1.4.0
+SheetPeekHeight	property	androidx.compose.material3		material3	BottomSheetDefaults		-1.4.0
+SheetState	class	androidx.compose.material3		material3			
+SheetValue	enum	androidx.compose.material3		material3			
+Short	enum entry	androidx.compose.material3		material3	SnackbarDuration		
+ShortNavigationBar	fun	androidx.compose.material3		material3			1.4.0+
+ShortNavigationBarArrangement	class	androidx.compose.material3		material3			1.4.0+
+ShortNavigationBarDefaults	object	androidx.compose.material3		material3			1.4.0+
+ShortNavigationBarItem	fun	androidx.compose.material3		material3			1.4.0+
+ShortNavigationBarItemDefaults	object	androidx.compose.material3		material3			1.4.0+
+SingleChoiceSegmentedButtonRow	fun	androidx.compose.material3		material3			1.2.1+
+SingleChoiceSegmentedButtonRowScope	interface	androidx.compose.material3		material3		RowScope	1.2.1+
+Slanted	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+Slider	fun	androidx.compose.material3		material3			
+Small	property	androidx.compose.material3		material3	ShapeDefaults	CornerBasedShape	
+Small	property	androidx.compose.material3		material3	ToggleButtonSize	ToggleButtonSize	1.5.0
+SmallContainerHeight	property	androidx.compose.material3		material3	SplitButtonDefaults	Dp	1.5.0
+SmallContentPadding	property	androidx.compose.material3		material3		PaddingValues	1.5.0
+SmallExtendedFloatingActionButton	fun	androidx.compose.material3		material3		Unit	1.5.0
+SmallFloatingActionButton	fun	androidx.compose.material3		material3			
+SmallIconSize	property	androidx.compose.material3		material3		Dp	1.5.0
+SmallInnerCornerSize	property	androidx.compose.material3		material3	SplitButtonDefaults	CornerSize	1.5.0
+SmallInnerCornerSizePressed	property	androidx.compose.material3		material3	SplitButtonDefaults	CornerSize	1.5.0
+SmallLeadingButtonContentPadding	property	androidx.compose.material3		material3	SplitButtonDefaults	PaddingValues	1.5.0
+SmallTrailingButtonContentPadding	property	androidx.compose.material3		material3	SplitButtonDefaults	PaddingValues	1.5.0
+SmallTrailingButtonIconSize	property	androidx.compose.material3		material3	SplitButtonDefaults	Dp	1.5.0
+Snackbar	fun	androidx.compose.material3		material3			
+SnackbarData	interface	androidx.compose.material3		material3			
+SnackbarDefaults	object	androidx.compose.material3		material3			
+SnackbarDuration	enum	androidx.compose.material3		material3			
+SnackbarHost	fun	androidx.compose.material3		material3			
+SnackbarHostState	class	androidx.compose.material3		material3			
+SnackbarResult	enum	androidx.compose.material3		material3			
+SnackbarVisuals	interface	androidx.compose.material3		material3			
+SoftBoom	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+SoftBurst	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+Spacing	property	androidx.compose.material3		material3	SplitButtonDefaults	Dp	1.5.0
+SplitButtonDefaults	object	androidx.compose.material3		material3			1.5.0
+SplitButtonLayout	fun	androidx.compose.material3		material3			1.5.0
+SplitButtonShapes	class	androidx.compose.material3		material3			1.5.0
+Square	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+StandardFloatingActionButton	fun	androidx.compose.material3		material3	FloatingToolbarDefaults	Unit	1.5.0
+Start	property	androidx.compose.material3		material3	FabPosition	FabPosition	1.2.1+
+Start	property	androidx.compose.material3		material3	FloatingToolbarExitDirection	FloatingToolbarExitDirection	1.5.0
+Start	property	androidx.compose.material3		material3	FloatingToolbarHorizontalFabPosition	FloatingToolbarHorizontalFabPosition	1.5.0
+Start	property	androidx.compose.material3		material3	MenuAnchorPosition	MenuAnchorPosition	1.5.0
+Start	property	androidx.compose.material3		material3	NavigationItemIconPosition	NavigationItemIconPosition	1.4.0+
+Start	property	androidx.compose.material3		material3	TooltipAnchorPosition	TooltipAnchorPosition	1.4.0+
+StartToEnd	enum entry	androidx.compose.material3		material3	DismissDirection		1.1.2
+StartToEnd	enum entry	androidx.compose.material3		material3	SwipeToDismissBoxValue		1.2.1+
+StrokeWidth	property	androidx.compose.material3		material3	CheckboxDefaults	Dp	1.4.0+
+SuggestionChip	fun	androidx.compose.material3		material3			
+SuggestionChipDefaults	object	androidx.compose.material3		material3			
+Sunny	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+Surface	fun	androidx.compose.material3		material3			
+SwipeToDismiss	fun	androidx.compose.material3		material3			1.1.2
+SwipeToDismissBox	fun	androidx.compose.material3		material3			1.2.1+
+SwipeToDismissBoxDefaults	object	androidx.compose.material3		material3			1.2.1+
+SwipeToDismissBoxState	class	androidx.compose.material3		material3			1.2.1+
+SwipeToDismissBoxValue	enum	androidx.compose.material3		material3			1.2.1+
+SwipeToDismissDefaults	object	androidx.compose.material3		material3			1.1.2
+Switch	fun	androidx.compose.material3		material3			
+SwitchColors	class	androidx.compose.material3		material3			
+SwitchDefaults	object	androidx.compose.material3		material3			
+Tab	fun	androidx.compose.material3		material3			
+TabIndicatorScope	interface	androidx.compose.material3		material3			1.2.1+
+TabPosition	class	androidx.compose.material3		material3			
+TabRow	fun	androidx.compose.material3		material3			-1.3.2
+TabRowDefaults	object	androidx.compose.material3		material3			
+Text	fun	androidx.compose.material3		material3			
+TextButton	fun	androidx.compose.material3		material3		Unit	
+TextButtonContentPadding	property	androidx.compose.material3		material3		PaddingValues	1.3.2+
+TextButtonContentPadding	property	androidx.compose.material3		material3	ButtonDefaults		-1.2.1
+TextButtonWithIconContentPadding	property	androidx.compose.material3		material3		PaddingValues	1.3.2+
+TextButtonWithIconContentPadding	property	androidx.compose.material3		material3	ButtonDefaults		-1.2.1
+TextField	fun	androidx.compose.material3		material3			
+TextFieldColors	class	androidx.compose.material3		material3			
+TextFieldDecorationBox	fun	androidx.compose.material3		material3	TextFieldDefaults		-1.2.1
+TextFieldDefaults	object	androidx.compose.material3		material3			
+TextFieldLabelPosition	class	androidx.compose.material3		material3			1.4.0+
+TextFieldLabelScope	interface	androidx.compose.material3		material3			1.4.0+
+ThemeConfiguration	property	androidx.compose.material3		material3	RippleDefaults	RippleThemeConfiguration	1.5.0
+Thickness	property	androidx.compose.material3		material3	DividerDefaults	Dp	
+Thickness	property	androidx.compose.material3		material3	NonInteractiveScrollbarDefaults	Dp	1.5.0
+ThumbFadeDelayMillis	property	androidx.compose.material3		material3	NonInteractiveScrollbarDefaults	Int	1.5.0
+ThumbFadeDurationMillis	property	androidx.compose.material3		material3	NonInteractiveScrollbarDefaults	Int	1.5.0
+ThumbMaxLengthFraction	property	androidx.compose.material3		material3	NonInteractiveScrollbarDefaults	Float	1.5.0
+ThumbMinLength	property	androidx.compose.material3		material3	NonInteractiveScrollbarDefaults	Dp	1.5.0
+ThumbOpacity	property	androidx.compose.material3		material3	NonInteractiveScrollbarDefaults	Float	1.5.0
+TimeInput	fun	androidx.compose.material3		material3			
+TimeInputColors	class	androidx.compose.material3		material3			1.5.0
+TimeInputDefaults	object	androidx.compose.material3		material3			1.5.0
+TimePicker	fun	androidx.compose.material3		material3			
+TimePickerColors	class	androidx.compose.material3		material3			
+TimePickerDefaults	object	androidx.compose.material3		material3			
+TimePickerDialog	fun	androidx.compose.material3		material3			1.4.0+
+TimePickerDialogDefaults	object	androidx.compose.material3		material3			1.4.0+
+TimePickerDisplayMode	class	androidx.compose.material3		material3			1.5.0
+TimePickerLayoutType	class	androidx.compose.material3		material3			
+TimePickerSelectionMode	class	androidx.compose.material3		material3			1.3.2+
+TimePickerShapes	class	androidx.compose.material3		material3			1.5.0
+TimePickerState	class	androidx.compose.material3		material3			-1.2.1
+TimePickerState	fun	androidx.compose.material3		material3		TimePickerState	1.3.2+
+TimePickerState	interface	androidx.compose.material3		material3			1.3.2+
+TimeScroll	fun	androidx.compose.material3		material3			1.5.0
+Title	fun	androidx.compose.material3		material3			1.4.0
+Title	fun	androidx.compose.material3		material3	TimePickerDialogDefaults		1.5.0
+ToggleButton	fun	androidx.compose.material3		material3			1.5.0
+ToggleButtonColors	class	androidx.compose.material3		material3			1.5.0
+ToggleButtonDefaults	object	androidx.compose.material3		material3			1.5.0
+ToggleButtonElevation	class	androidx.compose.material3		material3			1.5.0
+ToggleButtonShapes	class	androidx.compose.material3		material3			1.5.0
+ToggleButtonSize	class	androidx.compose.material3		material3			1.5.0
+ToggleFloatingActionButton	fun	androidx.compose.material3		material3			1.5.0
+ToggleFloatingActionButtonDefaults	object	androidx.compose.material3		material3			1.5.0
+ToggleFloatingActionButtonScope	interface	androidx.compose.material3		material3			1.5.0
+TonalElevation	property	androidx.compose.material3		material3			1.3.2-1.4.0
+TonalElevation	property	androidx.compose.material3		material3	AlertDialogDefaults	Dp	
+TonalElevation	property	androidx.compose.material3		material3	DatePickerDefaults	Dp	
+TonalElevation	property	androidx.compose.material3		material3	MenuDefaults	Dp	1.5.0
+TonalElevation	property	androidx.compose.material3		material3	SearchBarDefaults	Dp	1.2.1+
+TonalLeadingButton	fun	androidx.compose.material3		material3	SplitButtonDefaults		1.5.0
+TonalTrailingButton	fun	androidx.compose.material3		material3	SplitButtonDefaults		1.5.0
+TooltipAnchorPosition	class	androidx.compose.material3		material3			1.4.0+
+TooltipBox	fun	androidx.compose.material3		material3			1.2.1+
+TooltipBoxScope	interface	androidx.compose.material3		material3			1.1.2
+TooltipDefaults	object	androidx.compose.material3		material3			
+TooltipScope	interface	androidx.compose.material3		material3			1.3.2+
+TooltipState	fun	androidx.compose.material3		material3		TooltipState	1.2.1+
+TooltipState	interface	androidx.compose.material3		material3			1.2.1+
+Top	property	androidx.compose.material3		material3	FloatingToolbarExitDirection	FloatingToolbarExitDirection	1.5.0
+Top	property	androidx.compose.material3		material3	FloatingToolbarVerticalFabPosition	FloatingToolbarVerticalFabPosition	1.5.0
+Top	property	androidx.compose.material3		material3	NavigationItemIconPosition	NavigationItemIconPosition	1.4.0+
+TopAppBar	fun	androidx.compose.material3		material3			
+TopAppBarColors	class	androidx.compose.material3		material3			
+TopAppBarDefaults	object	androidx.compose.material3		material3			
+TopAppBarExpandedHeight	property	androidx.compose.material3		material3	TopAppBarDefaults	Dp	1.3.2+
+TopAppBarScrollBehavior	interface	androidx.compose.material3		material3			1.5.0
+TopAppBarState	class	androidx.compose.material3		material3			
+TopSearchBar	fun	androidx.compose.material3		material3			1.4.0
+TrailingButton	fun	androidx.compose.material3		material3	SplitButtonDefaults		1.5.0
+TrailingIcon	fun	androidx.compose.material3		material3	ExposedDropdownMenuDefaults		
+TrailingIconSize	property	androidx.compose.material3		material3	MenuDefaults	Dp	1.5.0
+TrailingIconSize	property	androidx.compose.material3		material3	SplitButtonDefaults	Dp	1.5.0
+TriStateCheckbox	fun	androidx.compose.material3		material3			
+Triangle	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+TwoRowsTopAppBar	fun	androidx.compose.material3		material3			1.5.0
+Typography	class	androidx.compose.material3		material3			
+UnfocusedBorderThickness	property	androidx.compose.material3		material3	OutlinedTextFieldDefaults	Dp	
+UnfocusedIndicatorThickness	property	androidx.compose.material3		material3	TextFieldDefaults	Dp	
+Uniform	property	androidx.compose.material3		material3	IconButtonWidthOption	IconButtonWidthOption	1.4.0+
+Values	class	androidx.compose.material3		material3	MaterialTheme		1.5.0
+Vertical	property	androidx.compose.material3		material3	TimePickerLayoutType	TimePickerLayoutType	
+VerticalDivider	fun	androidx.compose.material3		material3		Unit	1.2.1+
+VerticalDragHandle	fun	androidx.compose.material3		material3			1.4.0+
+VerticalDragHandleDefaults	object	androidx.compose.material3		material3			1.4.0+
+VerticalFloatingToolbar	fun	androidx.compose.material3		material3			1.5.0
+VerticalSlider	fun	androidx.compose.material3		material3			1.5.0
+VerySunny	property	androidx.compose.material3		material3	MaterialShapes	RoundedPolygon	1.5.0
+VibrantFloatingActionButton	fun	androidx.compose.material3		material3	FloatingToolbarDefaults	Unit	1.5.0
+VibrantTimePickerDialog	fun	androidx.compose.material3		material3			1.5.0
+WavyProgressIndicatorDefaults	object	androidx.compose.material3		material3			1.5.0
+Wide	property	androidx.compose.material3		material3	IconButtonWidthOption	IconButtonWidthOption	1.4.0+
+WideNavigationRail	fun	androidx.compose.material3		material3			1.4.0+
+WideNavigationRailColors	class	androidx.compose.material3		material3			1.4.0+
+WideNavigationRailDefaults	object	androidx.compose.material3		material3			1.4.0+
+WideNavigationRailItem	fun	androidx.compose.material3		material3			1.4.0+
+WideNavigationRailItemDefaults	object	androidx.compose.material3		material3			1.4.0+
+WideNavigationRailState	interface	androidx.compose.material3		material3			1.4.0+
+WideNavigationRailValue	enum	androidx.compose.material3		material3			1.4.0+
+YearAbbrMonthDaySkeleton	property	androidx.compose.material3		material3	DatePickerDefaults	String	
+YearMonthSkeleton	property	androidx.compose.material3		material3	DatePickerDefaults	String	
+YearMonthWeekdayDaySkeleton	property	androidx.compose.material3		material3	DatePickerDefaults	String	
+YearRange	property	androidx.compose.material3		material3	DatePickerDefaults	IntRange	
+actionColor	property	androidx.compose.material3		material3	SnackbarDefaults	Color	
+actionContentColor	property	androidx.compose.material3		material3	RichTooltipColors	Color	
+actionContentColor	property	androidx.compose.material3		material3	SnackbarDefaults	Color	
+actionIconContentColor	property	androidx.compose.material3		material3	TopAppBarColors	Color	1.2.1+
+actionLabel	property	androidx.compose.material3		material3	SnackbarVisuals	String	
+activeBorderColor	property	androidx.compose.material3		material3	SegmentedButtonColors	Color	1.2.1+
+activeContainerColor	property	androidx.compose.material3		material3	SegmentedButtonColors	Color	1.2.1+
+activeContentColor	property	androidx.compose.material3		material3	SegmentedButtonColors	Color	1.2.1+
+align	fun	androidx.compose.material3	Modifier	material3	ButtonGroupScope	Modifier	1.5.0
+alignment	property	androidx.compose.material3		material3	Above	Horizontal	1.4.0+
+alwaysMinimize	property	androidx.compose.material3		material3	Attached	Boolean	1.4.0
+anchorBounds	property	androidx.compose.material3		material3	MenuPositionScope	IntRect	1.5.0
+animateFloatingActionButton	fun	androidx.compose.material3	Modifier	material3		Modifier	1.5.0
+animateIcon	fun	androidx.compose.material3	Modifier	material3	ToggleFloatingActionButtonDefaults	Modifier	1.5.0
+animateScrollToItem	fun	androidx.compose.material3.carousel		material3	CarouselState	Unit	1.4.0+
+animateScrollToOption	fun	androidx.compose.material3		material3	ScrollFieldState		1.5.0
+animateTo	fun	androidx.compose.material3		material3	DrawerState		1.1.2
+animateToCollapsed	fun	androidx.compose.material3		material3	SearchBarState		1.4.0+
+animateToExpanded	fun	androidx.compose.material3		material3	SearchBarState		1.4.0+
+animateToHidden	fun	androidx.compose.material3.pulltorefresh		material3	PullToRefreshState		1.4.0+
+animateToThreshold	fun	androidx.compose.material3.pulltorefresh		material3	PullToRefreshState		1.4.0+
+animateWidth	fun	androidx.compose.material3	Modifier	material3	ButtonGroupScope	Modifier	1.5.0
+animationSpec	fun	androidx.compose.material3		material3	FloatingToolbarDefaults	FiniteAnimationSpec	1.5.0
+appBarActionIconColor	property	androidx.compose.material3		material3	AppBarWithSearchColors	Color	1.5.0
+appBarContainerColor	property	androidx.compose.material3		material3	AppBarWithSearchColors	Color	1.5.0
+appBarNavigationIconColor	property	androidx.compose.material3		material3	AppBarWithSearchColors	Color	1.5.0
+appBarWithSearchColors	fun	androidx.compose.material3		material3	SearchBarDefaults		1.5.0
+arrangement	property	androidx.compose.material3		material3	ShortNavigationBarDefaults	ShortNavigationBarArrangement	1.4.0+
+arrangement	property	androidx.compose.material3		material3	WideNavigationRailDefaults	Vertical	1.4.0+
+assistChipBorder	fun	androidx.compose.material3		material3	AssistChipDefaults	BorderStroke	
+assistChipColors	fun	androidx.compose.material3		material3	AssistChipDefaults	ChipColors	
+assistChipElevation	fun	androidx.compose.material3		material3	AssistChipDefaults	ChipElevation	
+background	property	androidx.compose.material3		material3	ColorScheme	Color	
+badgeColor	fun	androidx.compose.material3		material3	NavigationDrawerItemColors	State	
+baseShape	property	androidx.compose.material3		material3	SegmentedButtonDefaults	CornerBasedShape	1.2.1+
+bodyLarge	property	androidx.compose.material3		material3	Typography	TextStyle	
+bodyLargeEmphasized	property	androidx.compose.material3		material3	Typography	TextStyle	1.5.0
+bodyMedium	property	androidx.compose.material3		material3	Typography	TextStyle	
+bodyMediumEmphasized	property	androidx.compose.material3		material3	Typography	TextStyle	1.5.0
+bodySmall	property	androidx.compose.material3		material3	Typography	TextStyle	
+bodySmallEmphasized	property	androidx.compose.material3		material3	Typography	TextStyle	1.5.0
+border	fun	androidx.compose.material3		material3	OutlinedToggleButtonDefaults	BorderStroke	1.5.0
+borderStroke	fun	androidx.compose.material3		material3	SegmentedButtonDefaults	BorderStroke	1.2.1+
+bottomAppBarFabColor	property	androidx.compose.material3		material3	BottomAppBarDefaults	Color	
+bottomAppBarFabElevation	fun	androidx.compose.material3		material3	FloatingActionButtonDefaults	FloatingActionButtonElevation	
+bottomSheetState	property	androidx.compose.material3		material3	BottomSheetScaffoldState	SheetState	
+buttonColors	fun	androidx.compose.material3		material3		ButtonColors	1.3.2+
+buttonColors	fun	androidx.compose.material3		material3	ButtonDefaults	ButtonColors	-1.2.1
+buttonElevation	fun	androidx.compose.material3		material3		ButtonElevation	1.3.2+
+buttonElevation	fun	androidx.compose.material3		material3	ButtonDefaults	ButtonElevation	-1.2.1
+calculateItemInfo	fun	androidx.compose.material3.carousel		material3	CarouselParallaxScrollEffectState	CarouselParallaxScrollEffectItemInfo	1.5.0
+cardColors	fun	androidx.compose.material3		material3	CardDefaults	CardColors	
+cardElevation	fun	androidx.compose.material3		material3	CardDefaults	CardElevation	
+caretHeight	property	androidx.compose.material3		material3	CaretProperties	Dp	1.2.1
+caretProperties	property	androidx.compose.material3		material3	TooltipDefaults	CaretProperties	1.2.1
+caretShape	fun	androidx.compose.material3		material3	TooltipDefaults	Shape	1.4.0+
+caretSize	property	androidx.compose.material3		material3	DefaultTooltipCaretShape	DpSize	1.4.0+
+caretSize	property	androidx.compose.material3		material3	TooltipDefaults	DpSize	1.3.2+
+caretWidth	property	androidx.compose.material3		material3	CaretProperties	Dp	1.2.1
+carouselItemDrawInfo	property	androidx.compose.material3.carousel		material3	CarouselItemScope	CarouselItemDrawInfo	1.4.0+
+carouselItemInfo	property	androidx.compose.material3.carousel		material3	CarouselItemScope	CarouselItemInfo	1.3.2
+carouselParallaxScrollEffect	fun	androidx.compose.material3.carousel	Modifier	material3		Modifier	1.5.0
+centerAlignedTopAppBarColors	fun	androidx.compose.material3		material3	TopAppBarDefaults	TopAppBarColors	-1.3.2
+checkedBorderColor	property	androidx.compose.material3		material3	CheckboxColors	Color	1.2.1+
+checkedBorderColor	property	androidx.compose.material3		material3	SwitchColors	Color	1.2.1+
+checkedBoxColor	property	androidx.compose.material3		material3	CheckboxColors	Color	1.2.1+
+checkedCheckmarkColor	property	androidx.compose.material3		material3	CheckboxColors	Color	1.2.1+
+checkedContainerColor	property	androidx.compose.material3		material3	IconToggleButtonColors	Color	1.2.1+
+checkedContainerColor	property	androidx.compose.material3		material3	ToggleButtonColors	Color	1.5.0
+checkedContentColor	property	androidx.compose.material3		material3	IconToggleButtonColors	Color	1.2.1+
+checkedContentColor	property	androidx.compose.material3		material3	ToggleButtonColors	Color	1.5.0
+checkedIconColor	property	androidx.compose.material3		material3	SwitchColors	Color	1.2.1+
+checkedProgress	property	androidx.compose.material3		material3	ToggleFloatingActionButtonScope	Float	1.5.0
+checkedShape	property	androidx.compose.material3		material3	ElevatedToggleButtonDefaults	Shape	1.5.0
+checkedShape	property	androidx.compose.material3		material3	FilledTonalToggleButtonDefaults	Shape	1.5.0
+checkedShape	property	androidx.compose.material3		material3	IconToggleButtonShapes	Shape	1.5.0
+checkedShape	property	androidx.compose.material3		material3	OutlinedToggleButtonDefaults	Shape	1.5.0
+checkedShape	property	androidx.compose.material3		material3	SplitButtonShapes	Shape	1.5.0
+checkedShape	property	androidx.compose.material3		material3	ToggleButtonDefaults	Shape	1.5.0
+checkedShape	property	androidx.compose.material3		material3	ToggleButtonShapes	Shape	1.5.0
+checkedThumbColor	property	androidx.compose.material3		material3	SwitchColors	Color	1.2.1+
+checkedTrackColor	property	androidx.compose.material3		material3	SwitchColors	Color	1.2.1+
+circularColor	property	androidx.compose.material3		material3	ProgressIndicatorDefaults	Color	
+circularDeterminateTrackColor	property	androidx.compose.material3		material3	ProgressIndicatorDefaults	Color	1.3.2+
+circularIndeterminateTrackColor	property	androidx.compose.material3		material3	ProgressIndicatorDefaults	Color	1.3.2+
+circularIndicatorStroke	property	androidx.compose.material3		material3	WavyProgressIndicatorDefaults	Stroke	1.5.0
+circularTrackColor	property	androidx.compose.material3		material3	ProgressIndicatorDefaults	Color	-1.2.1
+circularTrackStroke	property	androidx.compose.material3		material3	WavyProgressIndicatorDefaults	Stroke	1.5.0
+clickableItem	fun	androidx.compose.material3		material3	AppBarScope		1.4.0+
+clickableItem	fun	androidx.compose.material3		material3	ButtonGroupScope	Unit	1.5.0
+clockDialColor	property	androidx.compose.material3		material3	TimePickerColors	Color	1.2.1+
+clockDialContentColor	property	androidx.compose.material3		material3	TimePickerColors	Color	1.5.0
+clockDialSelectedContentColor	property	androidx.compose.material3		material3	TimePickerColors	Color	1.2.1+
+clockDialUnselectedContentColor	property	androidx.compose.material3		material3	TimePickerColors	Color	1.2.1-1.4.0
+close	fun	androidx.compose.material3		material3	DrawerState	Unit	
+collapse	fun	androidx.compose.material3		material3	WideNavigationRailState		1.4.0+
+collapsedContainedSearchBarColor	property	androidx.compose.material3		material3	SearchBarDefaults	Color	1.5.0
+collapsedCoords	property	androidx.compose.material3		material3	SearchBarState	LayoutCoordinates	1.4.0
+collapsedFraction	property	androidx.compose.material3		material3	BottomAppBarState	Float	1.2.1+
+collapsedFraction	property	androidx.compose.material3		material3	TopAppBarState	Float	
+color	property	androidx.compose.material3		material3	DividerDefaults	Color	
+color	property	androidx.compose.material3		material3	DragHandleColors	Color	1.4.0+
+color	property	androidx.compose.material3		material3	RippleConfiguration	Color	1.3.2+
+color	property	androidx.compose.material3		material3	ScrimDefaults	Color	1.5.0
+color	property	androidx.compose.material3		material3	SnackbarDefaults	Color	
+colorScheme	property	androidx.compose.material3		material3	MaterialTheme	ColorScheme	
+colorScheme	property	androidx.compose.material3		material3	Values	ColorScheme	1.5.0
+colors	fun	androidx.compose.material3		material3	CheckboxDefaults		
+colors	fun	androidx.compose.material3		material3	DatePickerDefaults		
+colors	fun	androidx.compose.material3		material3	ElevatedToggleButtonDefaults	ToggleButtonColors	1.5.0
+colors	fun	androidx.compose.material3		material3	FilledTonalToggleButtonDefaults	ToggleButtonColors	1.5.0
+colors	fun	androidx.compose.material3		material3	ListItemDefaults	ListItemColors	
+colors	fun	androidx.compose.material3		material3	NavigationBarItemDefaults	NavigationBarItemColors	
+colors	fun	androidx.compose.material3		material3	NavigationDrawerItemDefaults	NavigationDrawerItemColors	
+colors	fun	androidx.compose.material3		material3	NavigationRailItemDefaults	NavigationRailItemColors	
+colors	fun	androidx.compose.material3		material3	OutlinedTextFieldDefaults		
+colors	fun	androidx.compose.material3		material3	OutlinedToggleButtonDefaults	ToggleButtonColors	1.5.0
+colors	fun	androidx.compose.material3		material3	RadioButtonDefaults	RadioButtonColors	
+colors	fun	androidx.compose.material3		material3	ScrollFieldDefaults	ScrollFieldColors	1.5.0
+colors	fun	androidx.compose.material3		material3	SearchBarDefaults	SearchBarColors	
+colors	fun	androidx.compose.material3		material3	SegmentedButtonDefaults		1.2.1+
+colors	fun	androidx.compose.material3		material3	ShortNavigationBarItemDefaults	NavigationItemColors	1.4.0+
+colors	fun	androidx.compose.material3		material3	SwitchDefaults		
+colors	fun	androidx.compose.material3		material3	TextFieldDefaults		
+colors	fun	androidx.compose.material3		material3	TimeInputDefaults	TimeInputColors	1.5.0
+colors	fun	androidx.compose.material3		material3	TimePickerDefaults		
+colors	fun	androidx.compose.material3		material3	ToggleButtonDefaults	ToggleButtonColors	1.5.0
+colors	fun	androidx.compose.material3		material3	VerticalDragHandleDefaults	DragHandleColors	1.4.0+
+colors	fun	androidx.compose.material3		material3	WideNavigationRailDefaults	WideNavigationRailColors	1.4.0+
+colors	fun	androidx.compose.material3		material3	WideNavigationRailItemDefaults		1.4.0+
+compareAndSet	fun	androidx.compose.material3		material3	InternalAtomicReference	Boolean	1.1.2
+connectedButtonCheckedShape	property	androidx.compose.material3		material3	ButtonGroupDefaults	RoundedCornerShape	1.5.0
+connectedLeadingButtonPressShape	property	androidx.compose.material3		material3	ButtonGroupDefaults	Shape	1.5.0
+connectedLeadingButtonShape	property	androidx.compose.material3		material3	ButtonGroupDefaults	Shape	1.5.0
+connectedLeadingButtonShapes	fun	androidx.compose.material3		material3	ButtonGroupDefaults	ToggleButtonShapes	1.5.0
+connectedMiddleButtonPressShape	property	androidx.compose.material3		material3	ButtonGroupDefaults	Shape	1.5.0
+connectedMiddleButtonShapes	fun	androidx.compose.material3		material3	ButtonGroupDefaults	ToggleButtonShapes	1.5.0
+connectedTrailingButtonPressShape	property	androidx.compose.material3		material3	ButtonGroupDefaults	Shape	1.5.0
+connectedTrailingButtonShape	property	androidx.compose.material3		material3	ButtonGroupDefaults	Shape	1.5.0
+connectedTrailingButtonShapes	fun	androidx.compose.material3		material3	ButtonGroupDefaults	ToggleButtonShapes	1.5.0
+containedColors	fun	androidx.compose.material3		material3	SearchBarDefaults	SearchBarColors	1.5.0
+containedContainerColor	property	androidx.compose.material3		material3	LoadingIndicatorDefaults	Color	1.5.0
+containedIndicatorColor	property	androidx.compose.material3		material3	LoadingIndicatorDefaults	Color	1.5.0
+containerColor	fun	androidx.compose.material3		material3	ListItemColors	Color	1.5.0
+containerColor	fun	androidx.compose.material3		material3	NavigationDrawerItemColors	State	
+containerColor	fun	androidx.compose.material3		material3	TextFieldColors	Color	1.5.0
+containerColor	fun	androidx.compose.material3		material3	ToggleFloatingActionButtonDefaults		1.5.0
+containerColor	property	androidx.compose.material3		material3			1.3.2-1.4.0
+containerColor	property	androidx.compose.material3		material3	AlertDialogDefaults	Color	
+containerColor	property	androidx.compose.material3		material3	BadgeDefaults	Color	
+containerColor	property	androidx.compose.material3		material3	BottomAppBarDefaults	Color	
+containerColor	property	androidx.compose.material3		material3	ButtonColors	Color	1.2.1
+containerColor	property	androidx.compose.material3		material3	CardColors	Color	1.2.1+
+containerColor	property	androidx.compose.material3		material3	ChipColors	Color	1.2.1+
+containerColor	property	androidx.compose.material3		material3	DatePickerColors	Color	1.2.1+
+containerColor	property	androidx.compose.material3		material3	DrawerDefaults	Color	-1.2.1
+containerColor	property	androidx.compose.material3		material3	FloatingActionButtonDefaults	Color	
+containerColor	property	androidx.compose.material3		material3	IconButtonColors	Color	1.2.1+
+containerColor	property	androidx.compose.material3		material3	IconToggleButtonColors	Color	1.2.1+
+containerColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.2.1+
+containerColor	property	androidx.compose.material3		material3	ListItemDefaults	Color	
+containerColor	property	androidx.compose.material3		material3	MenuDefaults	Color	1.5.0
+containerColor	property	androidx.compose.material3		material3	MenuItemColors	Color	1.5.0
+containerColor	property	androidx.compose.material3		material3	NavigationBarDefaults	Color	
+containerColor	property	androidx.compose.material3		material3	RichTooltipColors	Color	
+containerColor	property	androidx.compose.material3		material3	ScrollFieldColors	Color	1.5.0
+containerColor	property	androidx.compose.material3		material3	SearchBarColors	Color	1.1.2,1.2.1,1.4.0,1.5.0
+containerColor	property	androidx.compose.material3		material3	SelectableChipColors	Color	1.5.0
+containerColor	property	androidx.compose.material3		material3	SelectableMenuItemColors	Color	1.5.0
+containerColor	property	androidx.compose.material3		material3	ShortNavigationBarDefaults	Color	1.4.0+
+containerColor	property	androidx.compose.material3		material3	TabRowDefaults	Color	1.1.2
+containerColor	property	androidx.compose.material3		material3	TimeInputColors	Color	1.5.0
+containerColor	property	androidx.compose.material3		material3	TimePickerColors	Color	1.2.1+
+containerColor	property	androidx.compose.material3		material3	TimePickerDialogDefaults	Color	1.5.0
+containerColor	property	androidx.compose.material3		material3	ToggleButtonColors	Color	1.5.0
+containerColor	property	androidx.compose.material3		material3	TopAppBarColors	Color	1.2.1+
+containerColor	property	androidx.compose.material3		material3	WideNavigationRailColors	Color	1.4.0+
+containerColor	property	androidx.compose.material3.pulltorefresh		material3	PullToRefreshDefaults	Color	1.2.1-1.3.2
+containerCornerRadius	fun	androidx.compose.material3		material3	ToggleFloatingActionButtonDefaults		1.5.0
+containerCornerRadiusLarge	fun	androidx.compose.material3		material3	ToggleFloatingActionButtonDefaults		1.5.0
+containerCornerRadiusMedium	fun	androidx.compose.material3		material3	ToggleFloatingActionButtonDefaults		1.5.0
+containerShape	property	androidx.compose.material3		material3	LoadingIndicatorDefaults	Shape	1.5.0
+containerSize	fun	androidx.compose.material3		material3	ToggleFloatingActionButtonDefaults		1.5.0
+containerSizeLarge	fun	androidx.compose.material3		material3	ToggleFloatingActionButtonDefaults		1.5.0
+containerSizeMedium	fun	androidx.compose.material3		material3	ToggleFloatingActionButtonDefaults		1.5.0
+contentColor	fun	androidx.compose.material3		material3	ListItemColors	Color	1.5.0
+contentColor	property	androidx.compose.material3		material3	ButtonColors	Color	1.2.1
+contentColor	property	androidx.compose.material3		material3	CardColors	Color	1.2.1+
+contentColor	property	androidx.compose.material3		material3	IconButtonColors	Color	1.2.1+
+contentColor	property	androidx.compose.material3		material3	IconToggleButtonColors	Color	1.2.1+
+contentColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.5.0
+contentColor	property	androidx.compose.material3		material3	ListItemDefaults	Color	
+contentColor	property	androidx.compose.material3		material3	RichTooltipColors	Color	
+contentColor	property	androidx.compose.material3		material3	ScrollFieldColors	Color	1.5.0
+contentColor	property	androidx.compose.material3		material3	ShortNavigationBarDefaults	Color	1.4.0+
+contentColor	property	androidx.compose.material3		material3	SnackbarDefaults	Color	
+contentColor	property	androidx.compose.material3		material3	TabRowDefaults	Color	1.1.2
+contentColor	property	androidx.compose.material3		material3	ToggleButtonColors	Color	1.5.0
+contentColor	property	androidx.compose.material3		material3	WideNavigationRailColors	Color	1.4.0+
+contentColor	property	androidx.compose.material3.pulltorefresh		material3	PullToRefreshDefaults	Color	1.2.1
+contentColorFor	fun	androidx.compose.material3		material3		Color	
+contentColorFor	fun	androidx.compose.material3	ColorScheme	material3		Color	
+contentOffset	property	androidx.compose.material3		material3	BottomAppBarState	Float	1.2.1+
+contentOffset	property	androidx.compose.material3		material3	FloatingToolbarState	Float	1.5.0
+contentOffset	property	androidx.compose.material3		material3	SearchBarScrollState	Float	1.5.0
+contentOffset	property	androidx.compose.material3		material3	TopAppBarState	Float	
+contentPadding	fun	androidx.compose.material3		material3	InputChipDefaults	PaddingValues	1.5.0
+contentPadding	fun	androidx.compose.material3		material3	OutlinedTextFieldDefaults	PaddingValues	-1.4.0
+contentPaddingFor	fun	androidx.compose.material3		material3	ElevatedToggleButtonDefaults	PaddingValues	1.5.0
+contentPaddingFor	fun	androidx.compose.material3		material3	FilledTonalToggleButtonDefaults	PaddingValues	1.5.0
+contentPaddingFor	fun	androidx.compose.material3		material3	OutlinedToggleButtonDefaults	PaddingValues	1.5.0
+contentPaddingFor	fun	androidx.compose.material3		material3	ToggleButtonDefaults	PaddingValues	1.5.0
+contentPaddingWithLabel	fun	androidx.compose.material3		material3	OutlinedTextFieldDefaults	PaddingValues	1.5.0
+contentPaddingWithLabel	fun	androidx.compose.material3		material3	TextFieldDefaults	PaddingValues	
+contentPaddingWithoutLabel	fun	androidx.compose.material3		material3	OutlinedTextFieldDefaults	PaddingValues	1.5.0
+contentPaddingWithoutLabel	fun	androidx.compose.material3		material3	TextFieldDefaults	PaddingValues	
+contentWindowInsets	property	androidx.compose.material3		material3	ScaffoldDefaults	WindowInsets	
+copy	fun	androidx.compose.material3		material3	ButtonColors		1.2.1
+copy	fun	androidx.compose.material3		material3	CardColors	CardColors	1.2.1+
+copy	fun	androidx.compose.material3		material3	CheckboxColors		1.2.1+
+copy	fun	androidx.compose.material3		material3	ChipColors	ChipColors	1.2.1+
+copy	fun	androidx.compose.material3		material3	ChipShapes	ChipShapes	1.5.0
+copy	fun	androidx.compose.material3		material3	ColorScheme		
+copy	fun	androidx.compose.material3		material3	DatePickerColors		1.2.1+
+copy	fun	androidx.compose.material3		material3	FloatingToolbarColors	FloatingToolbarColors	1.5.0
+copy	fun	androidx.compose.material3		material3	IconButtonColors	IconButtonColors	1.2.1+
+copy	fun	androidx.compose.material3		material3	IconButtonShapes	IconButtonShapes	1.5.0
+copy	fun	androidx.compose.material3		material3	IconToggleButtonColors	IconToggleButtonColors	1.3.2+
+copy	fun	androidx.compose.material3		material3	IconToggleButtonShapes	IconToggleButtonShapes	1.5.0
+copy	fun	androidx.compose.material3		material3	ListItemColors		1.4.0+
+copy	fun	androidx.compose.material3		material3	ListItemShapes	ListItemShapes	1.5.0
+copy	fun	androidx.compose.material3		material3	MenuGroupShapes	MenuGroupShapes	1.5.0
+copy	fun	androidx.compose.material3		material3	MenuItemColors	MenuItemColors	1.2.1,1.5.0
+copy	fun	androidx.compose.material3		material3	MenuItemShapes	MenuItemShapes	1.5.0
+copy	fun	androidx.compose.material3		material3	NavigationBarItemColors	NavigationBarItemColors	1.2.1+
+copy	fun	androidx.compose.material3		material3	NavigationItemColors	NavigationItemColors	1.4.0+
+copy	fun	androidx.compose.material3		material3	NavigationRailItemColors	NavigationRailItemColors	1.2.1+
+copy	fun	androidx.compose.material3		material3	RadioButtonColors	RadioButtonColors	1.2.1+
+copy	fun	androidx.compose.material3		material3	RichTooltipColors	RichTooltipColors	1.2.1+
+copy	fun	androidx.compose.material3		material3	ScrollFieldColors	ScrollFieldColors	1.5.0
+copy	fun	androidx.compose.material3		material3	SearchBarColors	SearchBarColors	1.5.0
+copy	fun	androidx.compose.material3		material3	SegmentedButtonColors		1.2.1+
+copy	fun	androidx.compose.material3		material3	SelectableChipColors		1.2.1+
+copy	fun	androidx.compose.material3		material3	SelectableMenuItemColors		1.5.0
+copy	fun	androidx.compose.material3		material3	Shapes	Shapes	
+copy	fun	androidx.compose.material3		material3	SwitchColors		1.2.1+
+copy	fun	androidx.compose.material3		material3	TextFieldColors		1.2.1+
+copy	fun	androidx.compose.material3		material3	TimeInputColors	TimeInputColors	1.5.0
+copy	fun	androidx.compose.material3		material3	TimePickerColors		1.2.1+
+copy	fun	androidx.compose.material3		material3	TimePickerShapes	TimePickerShapes	1.5.0
+copy	fun	androidx.compose.material3		material3	ToggleButtonColors	ToggleButtonColors	1.5.0
+copy	fun	androidx.compose.material3		material3	ToggleButtonShapes	ToggleButtonShapes	1.5.0
+copy	fun	androidx.compose.material3		material3	TopAppBarColors	TopAppBarColors	1.2.1+
+copy	fun	androidx.compose.material3		material3	Typography		
+copy	fun	androidx.compose.material3		material3	WideNavigationRailColors	WideNavigationRailColors	1.4.0+
+currentItem	property	androidx.compose.material3.carousel		material3	CarouselState	Int	1.4.0+
+currentOffset	property	androidx.compose.material3		material3	DrawerState	Float	1.2.1+
+currentSnackbarData	property	androidx.compose.material3		material3	SnackbarHostState	SnackbarData	
+currentValue	property	androidx.compose.material3		material3	DismissState	DismissValue	1.1.2
+currentValue	property	androidx.compose.material3		material3	DrawerState	DrawerValue	
+currentValue	property	androidx.compose.material3		material3	SearchBarState	SearchBarValue	1.4.0+
+currentValue	property	androidx.compose.material3		material3	SheetState	SheetValue	
+currentValue	property	androidx.compose.material3		material3	SwipeToDismissBoxState	SwipeToDismissBoxValue	1.2.1+
+currentValue	property	androidx.compose.material3		material3	WideNavigationRailState	WideNavigationRailValue	1.4.0+
+currentYearContentColor	property	androidx.compose.material3		material3	DatePickerColors	Color	1.2.1+
+cursorColor	fun	androidx.compose.material3		material3	TextFieldColors	Color	1.5.0
+cursorColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+customItem	fun	androidx.compose.material3		material3	AppBarScope		1.4.0+
+customItem	fun	androidx.compose.material3		material3	ButtonGroupScope	Unit	1.5.0
+darkColorScheme	fun	androidx.compose.material3		material3			
+dateFormatter	fun	androidx.compose.material3		material3	DatePickerDefaults	DatePickerFormatter	1.2.1+
+dateTextFieldColors	property	androidx.compose.material3		material3	DatePickerColors	TextFieldColors	1.2.1+
+dayContentColor	property	androidx.compose.material3		material3	DatePickerColors	Color	1.2.1+
+dayInSelectionRangeContainerColor	property	androidx.compose.material3		material3	DatePickerColors	Color	1.2.1+
+dayInSelectionRangeContentColor	property	androidx.compose.material3		material3	DatePickerColors	Color	1.2.1+
+decorator	fun	androidx.compose.material3		material3	OutlinedTextFieldDefaults		1.4.0+
+decorator	fun	androidx.compose.material3		material3	TextFieldDefaults		1.4.0+
+defaultEffectsSpec	fun	androidx.compose.material3		material3	MotionScheme	FiniteAnimationSpec	1.5.0
+defaultSpatialSpec	fun	androidx.compose.material3		material3	MotionScheme	FiniteAnimationSpec	1.5.0
+delta	property	androidx.compose.material3		material3			1.5.0
+disabledActiveBorderColor	property	androidx.compose.material3		material3	SegmentedButtonColors	Color	1.2.1+
+disabledActiveContainerColor	property	androidx.compose.material3		material3	SegmentedButtonColors	Color	1.2.1+
+disabledActiveContentColor	property	androidx.compose.material3		material3	SegmentedButtonColors	Color	1.2.1+
+disabledBorderColor	property	androidx.compose.material3		material3	CheckboxColors	Color	1.2.1+
+disabledCheckedBorderColor	property	androidx.compose.material3		material3	SwitchColors	Color	1.2.1+
+disabledCheckedBoxColor	property	androidx.compose.material3		material3	CheckboxColors	Color	1.2.1+
+disabledCheckedIconColor	property	androidx.compose.material3		material3	SwitchColors	Color	1.2.1+
+disabledCheckedThumbColor	property	androidx.compose.material3		material3	SwitchColors	Color	1.2.1+
+disabledCheckedTrackColor	property	androidx.compose.material3		material3	SwitchColors	Color	1.2.1+
+disabledCheckmarkColor	property	androidx.compose.material3		material3	CheckboxColors	Color	1.5.0
+disabledContainerColor	property	androidx.compose.material3		material3	ButtonColors	Color	1.2.1
+disabledContainerColor	property	androidx.compose.material3		material3	CardColors	Color	1.2.1+
+disabledContainerColor	property	androidx.compose.material3		material3	ChipColors	Color	1.2.1+
+disabledContainerColor	property	androidx.compose.material3		material3	IconButtonColors	Color	1.2.1+
+disabledContainerColor	property	androidx.compose.material3		material3	IconToggleButtonColors	Color	1.2.1+
+disabledContainerColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.5.0
+disabledContainerColor	property	androidx.compose.material3		material3	MenuItemColors	Color	1.5.0
+disabledContainerColor	property	androidx.compose.material3		material3	ScrollFieldColors	Color	1.5.0
+disabledContainerColor	property	androidx.compose.material3		material3	SelectableChipColors	Color	1.5.0
+disabledContainerColor	property	androidx.compose.material3		material3	SelectableMenuItemColors	Color	1.5.0
+disabledContainerColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+disabledContainerColor	property	androidx.compose.material3		material3	ToggleButtonColors	Color	1.5.0
+disabledContentColor	property	androidx.compose.material3		material3	ButtonColors	Color	1.2.1
+disabledContentColor	property	androidx.compose.material3		material3	CardColors	Color	1.2.1+
+disabledContentColor	property	androidx.compose.material3		material3	IconButtonColors	Color	1.2.1+
+disabledContentColor	property	androidx.compose.material3		material3	IconToggleButtonColors	Color	1.2.1+
+disabledContentColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.5.0
+disabledContentColor	property	androidx.compose.material3		material3	ScrollFieldColors	Color	1.5.0
+disabledContentColor	property	androidx.compose.material3		material3	ToggleButtonColors	Color	1.5.0
+disabledDayContentColor	property	androidx.compose.material3		material3	DatePickerColors	Color	1.2.1+
+disabledElevation	property	androidx.compose.material3		material3	ChipElevation	Dp	1.2.1+
+disabledElevation	property	androidx.compose.material3		material3	SelectableChipElevation	Dp	1.2.1+
+disabledHeadlineColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.2.1-1.4.0
+disabledIconColor	property	androidx.compose.material3		material3	NavigationBarItemColors	Color	1.2.1+
+disabledIconColor	property	androidx.compose.material3		material3	NavigationItemColors	Color	1.4.0+
+disabledIconColor	property	androidx.compose.material3		material3	NavigationRailItemColors	Color	1.2.1+
+disabledInactiveBorderColor	property	androidx.compose.material3		material3	SegmentedButtonColors	Color	1.2.1+
+disabledInactiveContainerColor	property	androidx.compose.material3		material3	SegmentedButtonColors	Color	1.2.1+
+disabledInactiveContentColor	property	androidx.compose.material3		material3	SegmentedButtonColors	Color	1.2.1+
+disabledIndeterminateBorderColor	property	androidx.compose.material3		material3	CheckboxColors	Color	1.2.1+
+disabledIndeterminateBoxColor	property	androidx.compose.material3		material3	CheckboxColors	Color	1.2.1+
+disabledIndicatorColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+disabledLabelColor	property	androidx.compose.material3		material3	ChipColors	Color	1.2.1+
+disabledLabelColor	property	androidx.compose.material3		material3	SelectableChipColors	Color	1.5.0
+disabledLabelColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+disabledLeadingContentColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.5.0
+disabledLeadingIconColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.2.1-1.4.0
+disabledLeadingIconColor	property	androidx.compose.material3		material3	MenuItemColors	Color	1.2.1,1.5.0
+disabledLeadingIconColor	property	androidx.compose.material3		material3	SelectableChipColors	Color	1.5.0
+disabledLeadingIconColor	property	androidx.compose.material3		material3	SelectableMenuItemColors	Color	1.5.0
+disabledLeadingIconColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+disabledLeadingIconContentColor	property	androidx.compose.material3		material3	ChipColors	Color	1.2.1+
+disabledOverlineContentColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.5.0
+disabledPlaceholderColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+disabledPrefixColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+disabledSelectedColor	property	androidx.compose.material3		material3	RadioButtonColors	Color	1.2.1+
+disabledSelectedContainerColor	property	androidx.compose.material3		material3	SelectableChipColors	Color	1.5.0
+disabledSelectedContentColor	property	androidx.compose.material3		material3	ScrollFieldColors	Color	1.5.0
+disabledSelectedDayContainerColor	property	androidx.compose.material3		material3	DatePickerColors	Color	1.2.1+
+disabledSelectedDayContentColor	property	androidx.compose.material3		material3	DatePickerColors	Color	1.2.1+
+disabledSelectedYearContainerColor	property	androidx.compose.material3		material3	DatePickerColors	Color	1.2.1+
+disabledSelectedYearContentColor	property	androidx.compose.material3		material3	DatePickerColors	Color	1.2.1+
+disabledSuffixColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+disabledSupportingContentColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.5.0
+disabledSupportingTextColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+disabledTextColor	property	androidx.compose.material3		material3	MenuItemColors	Color	1.2.1,1.5.0
+disabledTextColor	property	androidx.compose.material3		material3	NavigationBarItemColors	Color	1.2.1+
+disabledTextColor	property	androidx.compose.material3		material3	NavigationItemColors	Color	1.4.0+
+disabledTextColor	property	androidx.compose.material3		material3	NavigationRailItemColors	Color	1.2.1+
+disabledTextColor	property	androidx.compose.material3		material3	SelectableMenuItemColors	Color	1.5.0
+disabledTextColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+disabledTrailingContentColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.5.0
+disabledTrailingContentColor	property	androidx.compose.material3		material3	SelectableMenuItemColors	Color	1.5.0
+disabledTrailingIconColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.2.1-1.4.0
+disabledTrailingIconColor	property	androidx.compose.material3		material3	MenuItemColors	Color	1.2.1,1.5.0
+disabledTrailingIconColor	property	androidx.compose.material3		material3	SelectableChipColors	Color	1.5.0
+disabledTrailingIconColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+disabledTrailingIconContentColor	property	androidx.compose.material3		material3	ChipColors	Color	1.2.1+
+disabledUncheckedBorderColor	property	androidx.compose.material3		material3	CheckboxColors	Color	1.2.1+
+disabledUncheckedBorderColor	property	androidx.compose.material3		material3	SwitchColors	Color	1.2.1+
+disabledUncheckedBoxColor	property	androidx.compose.material3		material3	CheckboxColors	Color	1.2.1+
+disabledUncheckedIconColor	property	androidx.compose.material3		material3	SwitchColors	Color	1.2.1+
+disabledUncheckedThumbColor	property	androidx.compose.material3		material3	SwitchColors	Color	1.2.1+
+disabledUncheckedTrackColor	property	androidx.compose.material3		material3	SwitchColors	Color	1.2.1+
+disabledUnselectedColor	property	androidx.compose.material3		material3	RadioButtonColors	Color	1.2.1+
+disabledYearContentColor	property	androidx.compose.material3		material3	DatePickerColors	Color	1.2.1+
+dismiss	fun	androidx.compose.material3		material3	AppBarMenuState	Unit	1.4.0+
+dismiss	fun	androidx.compose.material3		material3	ButtonGroupMenuState	Unit	1.5.0
+dismiss	fun	androidx.compose.material3		material3	DismissState		1.1.2
+dismiss	fun	androidx.compose.material3		material3	SnackbarData		
+dismiss	fun	androidx.compose.material3		material3	SwipeToDismissBoxState		1.2.1+
+dismiss	fun	androidx.compose.material3		material3	TooltipState		1.3.2+
+dismissActionContentColor	property	androidx.compose.material3		material3	SnackbarDefaults	Color	
+dismissDirection	property	androidx.compose.material3		material3	DismissState	DismissDirection	1.1.2
+dismissDirection	property	androidx.compose.material3		material3	SwipeToDismissBoxState	SwipeToDismissBoxValue	1.2.1+
+displayLarge	property	androidx.compose.material3		material3	Typography	TextStyle	
+displayLargeEmphasized	property	androidx.compose.material3		material3	Typography	TextStyle	1.5.0
+displayMedium	property	androidx.compose.material3		material3	Typography	TextStyle	
+displayMediumEmphasized	property	androidx.compose.material3		material3	Typography	TextStyle	1.5.0
+displayMode	property	androidx.compose.material3		material3	DatePickerState	DisplayMode	1.1.2,1.4.0,1.5.0
+displayMode	property	androidx.compose.material3		material3	DateRangePickerState	DisplayMode	1.1.2,1.4.0,1.5.0
+displaySmall	property	androidx.compose.material3		material3	Typography	TextStyle	
+displaySmallEmphasized	property	androidx.compose.material3		material3	Typography	TextStyle	1.5.0
+displayedMonthMillis	property	androidx.compose.material3		material3	DatePickerState	Long	1.4.0+
+displayedMonthMillis	property	androidx.compose.material3		material3	DateRangePickerState	Long	1.4.0+
+distanceFraction	property	androidx.compose.material3.pulltorefresh		material3	PullToRefreshState	Float	1.4.0+
+dividerColor	property	androidx.compose.material3		material3	DatePickerColors	Color	1.2.1+
+dividerColor	property	androidx.compose.material3		material3	SearchBarColors	Color	1.1.2,1.2.1,1.4.0,1.5.0
+dockedDropdownGapSize	property	androidx.compose.material3		material3	SearchBarDefaults	Dp	1.5.0
+dockedDropdownScrimColor	property	androidx.compose.material3		material3	SearchBarDefaults	Color	1.5.0
+dockedDropdownShape	property	androidx.compose.material3		material3	SearchBarDefaults	Shape	1.5.0
+dockedShape	property	androidx.compose.material3		material3	SearchBarDefaults	Shape	
+draggedColor	property	androidx.compose.material3		material3	DragHandleColors	Color	1.4.0+
+draggedContainerColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.5.0
+draggedContentColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.5.0
+draggedElevation	property	androidx.compose.material3		material3	ChipElevation	Dp	1.2.1+
+draggedElevation	property	androidx.compose.material3		material3	ListItemElevation	Dp	1.5.0
+draggedElevation	property	androidx.compose.material3		material3	SelectableChipElevation	Dp	1.2.1+
+draggedLeadingContentColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.5.0
+draggedOverlineContentColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.5.0
+draggedShape	property	androidx.compose.material3		material3	DragHandleShapes	Shape	1.4.0+
+draggedShape	property	androidx.compose.material3		material3	ListItemShapes	Shape	1.5.0
+draggedSize	property	androidx.compose.material3		material3	DragHandleSizes	DpSize	1.4.0+
+draggedSupportingContentColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.5.0
+draggedTrailingContentColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.5.0
+drawCaret	fun	androidx.compose.material3	Modifier	material3	CaretScope	Modifier	1.2.1
+drawCaret	fun	androidx.compose.material3	Modifier	material3	TooltipScope	Modifier	1.3.2
+drawStopIndicator	fun	androidx.compose.material3		material3	ProgressIndicatorDefaults		1.3.2+
+duration	property	androidx.compose.material3		material3	SnackbarVisuals	SnackbarDuration	
+dynamicDarkColorScheme	fun	androidx.compose.material3		material3		ColorScheme	
+dynamicLightColorScheme	fun	androidx.compose.material3		material3		ColorScheme	
+elevatedAssistChipColors	fun	androidx.compose.material3		material3	AssistChipDefaults	ChipColors	
+elevatedAssistChipElevation	fun	androidx.compose.material3		material3	AssistChipDefaults	ChipElevation	
+elevatedButtonColors	fun	androidx.compose.material3		material3		ButtonColors	1.3.2+
+elevatedButtonColors	fun	androidx.compose.material3		material3	ButtonDefaults	ButtonColors	-1.2.1
+elevatedButtonElevation	fun	androidx.compose.material3		material3		ButtonElevation	1.3.2+
+elevatedButtonElevation	fun	androidx.compose.material3		material3	ButtonDefaults	ButtonElevation	-1.2.1
+elevatedCardColors	fun	androidx.compose.material3		material3	CardDefaults	CardColors	
+elevatedCardElevation	fun	androidx.compose.material3		material3	CardDefaults	CardElevation	
+elevatedFilterChipColors	fun	androidx.compose.material3		material3	FilterChipDefaults		
+elevatedFilterChipElevation	fun	androidx.compose.material3		material3	FilterChipDefaults	SelectableChipElevation	
+elevatedShape	property	androidx.compose.material3		material3		Shape	1.3.2+
+elevatedShape	property	androidx.compose.material3		material3	ButtonDefaults	Shape	-1.2.1
+elevatedShape	property	androidx.compose.material3		material3	CardDefaults	Shape	
+elevatedSuggestionChipColors	fun	androidx.compose.material3		material3	SuggestionChipDefaults	ChipColors	
+elevatedSuggestionChipElevation	fun	androidx.compose.material3		material3	SuggestionChipDefaults	ChipElevation	
+elevation	fun	androidx.compose.material3		material3	ElevatedToggleButtonDefaults	ToggleButtonElevation	1.5.0
+elevation	fun	androidx.compose.material3		material3	FilledTonalToggleButtonDefaults	ToggleButtonElevation	1.5.0
+elevation	fun	androidx.compose.material3		material3	FloatingActionButtonDefaults	FloatingActionButtonElevation	
+elevation	fun	androidx.compose.material3		material3	ListItemDefaults	ListItemElevation	1.5.0
+elevation	fun	androidx.compose.material3		material3	ToggleButtonDefaults	ToggleButtonElevation	1.5.0
+elevation	property	androidx.compose.material3		material3	ChipElevation	Dp	1.2.1+
+elevation	property	androidx.compose.material3		material3	ListItemElevation	Dp	1.5.0
+elevation	property	androidx.compose.material3		material3	SelectableChipElevation	Dp	1.2.1+
+enterAlwaysScrollBehavior	fun	androidx.compose.material3		material3	TopAppBarDefaults	TopAppBarScrollBehavior	
+enterAlwaysSearchBarScrollBehavior	fun	androidx.compose.material3		material3	SearchBarDefaults		1.4.0+
+error	property	androidx.compose.material3		material3	ColorScheme	Color	
+errorContainer	property	androidx.compose.material3		material3	ColorScheme	Color	
+errorContainerColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+errorCursorColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+errorIndicatorColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+errorLabelColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+errorLeadingIconColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+errorPlaceholderColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+errorPrefixColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+errorSuffixColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+errorSupportingTextColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+errorTextColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+errorTrailingIconColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+exitAlwaysScrollBehavior	fun	androidx.compose.material3		material3	BottomAppBarDefaults	BottomAppBarScrollBehavior	1.2.1+
+exitAlwaysScrollBehavior	fun	androidx.compose.material3		material3	FloatingToolbarDefaults	FloatingToolbarScrollBehavior	1.5.0
+exitDirection	property	androidx.compose.material3		material3	FloatingToolbarScrollBehavior	FloatingToolbarExitDirection	1.5.0
+exitUntilCollapsedScrollBehavior	fun	androidx.compose.material3		material3	TopAppBarDefaults	TopAppBarScrollBehavior	
+expand	fun	androidx.compose.material3		material3	SheetState		
+expand	fun	androidx.compose.material3		material3	WideNavigationRailState		1.4.0+
+expandedAlignment	property	androidx.compose.material3		material3	Attached	Horizontal	1.4.0
+expandedAlignment	property	androidx.compose.material3		material3	Cutout	Horizontal	1.5.0
+expandedAlignment	property	androidx.compose.material3		material3	Inside	Horizontal	1.5.0
+exposedDropdownSize	fun	androidx.compose.material3	Modifier	material3	ExposedDropdownMenuBoxScope	Modifier	
+expressive	fun	androidx.compose.material3		material3	MotionScheme	MotionScheme	1.5.0
+expressiveLightColorScheme	fun	androidx.compose.material3		material3		ColorScheme	1.5.0
+extendedFabShape	property	androidx.compose.material3		material3	FloatingActionButtonDefaults	Shape	
+extraExtraLarge	property	androidx.compose.material3		material3	Shapes	CornerBasedShape	1.5.0
+extraLarge	property	androidx.compose.material3		material3	Shapes	CornerBasedShape	
+extraLargeContainerSize	fun	androidx.compose.material3		material3	IconButtonDefaults	DpSize	1.5.0
+extraLargeIconSize	property	androidx.compose.material3		material3	IconButtonDefaults	Dp	1.5.0
+extraLargeIncreased	property	androidx.compose.material3		material3	Shapes	CornerBasedShape	1.5.0
+extraLargePressedShape	property	androidx.compose.material3		material3		Shape	1.5.0
+extraLargePressedShape	property	androidx.compose.material3		material3	IconButtonDefaults	Shape	1.5.0
+extraLargeRoundShape	property	androidx.compose.material3		material3	IconButtonDefaults	Shape	1.5.0
+extraLargeSelectedRoundShape	property	androidx.compose.material3		material3	IconButtonDefaults	Shape	1.5.0
+extraLargeSelectedSquareShape	property	androidx.compose.material3		material3	IconButtonDefaults	Shape	1.5.0
+extraLargeSquareShape	property	androidx.compose.material3		material3	IconButtonDefaults	Shape	1.5.0
+extraSmall	property	androidx.compose.material3		material3	Shapes	CornerBasedShape	
+extraSmallContainerSize	fun	androidx.compose.material3		material3	IconButtonDefaults	DpSize	1.5.0
+extraSmallIconSize	property	androidx.compose.material3		material3	IconButtonDefaults	Dp	1.5.0
+extraSmallPressedShape	property	androidx.compose.material3		material3		Shape	1.5.0
+extraSmallPressedShape	property	androidx.compose.material3		material3	IconButtonDefaults	Shape	1.5.0
+extraSmallRoundShape	property	androidx.compose.material3		material3	IconButtonDefaults	Shape	1.5.0
+extraSmallSelectedRoundShape	property	androidx.compose.material3		material3	IconButtonDefaults	Shape	1.5.0
+extraSmallSelectedSquareShape	property	androidx.compose.material3		material3	IconButtonDefaults	Shape	1.5.0
+extraSmallSquareShape	property	androidx.compose.material3		material3	IconButtonDefaults	Shape	1.5.0
+fabContainerColor	property	androidx.compose.material3		material3	FloatingToolbarColors	Color	1.5.0
+fabContentColor	property	androidx.compose.material3		material3	FloatingToolbarColors	Color	1.5.0
+fastEffectsSpec	fun	androidx.compose.material3		material3	MotionScheme	FiniteAnimationSpec	1.5.0
+fastSpatialSpec	fun	androidx.compose.material3		material3	MotionScheme	FiniteAnimationSpec	1.5.0
+filledIconButtonColors	fun	androidx.compose.material3		material3	IconButtonDefaults	IconButtonColors	
+filledIconToggleButtonColors	fun	androidx.compose.material3		material3	IconButtonDefaults		
+filledShape	property	androidx.compose.material3		material3	IconButtonDefaults	Shape	
+filledTonalButtonColors	fun	androidx.compose.material3		material3		ButtonColors	1.3.2+
+filledTonalButtonColors	fun	androidx.compose.material3		material3	ButtonDefaults	ButtonColors	-1.2.1
+filledTonalButtonElevation	fun	androidx.compose.material3		material3		ButtonElevation	1.3.2+
+filledTonalButtonElevation	fun	androidx.compose.material3		material3	ButtonDefaults	ButtonElevation	-1.2.1
+filledTonalIconButtonColors	fun	androidx.compose.material3		material3	IconButtonDefaults	IconButtonColors	
+filledTonalIconToggleButtonColors	fun	androidx.compose.material3		material3	IconButtonDefaults	IconToggleButtonColors	
+filledTonalShape	property	androidx.compose.material3		material3		Shape	1.3.2+
+filledTonalShape	property	androidx.compose.material3		material3	ButtonDefaults	Shape	-1.2.1
+filterChipBorder	fun	androidx.compose.material3		material3	FilterChipDefaults		
+filterChipColors	fun	androidx.compose.material3		material3	FilterChipDefaults		
+filterChipElevation	fun	androidx.compose.material3		material3	FilterChipDefaults	SelectableChipElevation	
+flingAnimationSpec	property	androidx.compose.material3		material3	BottomAppBarDefaults	DecayAnimationSpec	1.5.0
+flingAnimationSpec	property	androidx.compose.material3		material3	BottomAppBarScrollBehavior	DecayAnimationSpec	1.5.0
+flingAnimationSpec	property	androidx.compose.material3		material3	FloatingToolbarScrollBehavior	DecayAnimationSpec	1.5.0
+flingAnimationSpec	property	androidx.compose.material3		material3	TopAppBarDefaults	DecayAnimationSpec	1.5.0
+flingAnimationSpec	property	androidx.compose.material3		material3	TopAppBarScrollBehavior	DecayAnimationSpec	1.5.0
+floatingScrollBehaviorModifier	property	androidx.compose.material3		material3	FloatingToolbarScrollBehavior	Modifier	1.5.0
+floatingToolbarVerticalNestedScroll	fun	androidx.compose.material3	Modifier	material3	FloatingToolbarDefaults	Modifier	1.5.0
+focus	property	androidx.compose.material3		material3	RippleConfiguration	Focus	1.5.0
+focus	property	androidx.compose.material3		material3	RippleThemeConfiguration	Focus	1.5.0
+focusedContainerColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+focusedElevation	property	androidx.compose.material3		material3	ChipElevation	Dp	1.2.1+
+focusedElevation	property	androidx.compose.material3		material3	SelectableChipElevation	Dp	1.2.1+
+focusedIndicatorColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+focusedLabelColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+focusedLeadingIconColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+focusedPlaceholderColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+focusedPrefixColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+focusedShape	property	androidx.compose.material3		material3	ListItemShapes	Shape	1.5.0
+focusedSuffixColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+focusedSupportingTextColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+focusedTextColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+focusedTrailingIconColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+formatDate	fun	androidx.compose.material3		material3	DatePickerFormatter	String	1.2.1+
+formatMonthYear	fun	androidx.compose.material3		material3	DatePickerFormatter	String	1.2.1+
+formatWithSkeleton	fun	androidx.compose.material3		material3		String	1.2.1
+fullScreenContainedSearchBarColor	property	androidx.compose.material3		material3	SearchBarDefaults	Color	1.5.0
+fullScreenShape	property	androidx.compose.material3		material3	SearchBarDefaults	Shape	
+fullScreenWindowInsets	property	androidx.compose.material3		material3	SearchBarDefaults	WindowInsets	1.4.0+
+get	fun	androidx.compose.material3		material3	InternalAtomicReference		1.1.2
+getAndSet	fun	androidx.compose.material3		material3	InternalAtomicReference		1.1.2
+getDisplayedMonth	fun	androidx.compose.material3	DatePickerState	material3		YearMonth	1.4.0+
+getDisplayedMonth	fun	androidx.compose.material3	DateRangePickerState	material3		YearMonth	1.4.0+
+getSelectedDate	fun	androidx.compose.material3	DatePickerState	material3		LocalDate	1.4.0+
+getSelectedEndDate	fun	androidx.compose.material3	DateRangePickerState	material3		LocalDate	1.4.0+
+getSelectedStartDate	fun	androidx.compose.material3	DateRangePickerState	material3		LocalDate	1.4.0+
+groupShape	fun	androidx.compose.material3		material3	MenuDefaults	MenuGroupShapes	1.5.0
+groupShapes	fun	androidx.compose.material3		material3	MenuDefaults	MenuGroupShapes	1.5.0
+groupStandardContainerColor	property	androidx.compose.material3		material3	MenuDefaults	Color	1.5.0
+groupVibrantContainerColor	property	androidx.compose.material3		material3	MenuDefaults	Color	1.5.0
+hasExpandedState	property	androidx.compose.material3		material3	SheetState	Boolean	
+hasPartiallyExpandedState	property	androidx.compose.material3		material3	SheetState	Boolean	
+headlineColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.2.1-1.4.0
+headlineContentColor	property	androidx.compose.material3		material3	DatePickerColors	Color	1.2.1+
+headlineLarge	property	androidx.compose.material3		material3	Typography	TextStyle	
+headlineLargeEmphasized	property	androidx.compose.material3		material3	Typography	TextStyle	1.5.0
+headlineMedium	property	androidx.compose.material3		material3	Typography	TextStyle	
+headlineMediumEmphasized	property	androidx.compose.material3		material3	Typography	TextStyle	1.5.0
+headlineSmall	property	androidx.compose.material3		material3	Typography	TextStyle	
+headlineSmallEmphasized	property	androidx.compose.material3		material3	Typography	TextStyle	1.5.0
+heightOffset	property	androidx.compose.material3		material3	BottomAppBarState	Float	1.2.1+
+heightOffset	property	androidx.compose.material3		material3	TopAppBarState	Float	
+heightOffsetLimit	property	androidx.compose.material3		material3	BottomAppBarState	Float	1.2.1+
+heightOffsetLimit	property	androidx.compose.material3		material3	TopAppBarState	Float	
+hide	fun	androidx.compose.material3		material3	SheetState		
+horizontalAlignment	property	androidx.compose.material3		material3	FloatingActionButtonMenuScope	Horizontal	1.5.0
+horizontalArrangement	fun	androidx.compose.material3		material3	AssistChipDefaults	Horizontal	1.5.0
+horizontalArrangement	fun	androidx.compose.material3		material3	FilterChipDefaults	Horizontal	1.5.0
+horizontalArrangement	fun	androidx.compose.material3		material3	InputChipDefaults	Horizontal	1.5.0
+horizontalArrangement	fun	androidx.compose.material3		material3	SuggestionChipDefaults	Horizontal	1.5.0
+horizontalEnterTransition	fun	androidx.compose.material3		material3	FloatingToolbarDefaults	EnterTransition	1.5.0
+horizontalExitTransition	fun	androidx.compose.material3		material3	FloatingToolbarDefaults	ExitTransition	1.5.0
+hour	property	androidx.compose.material3		material3	TimePickerState	Int	
+hourInput	property	androidx.compose.material3		material3	TimePickerState	Int	1.5.0
+hoveredElevation	property	androidx.compose.material3		material3	ChipElevation	Dp	1.2.1+
+hoveredElevation	property	androidx.compose.material3		material3	SelectableChipElevation	Dp	1.2.1+
+hoveredShape	property	androidx.compose.material3		material3	ListItemShapes	Shape	1.5.0
+iconButtonColors	fun	androidx.compose.material3		material3	IconButtonDefaults	IconButtonColors	
+iconButtonVibrantColors	fun	androidx.compose.material3		material3	IconButtonDefaults	IconButtonColors	1.4.0+
+iconColor	fun	androidx.compose.material3		material3	NavigationDrawerItemColors	State	
+iconColor	fun	androidx.compose.material3		material3	NavigationItemColors	Color	1.4.0+
+iconColor	fun	androidx.compose.material3		material3	ToggleFloatingActionButtonDefaults		1.5.0
+iconContentColor	property	androidx.compose.material3		material3	AlertDialogDefaults	Color	
+iconPositionFor	fun	androidx.compose.material3		material3	WideNavigationRailItemDefaults	NavigationItemIconPosition	1.4.0+
+iconSize	fun	androidx.compose.material3		material3	ToggleFloatingActionButtonDefaults		1.5.0
+iconSizeLarge	fun	androidx.compose.material3		material3	ToggleFloatingActionButtonDefaults		1.5.0
+iconSizeMedium	fun	androidx.compose.material3		material3	ToggleFloatingActionButtonDefaults		1.5.0
+iconToggleButtonColors	fun	androidx.compose.material3		material3	IconButtonDefaults	IconToggleButtonColors	
+iconToggleButtonVibrantColors	fun	androidx.compose.material3		material3	IconButtonDefaults	IconToggleButtonColors	1.4.0+
+inactiveBorderColor	property	androidx.compose.material3		material3	SegmentedButtonColors	Color	1.2.1+
+inactiveContainerColor	property	androidx.compose.material3		material3	SegmentedButtonColors	Color	1.2.1+
+inactiveContentColor	property	androidx.compose.material3		material3	SegmentedButtonColors	Color	1.2.1+
+inactiveGroupShape	property	androidx.compose.material3		material3	MenuDefaults	Shape	1.5.0
+inactiveShape	property	androidx.compose.material3		material3	MenuGroupShapes	Shape	1.5.0
+indicatorAmplitude	property	androidx.compose.material3		material3	WavyProgressIndicatorDefaults		1.5.0
+indicatorColor	fun	androidx.compose.material3		material3	TextFieldColors	Color	1.5.0
+indicatorColor	property	androidx.compose.material3		material3	LoadingIndicatorDefaults	Color	1.5.0
+indicatorColor	property	androidx.compose.material3		material3	WavyProgressIndicatorDefaults	Color	1.5.0
+indicatorColor	property	androidx.compose.material3.pulltorefresh		material3	PullToRefreshDefaults	Color	1.3.2+
+indicatorContainerColor	property	androidx.compose.material3.pulltorefresh		material3	PullToRefreshDefaults	Color	1.4.0+
+indicatorLine	fun	androidx.compose.material3	Modifier	material3	TextFieldDefaults	Modifier	
+indicatorPadding	fun	androidx.compose.material3		material3	WideNavigationRailItemDefaults	PaddingValues	1.5.0
+indicatorShape	property	androidx.compose.material3.pulltorefresh		material3	PullToRefreshDefaults	Shape	1.4.0+
+innerStrokeColor	property	androidx.compose.material3		material3	InsetRing	Color	1.5.0
+innerStrokeInset	property	androidx.compose.material3		material3	InsetRing	Dp	1.5.0
+innerStrokeWidth	property	androidx.compose.material3		material3	InsetRing	Dp	1.5.0
+inputChipBorder	fun	androidx.compose.material3		material3	InputChipDefaults		
+inputChipColors	fun	androidx.compose.material3		material3	InputChipDefaults		
+inputChipElevation	fun	androidx.compose.material3		material3	InputChipDefaults	SelectableChipElevation	
+inputFieldColors	fun	androidx.compose.material3		material3	SearchBarDefaults		
+inputFieldColors	property	androidx.compose.material3		material3	SearchBarColors	TextFieldColors	1.1.2,1.2.1,1.4.0,1.5.0
+inputFieldShape	property	androidx.compose.material3		material3	SearchBarDefaults	Shape	
+inverseOnSurface	property	androidx.compose.material3		material3	ColorScheme	Color	
+inversePrimary	property	androidx.compose.material3		material3	ColorScheme	Color	
+inverseSurface	property	androidx.compose.material3		material3	ColorScheme	Color	
+is24hour	property	androidx.compose.material3		material3	TimePickerState	Boolean	
+isAfternoon	property	androidx.compose.material3		material3	TimePickerState	Boolean	1.3.2
+isAlwaysMinimized	property	androidx.compose.material3		material3	Cutout	Boolean	1.5.0
+isAlwaysMinimized	property	androidx.compose.material3		material3	Inside	Boolean	1.5.0
+isAnchoredDraggableComponentsInvalidationFixEnabled	property	androidx.compose.material3		material3	ComposeMaterial3Flags	Boolean	1.5.0
+isAnchoredDraggableComponentsStrictOffsetCheckEnabled	property	androidx.compose.material3		material3	ComposeMaterial3Flags	Boolean	1.5.0
+isAnimating	property	androidx.compose.material3		material3	SearchBarState	Boolean	1.4.0+
+isAnimating	property	androidx.compose.material3		material3	WideNavigationRailState	Boolean	1.4.0+
+isAnimating	property	androidx.compose.material3.pulltorefresh		material3	PullToRefreshState	Boolean	1.4.0+
+isAnimationRunning	property	androidx.compose.material3		material3	DrawerState	Boolean	
+isAnimationRunning	property	androidx.compose.material3		material3	SheetState	Boolean	1.4.0+
+isBottomSheetPartiallyExpandedDeterministicEnabled	property	androidx.compose.material3		material3	ComposeMaterial3Flags	Boolean	1.5.0
+isCheckboxStylingFixEnabled	property	androidx.compose.material3		material3	ComposeMaterial3Flags	Boolean	1.5.0
+isClosed	property	androidx.compose.material3		material3	DrawerState	Boolean	
+isDismissed	fun	androidx.compose.material3		material3	DismissState	Boolean	1.1.2
+isExpanded	property	androidx.compose.material3		material3	AppBarMenuState		1.4.0
+isExpressiveListItemHeightBasedOnTextLinesFixEnabled	property	androidx.compose.material3		material3	ComposeMaterial3Flags	Boolean	1.5.0
+isFocusable	property	androidx.compose.material3		material3	ModalBottomSheetProperties	Boolean	1.2.1
+isHourInputValid	property	androidx.compose.material3	TimePickerState	material3		Boolean	1.5.0
+isInputValid	property	androidx.compose.material3	TimePickerState	material3		Boolean	1.5.0
+isMinuteInputValid	property	androidx.compose.material3	TimePickerState	material3		Boolean	1.5.0
+isModalBottomSheetStateRestorationFixEnabled	property	androidx.compose.material3		material3	ComposeMaterial3Flags	Boolean	1.5.0
+isOpen	property	androidx.compose.material3		material3	DrawerState	Boolean	
+isPersistent	property	androidx.compose.material3		material3	TooltipState	Boolean	1.3.2+
+isPinned	property	androidx.compose.material3		material3	BottomAppBarScrollBehavior	Boolean	1.5.0
+isPinned	property	androidx.compose.material3		material3	TopAppBarScrollBehavior	Boolean	1.5.0
+isPm	property	androidx.compose.material3	TimePickerState	material3		Boolean	1.4.0+
+isPrecisionPointerComponentSizingEnabled	property	androidx.compose.material3		material3	ComposeMaterial3Flags	Boolean	1.5.0
+isScrollInProgress	property	androidx.compose.material3		material3	ScrollFieldState	Boolean	1.5.0
+isSelectableDate	fun	androidx.compose.material3		material3	SelectableDates	Boolean	1.4.0+
+isSelectableYear	fun	androidx.compose.material3		material3	SelectableDates	Boolean	1.4.0+
+isShowing	property	androidx.compose.material3		material3	AppBarMenuState	Boolean	1.5.0
+isShowing	property	androidx.compose.material3		material3	ButtonGroupMenuState	Boolean	1.5.0
+isSnackbarStylingFixEnabled	property	androidx.compose.material3		material3	ComposeMaterial3Flags	Boolean	1.5.0
+isUpdatedTimepickerToggleEnabled	property	androidx.compose.material3		material3	ComposeMaterial3Flags	Boolean	1.5.0
+isVisible	property	androidx.compose.material3		material3	SheetState	Boolean	
+isVisible	property	androidx.compose.material3		material3	TooltipState	Boolean	1.3.2+
+itemColors	fun	androidx.compose.material3		material3		MenuItemColors	1.3.2-1.4.0
+itemColors	fun	androidx.compose.material3		material3	MenuDefaults	MenuItemColors	1.1.2,1.2.1,1.5.0
+itemCount	property	androidx.compose.material3		material3	ScrollFieldState	Int	1.5.0
+itemCountState	property	androidx.compose.material3.carousel		material3	CarouselState		1.3.2
+itemShape	fun	androidx.compose.material3		material3	MenuDefaults	MenuItemShapes	1.5.0
+itemShape	fun	androidx.compose.material3		material3	SegmentedButtonDefaults	Shape	1.2.1+
+itemShapes	fun	androidx.compose.material3		material3	MenuDefaults	MenuItemShapes	1.5.0
+itemVibrantColors	fun	androidx.compose.material3		material3	MenuDefaults	MenuItemColors	1.5.0
+labelColor	fun	androidx.compose.material3		material3	TextFieldColors	Color	1.5.0
+labelColor	property	androidx.compose.material3		material3	ChipColors	Color	1.2.1+
+labelColor	property	androidx.compose.material3		material3	SelectableChipColors	Color	1.5.0
+labelLarge	property	androidx.compose.material3		material3	Typography	TextStyle	
+labelLargeEmphasized	property	androidx.compose.material3		material3	Typography	TextStyle	1.5.0
+labelMedium	property	androidx.compose.material3		material3	Typography	TextStyle	
+labelMediumEmphasized	property	androidx.compose.material3		material3	Typography	TextStyle	1.5.0
+labelMinimizedProgress	property	androidx.compose.material3		material3	TextFieldLabelScope	Float	1.4.0+
+labelSmall	property	androidx.compose.material3		material3	Typography	TextStyle	
+labelSmallEmphasized	property	androidx.compose.material3		material3	Typography	TextStyle	1.5.0
+large	property	androidx.compose.material3		material3	Shapes	CornerBasedShape	
+largeContainerSize	fun	androidx.compose.material3		material3	IconButtonDefaults	DpSize	1.5.0
+largeExtendedFabShape	property	androidx.compose.material3		material3	FloatingActionButtonDefaults	Shape	1.5.0
+largeIconSize	property	androidx.compose.material3		material3	IconButtonDefaults	Dp	1.5.0
+largeIncreased	property	androidx.compose.material3		material3	Shapes	CornerBasedShape	1.5.0
+largePressedShape	property	androidx.compose.material3		material3		Shape	1.5.0
+largePressedShape	property	androidx.compose.material3		material3	IconButtonDefaults	Shape	1.5.0
+largeRoundShape	property	androidx.compose.material3		material3	IconButtonDefaults	Shape	1.5.0
+largeSelectedRoundShape	property	androidx.compose.material3		material3	IconButtonDefaults	Shape	1.5.0
+largeSelectedSquareShape	property	androidx.compose.material3		material3	IconButtonDefaults	Shape	1.5.0
+largeShape	property	androidx.compose.material3		material3	FloatingActionButtonDefaults	Shape	
+largeSquareShape	property	androidx.compose.material3		material3	IconButtonDefaults	Shape	1.5.0
+largeTopAppBarColors	fun	androidx.compose.material3		material3	TopAppBarDefaults	TopAppBarColors	-1.3.2
+layoutDirection	property	androidx.compose.material3		material3	MenuPositionScope	LayoutDirection	1.5.0
+layoutType	fun	androidx.compose.material3		material3	TimePickerDefaults	TimePickerLayoutType	
+leadingButtonContentPaddingFor	fun	androidx.compose.material3		material3	SplitButtonDefaults	PaddingValues	1.5.0
+leadingButtonIconSizeFor	fun	androidx.compose.material3		material3	SplitButtonDefaults	Dp	1.5.0
+leadingButtonShapesFor	fun	androidx.compose.material3		material3	SplitButtonDefaults	SplitButtonShapes	1.5.0
+leadingContentColor	fun	androidx.compose.material3		material3	ListItemColors	Color	1.5.0
+leadingContentColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.5.0
+leadingGroupShape	property	androidx.compose.material3		material3	MenuDefaults	Shape	1.5.0
+leadingIconColor	fun	androidx.compose.material3		material3	TextFieldColors	Color	1.5.0
+leadingIconColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.2.1-1.4.0
+leadingIconColor	property	androidx.compose.material3		material3	MenuItemColors	Color	1.2.1,1.5.0
+leadingIconColor	property	androidx.compose.material3		material3	SelectableChipColors	Color	1.5.0
+leadingIconColor	property	androidx.compose.material3		material3	SelectableMenuItemColors	Color	1.5.0
+leadingIconContentColor	property	androidx.compose.material3		material3	ChipColors	Color	1.2.1+
+leadingItemShape	property	androidx.compose.material3		material3	MenuDefaults	Shape	1.5.0
+lightColorScheme	fun	androidx.compose.material3		material3			
+linearColor	property	androidx.compose.material3		material3	ProgressIndicatorDefaults	Color	
+linearIndicatorStroke	property	androidx.compose.material3		material3	WavyProgressIndicatorDefaults	Stroke	1.5.0
+linearTrackColor	property	androidx.compose.material3		material3	ProgressIndicatorDefaults	Color	
+linearTrackStroke	property	androidx.compose.material3		material3	WavyProgressIndicatorDefaults	Stroke	1.5.0
+loadingIndicatorColor	property	androidx.compose.material3.pulltorefresh		material3	PullToRefreshDefaults	Color	1.5.0
+loadingIndicatorContainerColor	property	androidx.compose.material3.pulltorefresh		material3	PullToRefreshDefaults	Color	1.5.0
+locale	property	androidx.compose.material3		material3	DatePickerState	CalendarLocale	1.4.0+
+locale	property	androidx.compose.material3		material3	DateRangePickerState	CalendarLocale	1.4.0+
+loweredElevation	fun	androidx.compose.material3		material3	FloatingActionButtonDefaults	FloatingActionButtonElevation	
+maskBorder	fun	androidx.compose.material3.carousel	Modifier	material3	CarouselItemScope	Modifier	1.3.2+
+maskClip	fun	androidx.compose.material3.carousel	Modifier	material3	CarouselItemScope	Modifier	1.3.2+
+maskEnd	property	androidx.compose.material3.carousel		material3	CarouselParallaxScrollEffectItemInfo	Float	1.5.0
+maskProgress	property	androidx.compose.material3.carousel		material3	CarouselParallaxScrollEffectItemInfo	Float	1.5.0
+maskRect	property	androidx.compose.material3.carousel		material3	CarouselItemDrawInfo	Rect	1.4.0+
+maskRect	property	androidx.compose.material3.carousel		material3	CarouselItemInfo	Rect	1.3.2
+maskStart	property	androidx.compose.material3.carousel		material3	CarouselParallaxScrollEffectItemInfo	Float	1.5.0
+maxSize	property	androidx.compose.material3.carousel		material3	CarouselItemDrawInfo	Float	1.4.0+
+maxSize	property	androidx.compose.material3.carousel		material3	CarouselItemInfo	Float	1.3.2
+medium	property	androidx.compose.material3		material3	Shapes	CornerBasedShape	
+mediumContainerSize	fun	androidx.compose.material3		material3	IconButtonDefaults	DpSize	1.5.0
+mediumExtendedFabShape	property	androidx.compose.material3		material3	FloatingActionButtonDefaults	Shape	1.5.0
+mediumIconSize	property	androidx.compose.material3		material3	IconButtonDefaults	Dp	1.5.0
+mediumPressedShape	property	androidx.compose.material3		material3		Shape	1.5.0
+mediumPressedShape	property	androidx.compose.material3		material3	IconButtonDefaults	Shape	1.5.0
+mediumRoundShape	property	androidx.compose.material3		material3	IconButtonDefaults	Shape	1.5.0
+mediumSelectedRoundShape	property	androidx.compose.material3		material3	IconButtonDefaults	Shape	1.5.0
+mediumSelectedSquareShape	property	androidx.compose.material3		material3	IconButtonDefaults	Shape	1.5.0
+mediumShape	property	androidx.compose.material3		material3	FloatingActionButtonDefaults	Shape	1.5.0
+mediumSquareShape	property	androidx.compose.material3		material3	IconButtonDefaults	Shape	1.5.0
+mediumTopAppBarColors	fun	androidx.compose.material3		material3	TopAppBarDefaults	TopAppBarColors	-1.3.2
+menuAnchor	fun	androidx.compose.material3	Modifier	material3	ExposedDropdownMenuBoxScope	Modifier	
+menuSize	property	androidx.compose.material3		material3	MenuPositionScope	IntSize	1.5.0
+message	property	androidx.compose.material3		material3	SnackbarVisuals	String	
+middleGroupShape	property	androidx.compose.material3		material3	MenuDefaults	Shape	1.5.0
+middleItemShape	property	androidx.compose.material3		material3	MenuDefaults	Shape	1.5.0
+minSize	property	androidx.compose.material3.carousel		material3	CarouselItemDrawInfo	Float	1.4.0+
+minSize	property	androidx.compose.material3.carousel		material3	CarouselItemInfo	Float	1.3.2
+minimizedAlignment	property	androidx.compose.material3		material3	Attached	Horizontal	1.4.0
+minimizedAlignment	property	androidx.compose.material3		material3	Cutout	Horizontal	1.5.0
+minimizedAlignment	property	androidx.compose.material3		material3	Inside	Horizontal	1.5.0
+minimumInteractiveComponentSize	fun	androidx.compose.material3	Modifier	material3		Modifier	
+minute	property	androidx.compose.material3		material3	TimePickerState	Int	
+minuteInput	property	androidx.compose.material3		material3	TimePickerState	Int	1.5.0
+modalCollapsedShape	property	androidx.compose.material3		material3	WideNavigationRailDefaults	Shape	1.4.0+
+modalContainerColor	property	androidx.compose.material3		material3	DrawerDefaults	Color	1.3.2+
+modalContainerColor	property	androidx.compose.material3		material3	WideNavigationRailColors	Color	1.4.0+
+modalContentColor	property	androidx.compose.material3		material3	WideNavigationRailColors	Color	1.4.0+
+modalExpandedShape	property	androidx.compose.material3		material3	WideNavigationRailDefaults	Shape	1.4.0+
+modalScrimColor	property	androidx.compose.material3		material3	WideNavigationRailColors	Color	1.4.0+
+motionScheme	property	androidx.compose.material3		material3	MaterialTheme	MotionScheme	1.5.0
+motionScheme	property	androidx.compose.material3		material3	Values	MotionScheme	1.5.0
+multiBrowseFlingBehavior	fun	androidx.compose.material3.carousel		material3	CarouselDefaults	TargetedFlingBehavior	1.3.2+
+navigationContentColor	property	androidx.compose.material3		material3	DatePickerColors	Color	1.2.1+
+navigationIconContentColor	property	androidx.compose.material3		material3	TopAppBarColors	Color	1.2.1+
+nestedScrollConnection	property	androidx.compose.material3		material3	BottomAppBarScrollBehavior	NestedScrollConnection	1.5.0
+nestedScrollConnection	property	androidx.compose.material3		material3	SearchBarScrollBehavior	NestedScrollConnection	1.5.0
+nestedScrollConnection	property	androidx.compose.material3		material3	TopAppBarScrollBehavior	NestedScrollConnection	1.5.0
+noSnapFlingBehavior	fun	androidx.compose.material3.carousel		material3	CarouselDefaults	TargetedFlingBehavior	1.3.2+
+nonInteractiveScrollbar	fun	androidx.compose.material3	Modifier	material3			1.5.0
+obtainAnchorBounds	fun	androidx.compose.material3		material3	TooltipScope	LayoutCoordinates	1.5.0
+obtainAnchorBounds	fun	androidx.compose.material3	MeasureScope	material3	TooltipScope	LayoutCoordinates	1.4.0
+obtainPositionProvider	fun	androidx.compose.material3		material3	TooltipScope	PopupPositionProvider	1.4.0+
+offset	property	androidx.compose.material3		material3	DrawerState	State	1.1.2
+offset	property	androidx.compose.material3		material3	FloatingToolbarState	Float	1.5.0
+offsetLimit	property	androidx.compose.material3		material3	FloatingToolbarState	Float	1.5.0
+onBackground	property	androidx.compose.material3		material3	ColorScheme	Color	
+onDispose	fun	androidx.compose.material3		material3	TooltipState		1.3.2+
+onError	property	androidx.compose.material3		material3	ColorScheme	Color	
+onErrorContainer	property	androidx.compose.material3		material3	ColorScheme	Color	
+onPrimary	property	androidx.compose.material3		material3	ColorScheme	Color	
+onPrimaryContainer	property	androidx.compose.material3		material3	ColorScheme	Color	
+onPrimaryFixed	property	androidx.compose.material3		material3	ColorScheme	Color	1.4.0+
+onPrimaryFixedVariant	property	androidx.compose.material3		material3	ColorScheme	Color	1.4.0+
+onSecondary	property	androidx.compose.material3		material3	ColorScheme	Color	
+onSecondaryContainer	property	androidx.compose.material3		material3	ColorScheme	Color	
+onSecondaryFixed	property	androidx.compose.material3		material3	ColorScheme	Color	1.4.0+
+onSecondaryFixedVariant	property	androidx.compose.material3		material3	ColorScheme	Color	1.4.0+
+onSurface	property	androidx.compose.material3		material3	ColorScheme	Color	
+onSurfaceVariant	property	androidx.compose.material3		material3	ColorScheme	Color	
+onTertiary	property	androidx.compose.material3		material3	ColorScheme	Color	
+onTertiaryContainer	property	androidx.compose.material3		material3	ColorScheme	Color	
+onTertiaryFixed	property	androidx.compose.material3		material3	ColorScheme	Color	1.4.0+
+onTertiaryFixedVariant	property	androidx.compose.material3		material3	ColorScheme	Color	1.4.0+
+open	fun	androidx.compose.material3		material3	DrawerState	Unit	
+orientation	property	androidx.compose.material3.carousel		material3	CarouselParallaxScrollEffectState	Orientation	1.5.0
+outerStrokeColor	property	androidx.compose.material3		material3	InsetRing	Color	1.5.0
+outerStrokeInset	property	androidx.compose.material3		material3	InsetRing	Dp	1.5.0
+outerStrokeWidth	property	androidx.compose.material3		material3	InsetRing	Dp	1.5.0
+outline	property	androidx.compose.material3		material3	ColorScheme	Color	
+outlineVariant	property	androidx.compose.material3		material3	ColorScheme	Color	
+outlinedButtonBorder	property	androidx.compose.material3		material3		BorderStroke	1.3.2+
+outlinedButtonBorder	property	androidx.compose.material3		material3	ButtonDefaults	BorderStroke	-1.2.1
+outlinedButtonColors	fun	androidx.compose.material3		material3		ButtonColors	1.3.2+
+outlinedButtonColors	fun	androidx.compose.material3		material3	ButtonDefaults	ButtonColors	-1.2.1
+outlinedCardBorder	fun	androidx.compose.material3		material3	CardDefaults	BorderStroke	
+outlinedCardColors	fun	androidx.compose.material3		material3	CardDefaults	CardColors	
+outlinedCardElevation	fun	androidx.compose.material3		material3	CardDefaults	CardElevation	
+outlinedIconButtonBorder	fun	androidx.compose.material3		material3	IconButtonDefaults	BorderStroke	
+outlinedIconButtonColors	fun	androidx.compose.material3		material3	IconButtonDefaults	IconButtonColors	
+outlinedIconButtonVibrantBorder	fun	androidx.compose.material3		material3	IconButtonDefaults	BorderStroke	1.4.0+
+outlinedIconButtonVibrantColors	fun	androidx.compose.material3		material3	IconButtonDefaults	IconButtonColors	1.4.0+
+outlinedIconToggleButtonBorder	fun	androidx.compose.material3		material3	IconButtonDefaults	BorderStroke	
+outlinedIconToggleButtonColors	fun	androidx.compose.material3		material3	IconButtonDefaults	IconToggleButtonColors	
+outlinedIconToggleButtonVibrantBorder	fun	androidx.compose.material3		material3	IconButtonDefaults	BorderStroke	1.4.0+
+outlinedIconToggleButtonVibrantColors	fun	androidx.compose.material3		material3	IconButtonDefaults	IconToggleButtonColors	1.4.0+
+outlinedShape	property	androidx.compose.material3		material3		Shape	1.3.2+
+outlinedShape	property	androidx.compose.material3		material3	ButtonDefaults	Shape	-1.2.1
+outlinedShape	property	androidx.compose.material3		material3	CardDefaults	Shape	
+outlinedShape	property	androidx.compose.material3		material3	IconButtonDefaults	Shape	
+outlinedTextFieldColors	fun	androidx.compose.material3		material3	ExposedDropdownMenuDefaults		
+outlinedTextFieldColors	fun	androidx.compose.material3		material3	TextFieldDefaults		-1.2.1
+overlappedFraction	property	androidx.compose.material3		material3	TopAppBarState	Float	
+overlineColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.2.1-1.4.0
+overlineContentColor	fun	androidx.compose.material3		material3	ListItemColors	Color	1.5.0
+overlineContentColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.5.0
+pagerState	property	androidx.compose.material3		material3	ScrollFieldState	PagerState	1.5.0
+parallax	property	androidx.compose.material3.carousel		material3	CarouselParallaxScrollEffectItemInfo	Float	1.5.0
+partialExpand	fun	androidx.compose.material3		material3	SheetState		
+performAction	fun	androidx.compose.material3		material3	SnackbarData		
+periodSelectorBorderColor	property	androidx.compose.material3		material3	TimeInputColors	Color	1.5.0
+periodSelectorBorderColor	property	androidx.compose.material3		material3	TimePickerColors	Color	1.2.1+
+periodSelectorContainerColor	property	androidx.compose.material3		material3	TimeInputColors	Color	1.5.0
+periodSelectorContainerColor	property	androidx.compose.material3		material3	TimePickerColors	Color	1.5.0
+periodSelectorContentColor	property	androidx.compose.material3		material3	TimeInputColors	Color	1.5.0
+periodSelectorContentColor	property	androidx.compose.material3		material3	TimePickerColors	Color	1.5.0
+periodSelectorSelectedContainerColor	property	androidx.compose.material3		material3	TimeInputColors	Color	1.5.0
+periodSelectorSelectedContainerColor	property	androidx.compose.material3		material3	TimePickerColors	Color	1.2.1+
+periodSelectorSelectedContentColor	property	androidx.compose.material3		material3	TimeInputColors	Color	1.5.0
+periodSelectorSelectedContentColor	property	androidx.compose.material3		material3	TimePickerColors	Color	1.2.1+
+periodSelectorShape	property	androidx.compose.material3		material3	TimePickerShapes	Shape	1.5.0
+periodSelectorUnselectedContainerColor	property	androidx.compose.material3		material3	TimePickerColors	Color	1.2.1-1.4.0
+periodSelectorUnselectedContentColor	property	androidx.compose.material3		material3	TimePickerColors	Color	1.2.1-1.4.0
+pinnedScrollBehavior	fun	androidx.compose.material3		material3	TopAppBarDefaults	TopAppBarScrollBehavior	
+placeholderColor	fun	androidx.compose.material3		material3	TextFieldColors	Color	1.5.0
+plainTooltipContainerColor	property	androidx.compose.material3		material3	TooltipDefaults	Color	
+plainTooltipContainerShape	property	androidx.compose.material3		material3	TooltipDefaults	Shape	
+plainTooltipContentColor	property	androidx.compose.material3		material3	TooltipDefaults	Color	
+plainTooltipMaxWidth	property	androidx.compose.material3		material3	TooltipDefaults	Dp	1.4.0+
+positionalThreshold	property	androidx.compose.material3		material3	SwipeToDismissBoxDefaults		1.2.1+
+prefixColor	fun	androidx.compose.material3		material3	TextFieldColors	Color	1.5.0
+pressedColor	property	androidx.compose.material3		material3	DragHandleColors	Color	1.4.0+
+pressedElevation	property	androidx.compose.material3		material3	ChipElevation	Dp	1.2.1+
+pressedElevation	property	androidx.compose.material3		material3	SelectableChipElevation	Dp	1.2.1+
+pressedShape	property	androidx.compose.material3		material3		Shape	1.5.0
+pressedShape	property	androidx.compose.material3		material3	ChipShapes	Shape	1.5.0
+pressedShape	property	androidx.compose.material3		material3	DragHandleShapes	Shape	1.4.0+
+pressedShape	property	androidx.compose.material3		material3	ElevatedToggleButtonDefaults	Shape	1.5.0
+pressedShape	property	androidx.compose.material3		material3	FilledTonalToggleButtonDefaults	Shape	1.5.0
+pressedShape	property	androidx.compose.material3		material3	IconButtonShapes	Shape	1.5.0
+pressedShape	property	androidx.compose.material3		material3	IconToggleButtonShapes	Shape	1.5.0
+pressedShape	property	androidx.compose.material3		material3	ListItemShapes	Shape	1.5.0
+pressedShape	property	androidx.compose.material3		material3	OutlinedToggleButtonDefaults	Shape	1.5.0
+pressedShape	property	androidx.compose.material3		material3	SplitButtonShapes	Shape	1.5.0
+pressedShape	property	androidx.compose.material3		material3	ToggleButtonDefaults	Shape	1.5.0
+pressedShape	property	androidx.compose.material3		material3	ToggleButtonShapes	Shape	1.5.0
+pressedSize	property	androidx.compose.material3		material3	DragHandleSizes	DpSize	1.4.0+
+primary	property	androidx.compose.material3		material3	ColorScheme	Color	
+primaryContainer	property	androidx.compose.material3		material3	ColorScheme	Color	
+primaryContainerColor	property	androidx.compose.material3		material3	TabRowDefaults	Color	1.2.1+
+primaryContentColor	property	androidx.compose.material3		material3	TabRowDefaults	Color	1.2.1+
+primaryFixed	property	androidx.compose.material3		material3	ColorScheme	Color	1.4.0+
+primaryFixedDim	property	androidx.compose.material3		material3	ColorScheme	Color	1.4.0+
+progress	property	androidx.compose.material3		material3	DismissState	Float	1.1.2
+progress	property	androidx.compose.material3		material3	SearchBarState	Float	1.4.0+
+progress	property	androidx.compose.material3		material3	SwipeToDismissBoxState	Float	1.2.1+
+properties	fun	androidx.compose.material3		material3	ModalBottomSheetDefaults		1.2.1
+properties	property	androidx.compose.material3		material3	ModalBottomSheetDefaults	ModalBottomSheetProperties	1.5.0
+pullToRefresh	fun	androidx.compose.material3.pulltorefresh	Modifier	material3		Modifier	1.3.2+
+pullToRefreshIndicator	fun	androidx.compose.material3.pulltorefresh	Modifier	material3		Modifier	1.3.2
+rememberBottomAppBarState	fun	androidx.compose.material3		material3		BottomAppBarState	1.2.1+
+rememberBottomSheetScaffoldState	fun	androidx.compose.material3		material3		BottomSheetScaffoldState	
+rememberCarouselState	fun	androidx.compose.material3.carousel		material3		CarouselState	1.3.2+
+rememberContainedSearchBarState	fun	androidx.compose.material3		material3		SearchBarState	1.5.0
+rememberDatePickerState	fun	androidx.compose.material3		material3		DatePickerState	
+rememberDateRangePickerState	fun	androidx.compose.material3		material3		DateRangePickerState	
+rememberDismissState	fun	androidx.compose.material3		material3		DismissState	1.1.2
+rememberDrawerState	fun	androidx.compose.material3		material3		DrawerState	
+rememberDropdownMenuPopupPositionProvider	fun	androidx.compose.material3		material3	MenuDefaults	DropdownMenuPopupPositionProvider	1.5.0
+rememberFloatingToolbarState	fun	androidx.compose.material3		material3		FloatingToolbarState	1.5.0
+rememberMaskShape	fun	androidx.compose.material3.carousel		material3	CarouselItemScope	GenericShape	1.3.2+
+rememberModalBottomSheetState	fun	androidx.compose.material3		material3			-1.4.0
+rememberPlainTooltipPositionProvider	fun	androidx.compose.material3		material3	TooltipDefaults	PopupPositionProvider	1.2.1-1.3.2
+rememberPullToRefreshState	fun	androidx.compose.material3.pulltorefresh		material3		PullToRefreshState	1.2.1+
+rememberRichTooltipPositionProvider	fun	androidx.compose.material3		material3	TooltipDefaults	PopupPositionProvider	1.2.1-1.3.2
+rememberScrollFieldState	fun	androidx.compose.material3		material3		ScrollFieldState	1.5.0
+rememberSearchBarScrollState	fun	androidx.compose.material3		material3		SearchBarScrollState	1.5.0
+rememberSearchBarState	fun	androidx.compose.material3		material3		SearchBarState	1.4.0+
+rememberSearchBarWithGapState	fun	androidx.compose.material3		material3		SearchBarState	1.5.0
+rememberStandardBottomSheetState	fun	androidx.compose.material3		material3			-1.4.0
+rememberSwipeToDismissBoxState	fun	androidx.compose.material3		material3		SwipeToDismissBoxState	1.2.1+
+rememberTimePickerState	fun	androidx.compose.material3		material3		TimePickerState	
+rememberTooltipPositionProvider	fun	androidx.compose.material3		material3	TooltipDefaults	PopupPositionProvider	1.4.0+
+rememberTooltipState	fun	androidx.compose.material3		material3		TooltipState	1.2.1+
+rememberTopAppBarState	fun	androidx.compose.material3		material3		TopAppBarState	
+rememberWideNavigationRailState	fun	androidx.compose.material3		material3		WideNavigationRailState	1.4.0+
+requireOffset	fun	androidx.compose.material3		material3	DismissState	Float	1.1.2
+requireOffset	fun	androidx.compose.material3		material3	SheetState	Float	
+requireOffset	fun	androidx.compose.material3		material3	SwipeToDismissBoxState	Float	1.2.1+
+reset	fun	androidx.compose.material3		material3	DismissState		1.1.2
+reset	fun	androidx.compose.material3		material3	SwipeToDismissBoxState	Unit	1.2.1+
+richTooltipColors	fun	androidx.compose.material3		material3	TooltipDefaults	RichTooltipColors	
+richTooltipContainerShape	property	androidx.compose.material3		material3	TooltipDefaults	Shape	
+richTooltipMaxWidth	property	androidx.compose.material3		material3	TooltipDefaults	Dp	1.4.0+
+right	property	androidx.compose.material3		material3	TabPosition	Dp	
+ripple	fun	androidx.compose.material3		material3		IndicationNodeFactory	1.3.2+
+rippleAlpha	property	androidx.compose.material3		material3	RippleConfiguration	RippleAlpha	1.3.2-1.4.0
+roundedShape	property	androidx.compose.material3		material3	OutlinedTextFieldDefaults	Shape	1.5.0
+roundedShape	property	androidx.compose.material3		material3	TextFieldDefaults	Shape	1.5.0
+scrim	property	androidx.compose.material3		material3	ColorScheme	Color	
+scrimColor	property	androidx.compose.material3		material3	DrawerDefaults	Color	
+scrollOffset	property	androidx.compose.material3		material3	SearchBarScrollState	Float	1.5.0
+scrollOffsetLimit	property	androidx.compose.material3		material3	SearchBarScrollState	Float	1.5.0
+scrollState	property	androidx.compose.material3		material3	SearchBarScrollBehavior	SearchBarScrollState	1.5.0
+scrollToItem	fun	androidx.compose.material3.carousel		material3	CarouselState	Unit	1.4.0+
+scrollToOption	fun	androidx.compose.material3		material3	ScrollFieldState		1.5.0
+scrolledAppBarContainerColor	property	androidx.compose.material3		material3	AppBarWithSearchColors	Color	1.5.0
+scrolledContainerColor	property	androidx.compose.material3		material3	TopAppBarColors	Color	1.2.1+
+scrolledSearchBarContainerColor	property	androidx.compose.material3		material3	AppBarWithSearchColors	Color	1.5.0
+searchBarColors	property	androidx.compose.material3		material3	AppBarWithSearchColors	SearchBarColors	1.5.0
+searchBarScrollBehaviorModifier	property	androidx.compose.material3		material3	SearchBarScrollBehavior	Modifier	1.5.0
+secondary	property	androidx.compose.material3		material3	ColorScheme	Color	
+secondaryContainer	property	androidx.compose.material3		material3	ColorScheme	Color	
+secondaryContainerColor	property	androidx.compose.material3		material3	TabRowDefaults	Color	1.2.1+
+secondaryContentColor	property	androidx.compose.material3		material3	TabRowDefaults	Color	1.2.1+
+secondaryFixed	property	androidx.compose.material3		material3	ColorScheme	Color	1.4.0+
+secondaryFixedDim	property	androidx.compose.material3		material3	ColorScheme	Color	1.4.0+
+securePolicy	property	androidx.compose.material3		material3	ModalBottomSheetProperties	SecureFlagPolicy	1.2.1+
+securePolicy	property	androidx.compose.material3		material3	ModalWideNavigationRailProperties	SecureFlagPolicy	1.4.0+
+segmentedColors	fun	androidx.compose.material3		material3	ListItemDefaults		1.5.0
+segmentedShapes	fun	androidx.compose.material3		material3	ListItemDefaults	ListItemShapes	1.5.0
+selectableDates	property	androidx.compose.material3		material3	DatePickerState	SelectableDates	1.4.0+
+selectableDates	property	androidx.compose.material3		material3	DateRangePickerState	SelectableDates	1.4.0+
+selectableItemColors	fun	androidx.compose.material3		material3	MenuDefaults		1.5.0
+selectableItemVibrantColors	fun	androidx.compose.material3		material3	MenuDefaults		1.5.0
+selectedColor	property	androidx.compose.material3		material3	RadioButtonColors	Color	1.2.1+
+selectedContainerColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.5.0
+selectedContainerColor	property	androidx.compose.material3		material3	SelectableChipColors	Color	1.5.0
+selectedContainerColor	property	androidx.compose.material3		material3	SelectableMenuItemColors	Color	1.5.0
+selectedContentColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.5.0
+selectedContentColor	property	androidx.compose.material3		material3	ScrollFieldColors	Color	1.5.0
+selectedDateMillis	property	androidx.compose.material3		material3	DatePickerState	Long	1.1.2,1.4.0,1.5.0
+selectedDayContainerColor	property	androidx.compose.material3		material3	DatePickerColors	Color	1.2.1+
+selectedDayContentColor	property	androidx.compose.material3		material3	DatePickerColors	Color	1.2.1+
+selectedEndDateMillis	property	androidx.compose.material3		material3	DateRangePickerState	Long	1.1.2,1.4.0,1.5.0
+selectedIconColor	property	androidx.compose.material3		material3	NavigationBarItemColors	Color	1.2.1+
+selectedIconColor	property	androidx.compose.material3		material3	NavigationItemColors	Color	1.4.0+
+selectedIconColor	property	androidx.compose.material3		material3	NavigationRailItemColors	Color	1.2.1+
+selectedIndicatorColor	property	androidx.compose.material3		material3	NavigationBarItemColors	Color	1.2.1+
+selectedIndicatorColor	property	androidx.compose.material3		material3	NavigationItemColors	Color	1.4.0+
+selectedIndicatorColor	property	androidx.compose.material3		material3	NavigationRailItemColors	Color	1.2.1+
+selectedItemShape	property	androidx.compose.material3		material3	MenuDefaults	Shape	1.5.0
+selectedLabelColor	property	androidx.compose.material3		material3	SelectableChipColors	Color	1.5.0
+selectedLeadingContentColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.5.0
+selectedLeadingIconColor	property	androidx.compose.material3		material3	SelectableChipColors	Color	1.5.0
+selectedLeadingIconColor	property	androidx.compose.material3		material3	SelectableMenuItemColors	Color	1.5.0
+selectedOption	property	androidx.compose.material3		material3	ScrollFieldState	Int	1.5.0
+selectedOverlineContentColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.5.0
+selectedShape	property	androidx.compose.material3		material3	ChipShapes	Shape	1.5.0
+selectedShape	property	androidx.compose.material3		material3	ListItemShapes	Shape	1.5.0
+selectedShape	property	androidx.compose.material3		material3	MenuItemShapes	Shape	1.5.0
+selectedStartDateMillis	property	androidx.compose.material3		material3	DateRangePickerState	Long	1.1.2,1.4.0,1.5.0
+selectedSupportingContentColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.5.0
+selectedTextColor	property	androidx.compose.material3		material3	NavigationBarItemColors	Color	1.2.1+
+selectedTextColor	property	androidx.compose.material3		material3	NavigationItemColors	Color	1.4.0
+selectedTextColor	property	androidx.compose.material3		material3	NavigationRailItemColors	Color	1.2.1+
+selectedTextColor	property	androidx.compose.material3		material3	SelectableMenuItemColors	Color	1.5.0
+selectedTextColorStartIconPosition	property	androidx.compose.material3		material3	NavigationItemColors	Color	1.5.0
+selectedTextColorTopIconPosition	property	androidx.compose.material3		material3	NavigationItemColors	Color	1.5.0
+selectedTrailingContentColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.5.0
+selectedTrailingContentColor	property	androidx.compose.material3		material3	SelectableMenuItemColors	Color	1.5.0
+selectedTrailingIconColor	property	androidx.compose.material3		material3	SelectableChipColors	Color	1.5.0
+selectedYearContainerColor	property	androidx.compose.material3		material3	DatePickerColors	Color	1.2.1+
+selectedYearContentColor	property	androidx.compose.material3		material3	DatePickerColors	Color	1.2.1+
+selection	property	androidx.compose.material3		material3	TimePickerState	TimePickerSelectionMode	1.3.2+
+selectorColor	property	androidx.compose.material3		material3	TimePickerColors	Color	1.2.1+
+set	fun	androidx.compose.material3		material3	InternalAtomicReference		1.1.2
+setDisplayedMonth	fun	androidx.compose.material3	DatePickerState	material3			1.4.0+
+setDisplayedMonth	fun	androidx.compose.material3	DateRangePickerState	material3			1.4.0+
+setSelectedDate	fun	androidx.compose.material3	DatePickerState	material3			1.4.0+
+setSelection	fun	androidx.compose.material3		material3	DatePickerState		1.1.2
+setSelection	fun	androidx.compose.material3		material3	DateRangePickerState		1.1.2,1.4.0,1.5.0
+setSelection	fun	androidx.compose.material3	DateRangePickerState	material3			1.4.0+
+settle	fun	androidx.compose.material3		material3	TimePickerState		-1.2.1
+settledValue	property	androidx.compose.material3		material3	SwipeToDismissBoxState	SwipeToDismissBoxValue	1.4.0+
+shape	property	androidx.compose.material3		material3		Shape	1.3.2+
+shape	property	androidx.compose.material3		material3	AlertDialogDefaults	Shape	
+shape	property	androidx.compose.material3		material3	AssistChipDefaults	Shape	
+shape	property	androidx.compose.material3		material3	ButtonDefaults	Shape	-1.2.1
+shape	property	androidx.compose.material3		material3	CardDefaults	Shape	
+shape	property	androidx.compose.material3		material3	ChipShapes	Shape	1.5.0
+shape	property	androidx.compose.material3		material3	DatePickerDefaults	Shape	
+shape	property	androidx.compose.material3		material3	DragHandleShapes	Shape	1.4.0+
+shape	property	androidx.compose.material3		material3	DrawerDefaults	Shape	
+shape	property	androidx.compose.material3		material3	ElevatedToggleButtonDefaults	Shape	1.5.0
+shape	property	androidx.compose.material3		material3	FilledTonalToggleButtonDefaults	Shape	1.5.0
+shape	property	androidx.compose.material3		material3	FilterChipDefaults	Shape	
+shape	property	androidx.compose.material3		material3	FloatingActionButtonDefaults	Shape	
+shape	property	androidx.compose.material3		material3	IconButtonShapes	Shape	1.5.0
+shape	property	androidx.compose.material3		material3	IconToggleButtonShapes	Shape	1.5.0
+shape	property	androidx.compose.material3		material3	InputChipDefaults	Shape	
+shape	property	androidx.compose.material3		material3	ListItemDefaults	Shape	-1.4.0
+shape	property	androidx.compose.material3		material3	ListItemShapes	Shape	1.5.0
+shape	property	androidx.compose.material3		material3	MenuDefaults	Shape	1.5.0
+shape	property	androidx.compose.material3		material3	MenuGroupShapes	Shape	1.5.0
+shape	property	androidx.compose.material3		material3	MenuItemShapes	Shape	1.5.0
+shape	property	androidx.compose.material3		material3	OutlinedTextFieldDefaults	Shape	
+shape	property	androidx.compose.material3		material3	OutlinedToggleButtonDefaults	Shape	1.5.0
+shape	property	androidx.compose.material3		material3	ScrollFieldDefaults	Shape	1.5.0
+shape	property	androidx.compose.material3		material3	SnackbarDefaults	Shape	
+shape	property	androidx.compose.material3		material3	SplitButtonShapes	Shape	1.5.0
+shape	property	androidx.compose.material3		material3	SuggestionChipDefaults	Shape	
+shape	property	androidx.compose.material3		material3	TextFieldDefaults	Shape	
+shape	property	androidx.compose.material3		material3	TimePickerDialogDefaults	Shape	1.5.0
+shape	property	androidx.compose.material3		material3	ToggleButtonDefaults	Shape	1.5.0
+shape	property	androidx.compose.material3		material3	ToggleButtonShapes	Shape	1.5.0
+shape	property	androidx.compose.material3		material3	WideNavigationRailDefaults	Shape	1.4.0+
+shape	property	androidx.compose.material3.pulltorefresh		material3	PullToRefreshDefaults	Shape	1.2.1-1.3.2
+shapes	fun	androidx.compose.material3		material3		ButtonShapes	1.5.0
+shapes	fun	androidx.compose.material3		material3	FilterChipDefaults	ChipShapes	1.5.0
+shapes	fun	androidx.compose.material3		material3	IconButtonDefaults	IconButtonShapes	1.5.0
+shapes	fun	androidx.compose.material3		material3	InputChipDefaults	ChipShapes	1.5.0
+shapes	fun	androidx.compose.material3		material3	ListItemDefaults	ListItemShapes	1.5.0
+shapes	fun	androidx.compose.material3		material3	TimeInputDefaults	TimePickerShapes	1.5.0
+shapes	fun	androidx.compose.material3		material3	TimePickerDefaults	TimePickerShapes	1.5.0
+shapes	fun	androidx.compose.material3		material3	VerticalDragHandleDefaults	DragHandleShapes	1.4.0+
+shapes	property	androidx.compose.material3		material3	MaterialTheme	Shapes	
+shapes	property	androidx.compose.material3		material3	Values	Shapes	1.5.0
+shapesFor	fun	androidx.compose.material3		material3	ElevatedToggleButtonDefaults	ToggleButtonShapes	1.5.0
+shapesFor	fun	androidx.compose.material3		material3	FilledTonalToggleButtonDefaults	ToggleButtonShapes	1.5.0
+shapesFor	fun	androidx.compose.material3		material3	OutlinedToggleButtonDefaults	ToggleButtonShapes	1.5.0
+shapesFor	fun	androidx.compose.material3		material3	ToggleButtonDefaults	ToggleButtonShapes	1.5.0
+shouldDismissOnBackPress	property	androidx.compose.material3		material3	ModalBottomSheetProperties	Boolean	1.2.1+
+shouldDismissOnBackPress	property	androidx.compose.material3		material3	ModalWideNavigationRailProperties	Boolean	1.4.0+
+shouldDismissOnClickOutside	property	androidx.compose.material3		material3	ModalBottomSheetProperties	Boolean	1.4.0+
+show	fun	androidx.compose.material3		material3	AppBarMenuState	Unit	1.4.0+
+show	fun	androidx.compose.material3		material3	ButtonGroupMenuState	Unit	1.5.0
+show	fun	androidx.compose.material3		material3	SheetState		
+show	fun	androidx.compose.material3		material3	TooltipState		1.3.2+
+showSnackbar	fun	androidx.compose.material3		material3	SnackbarHostState	SnackbarResult	
+singleAdvanceFlingBehavior	fun	androidx.compose.material3.carousel		material3	CarouselDefaults	TargetedFlingBehavior	1.3.2+
+size	property	androidx.compose.material3		material3	DragHandleSizes	DpSize	1.4.0+
+size	property	androidx.compose.material3		material3	ElevatedToggleButtonDefaults	ToggleButtonSize	1.5.0
+size	property	androidx.compose.material3		material3	FilledTonalToggleButtonDefaults	ToggleButtonSize	1.5.0
+size	property	androidx.compose.material3		material3	OutlinedToggleButtonDefaults	ToggleButtonSize	1.5.0
+size	property	androidx.compose.material3		material3	ToggleButtonDefaults	ToggleButtonSize	1.5.0
+size	property	androidx.compose.material3.carousel		material3	CarouselItemDrawInfo	Float	1.4.0+
+size	property	androidx.compose.material3.carousel		material3	CarouselItemInfo	Float	1.3.2
+size	property	androidx.compose.material3.carousel		material3	CarouselParallaxScrollEffectItemInfo	Float	1.5.0
+sizes	fun	androidx.compose.material3		material3	VerticalDragHandleDefaults	DragHandleSizes	1.4.0+
+slowEffectsSpec	fun	androidx.compose.material3		material3	MotionScheme	FiniteAnimationSpec	1.5.0
+slowSpatialSpec	fun	androidx.compose.material3		material3	MotionScheme	FiniteAnimationSpec	1.5.0
+small	property	androidx.compose.material3		material3	Shapes	CornerBasedShape	
+smallContainerSize	fun	androidx.compose.material3		material3	IconButtonDefaults	DpSize	1.5.0
+smallExtendedFabShape	property	androidx.compose.material3		material3	FloatingActionButtonDefaults	Shape	1.5.0
+smallIconSize	property	androidx.compose.material3		material3	IconButtonDefaults	Dp	1.5.0
+smallPressedShape	property	androidx.compose.material3		material3	IconButtonDefaults	Shape	1.5.0
+smallRoundShape	property	androidx.compose.material3		material3	IconButtonDefaults	Shape	1.5.0
+smallSelectedRoundShape	property	androidx.compose.material3		material3	IconButtonDefaults	Shape	1.5.0
+smallSelectedSquareShape	property	androidx.compose.material3		material3	IconButtonDefaults	Shape	1.5.0
+smallShape	property	androidx.compose.material3		material3	FloatingActionButtonDefaults	Shape	
+smallSquareShape	property	androidx.compose.material3		material3	IconButtonDefaults	Shape	1.5.0
+snackbarHostState	property	androidx.compose.material3		material3	BottomSheetScaffoldState	SnackbarHostState	
+snapAnimationSpec	property	androidx.compose.material3		material3	BottomAppBarDefaults	AnimationSpec	1.5.0
+snapAnimationSpec	property	androidx.compose.material3		material3	BottomAppBarScrollBehavior	AnimationSpec	1.5.0
+snapAnimationSpec	property	androidx.compose.material3		material3	FloatingToolbarScrollBehavior	AnimationSpec	1.5.0
+snapAnimationSpec	property	androidx.compose.material3		material3	TopAppBarDefaults	AnimationSpec	1.5.0
+snapAnimationSpec	property	androidx.compose.material3		material3	TopAppBarScrollBehavior	AnimationSpec	1.5.0
+snapTo	fun	androidx.compose.material3		material3	DismissState		1.1.2
+snapTo	fun	androidx.compose.material3		material3	DrawerState		
+snapTo	fun	androidx.compose.material3		material3	SearchBarState		1.4.0+
+snapTo	fun	androidx.compose.material3		material3	SwipeToDismissBoxState		1.2.1+
+snapTo	fun	androidx.compose.material3		material3	WideNavigationRailState		1.4.0+
+snapTo	fun	androidx.compose.material3.pulltorefresh		material3	PullToRefreshState		1.4.0+
+squareShape	property	androidx.compose.material3		material3		Shape	1.5.0
+standaloneGroupShape	property	androidx.compose.material3		material3	MenuDefaults	Shape	1.5.0
+standaloneItemShape	property	androidx.compose.material3		material3	MenuDefaults	Shape	1.5.0
+standard	fun	androidx.compose.material3		material3	MotionScheme	MotionScheme	1.5.0
+standardContainerColor	property	androidx.compose.material3		material3	DrawerDefaults	Color	1.3.2+
+standardFloatingToolbarColors	fun	androidx.compose.material3		material3	FloatingToolbarDefaults	FloatingToolbarColors	1.5.0
+standardShape	property	androidx.compose.material3		material3	IconButtonDefaults	Shape	1.4.0+
+state	property	androidx.compose.material3		material3	BottomAppBarScrollBehavior	BottomAppBarState	1.5.0
+state	property	androidx.compose.material3		material3	FloatingToolbarScrollBehavior	FloatingToolbarState	1.5.0
+state	property	androidx.compose.material3		material3	TopAppBarScrollBehavior	TopAppBarState	1.5.0
+subheadContentColor	property	androidx.compose.material3		material3	DatePickerColors	Color	1.2.1+
+subtitleContentColor	property	androidx.compose.material3		material3	TopAppBarColors	Color	1.4.0+
+suffixColor	fun	androidx.compose.material3		material3	TextFieldColors	Color	1.5.0
+suggestionChipBorder	fun	androidx.compose.material3		material3	SuggestionChipDefaults	BorderStroke	
+suggestionChipColors	fun	androidx.compose.material3		material3	SuggestionChipDefaults	ChipColors	
+suggestionChipElevation	fun	androidx.compose.material3		material3	SuggestionChipDefaults	ChipElevation	
+supportingContentColor	fun	androidx.compose.material3		material3	ListItemColors	Color	1.5.0
+supportingContentColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.5.0
+supportingTextColor	fun	androidx.compose.material3		material3	TextFieldColors	Color	1.5.0
+supportingTextColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.2.1-1.4.0
+surface	property	androidx.compose.material3		material3	ColorScheme	Color	
+surfaceBright	property	androidx.compose.material3		material3	ColorScheme	Color	1.2.1+
+surfaceColorAtElevation	fun	androidx.compose.material3	ColorScheme	material3		Color	
+surfaceContainer	property	androidx.compose.material3		material3	ColorScheme	Color	1.2.1+
+surfaceContainerHigh	property	androidx.compose.material3		material3	ColorScheme	Color	1.2.1+
+surfaceContainerHighest	property	androidx.compose.material3		material3	ColorScheme	Color	1.2.1+
+surfaceContainerLow	property	androidx.compose.material3		material3	ColorScheme	Color	1.2.1+
+surfaceContainerLowest	property	androidx.compose.material3		material3	ColorScheme	Color	1.2.1+
+surfaceDim	property	androidx.compose.material3		material3	ColorScheme	Color	1.2.1+
+surfaceTint	property	androidx.compose.material3		material3	ColorScheme	Color	
+surfaceVariant	property	androidx.compose.material3		material3	ColorScheme	Color	
+tabIndicatorLayout	fun	androidx.compose.material3	Modifier	material3	TabIndicatorScope	Modifier	1.2.1+
+tabIndicatorOffset	fun	androidx.compose.material3	Modifier	material3	TabIndicatorScope	Modifier	1.2.1+
+tabIndicatorOffset	fun	androidx.compose.material3	Modifier	material3	TabRowDefaults	Modifier	-1.3.2
+targetOption	property	androidx.compose.material3		material3	ScrollFieldState	Int	1.5.0
+targetValue	property	androidx.compose.material3		material3	DismissState	DismissValue	1.1.2
+targetValue	property	androidx.compose.material3		material3	DrawerState	DrawerValue	
+targetValue	property	androidx.compose.material3		material3	SearchBarState	SearchBarValue	1.4.0+
+targetValue	property	androidx.compose.material3		material3	SheetState	SheetValue	
+targetValue	property	androidx.compose.material3		material3	SwipeToDismissBoxState	SwipeToDismissBoxValue	1.2.1+
+targetValue	property	androidx.compose.material3		material3	WideNavigationRailState	WideNavigationRailValue	1.4.0+
+tertiary	property	androidx.compose.material3		material3	ColorScheme	Color	
+tertiaryContainer	property	androidx.compose.material3		material3	ColorScheme	Color	
+tertiaryFixed	property	androidx.compose.material3		material3	ColorScheme	Color	1.4.0+
+tertiaryFixedDim	property	androidx.compose.material3		material3	ColorScheme	Color	1.4.0+
+textButtonColors	fun	androidx.compose.material3		material3		ButtonColors	1.3.2+
+textButtonColors	fun	androidx.compose.material3		material3	ButtonDefaults	ButtonColors	-1.2.1
+textColor	fun	androidx.compose.material3		material3	NavigationDrawerItemColors	State	
+textColor	fun	androidx.compose.material3		material3	NavigationItemColors	Color	1.4.0+
+textColor	fun	androidx.compose.material3		material3	TextFieldColors	Color	1.5.0
+textColor	property	androidx.compose.material3		material3	MenuItemColors	Color	1.2.1,1.5.0
+textColor	property	androidx.compose.material3		material3	SelectableMenuItemColors	Color	1.5.0
+textContentColor	property	androidx.compose.material3		material3	AlertDialogDefaults	Color	
+textFieldColors	fun	androidx.compose.material3		material3	ExposedDropdownMenuDefaults		
+textFieldColors	fun	androidx.compose.material3		material3	TextFieldDefaults		-1.2.1
+textSelectionColors	property	androidx.compose.material3		material3	TextFieldColors	TextSelectionColors	1.2.1+
+textShape	property	androidx.compose.material3		material3		Shape	1.3.2+
+textShape	property	androidx.compose.material3		material3	ButtonDefaults	Shape	-1.2.1
+thumbColor	property	androidx.compose.material3		material3	NonInteractiveScrollbarDefaults	Color	1.5.0
+timeFieldShape	property	androidx.compose.material3		material3	TimePickerShapes	Shape	1.5.0
+timeSelectorContainerColor	property	androidx.compose.material3		material3	TimePickerColors	Color	1.5.0
+timeSelectorContentColor	property	androidx.compose.material3		material3	TimePickerColors	Color	1.5.0
+timeSelectorSelectedContainerColor	property	androidx.compose.material3		material3	TimePickerColors	Color	1.2.1+
+timeSelectorSelectedContentColor	property	androidx.compose.material3		material3	TimePickerColors	Color	1.2.1+
+timeSelectorUnselectedContainerColor	property	androidx.compose.material3		material3	TimePickerColors	Color	1.2.1-1.4.0
+timeSelectorUnselectedContentColor	property	androidx.compose.material3		material3	TimePickerColors	Color	1.2.1-1.4.0
+timeTextFieldColors	property	androidx.compose.material3		material3	TimeInputColors	TextFieldColors	1.5.0
+titleContentColor	property	androidx.compose.material3		material3	AlertDialogDefaults	Color	
+titleContentColor	property	androidx.compose.material3		material3	DatePickerColors	Color	1.2.1+
+titleContentColor	property	androidx.compose.material3		material3	RichTooltipColors	Color	
+titleContentColor	property	androidx.compose.material3		material3	TopAppBarColors	Color	1.2.1+
+titleLarge	property	androidx.compose.material3		material3	Typography	TextStyle	
+titleLargeEmphasized	property	androidx.compose.material3		material3	Typography	TextStyle	1.5.0
+titleMedium	property	androidx.compose.material3		material3	Typography	TextStyle	
+titleMediumEmphasized	property	androidx.compose.material3		material3	Typography	TextStyle	1.5.0
+titleSmall	property	androidx.compose.material3		material3	Typography	TextStyle	
+titleSmallEmphasized	property	androidx.compose.material3		material3	Typography	TextStyle	1.5.0
+toPath	fun	androidx.compose.material3	Morph	material3		Path	1.5.0
+toPath	fun	androidx.compose.material3	RoundedPolygon	material3		Path	1.5.0
+toShape	fun	androidx.compose.material3	RoundedPolygon	material3		Shape	1.5.0
+todayContentColor	property	androidx.compose.material3		material3	DatePickerColors	Color	1.2.1+
+todayDateBorderColor	property	androidx.compose.material3		material3	DatePickerColors	Color	1.2.1+
+toggle	fun	androidx.compose.material3		material3	WideNavigationRailState		1.4.0+
+toggleableItem	fun	androidx.compose.material3		material3	AppBarScope		1.4.0+
+toggleableItem	fun	androidx.compose.material3		material3	ButtonGroupScope	Unit	1.5.0
+toggleableShapes	fun	androidx.compose.material3		material3	IconButtonDefaults	IconToggleButtonShapes	1.5.0
+tonalColors	fun	androidx.compose.material3		material3	OutlinedTextFieldDefaults	TextFieldColors	1.5.0
+tonalColors	fun	androidx.compose.material3		material3	TextFieldDefaults	TextFieldColors	1.5.0
+tonalElevatedFilterChipColors	fun	androidx.compose.material3		material3	FilterChipDefaults	SelectableChipColors	1.5.0
+tonalFilterChipColors	fun	androidx.compose.material3		material3	FilterChipDefaults	SelectableChipColors	1.5.0
+tonalInputChipColors	fun	androidx.compose.material3		material3	InputChipDefaults	SelectableChipColors	1.5.0
+toolbarContainerColor	property	androidx.compose.material3		material3	FloatingToolbarColors	Color	1.5.0
+toolbarContentColor	property	androidx.compose.material3		material3	FloatingToolbarColors	Color	1.5.0
+tooltipAnchor	fun	androidx.compose.material3	Modifier	material3	TooltipBoxScope	Modifier	1.1.2
+topAppBarColors	fun	androidx.compose.material3		material3	TopAppBarDefaults	TopAppBarColors	
+trackColor	property	androidx.compose.material3		material3	WavyProgressIndicatorDefaults	Color	1.5.0
+trailingButtonContentPaddingFor	fun	androidx.compose.material3		material3	SplitButtonDefaults	PaddingValues	1.5.0
+trailingButtonIconSizeFor	fun	androidx.compose.material3		material3	SplitButtonDefaults	Dp	1.5.0
+trailingButtonShapesFor	fun	androidx.compose.material3		material3	SplitButtonDefaults	SplitButtonShapes	1.5.0
+trailingContentColor	fun	androidx.compose.material3		material3	ListItemColors	Color	1.5.0
+trailingContentColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.5.0
+trailingContentColor	property	androidx.compose.material3		material3	SelectableMenuItemColors	Color	1.5.0
+trailingGroupShape	property	androidx.compose.material3		material3	MenuDefaults	Shape	1.5.0
+trailingIconColor	fun	androidx.compose.material3		material3	TextFieldColors	Color	1.5.0
+trailingIconColor	property	androidx.compose.material3		material3	ListItemColors	Color	1.2.1-1.4.0
+trailingIconColor	property	androidx.compose.material3		material3	MenuItemColors	Color	1.2.1,1.5.0
+trailingIconColor	property	androidx.compose.material3		material3	SelectableChipColors	Color	1.5.0
+trailingIconContentColor	property	androidx.compose.material3		material3	ChipColors	Color	1.2.1+
+trailingItemShape	property	androidx.compose.material3		material3	MenuDefaults	Shape	1.5.0
+transformOrigin	property	androidx.compose.material3		material3	DropdownMenuPopupPositionProvider	TransformOrigin	1.5.0
+transition	property	androidx.compose.material3		material3	TooltipState	MutableTransitionState	1.2.1+
+typography	property	androidx.compose.material3		material3	MaterialTheme	Typography	
+typography	property	androidx.compose.material3		material3	Values	Typography	1.5.0
+uncheckedBorderColor	property	androidx.compose.material3		material3	CheckboxColors	Color	1.2.1+
+uncheckedBorderColor	property	androidx.compose.material3		material3	SwitchColors	Color	1.2.1+
+uncheckedBoxColor	property	androidx.compose.material3		material3	CheckboxColors	Color	1.2.1+
+uncheckedCheckmarkColor	property	androidx.compose.material3		material3	CheckboxColors	Color	1.2.1+
+uncheckedIconColor	property	androidx.compose.material3		material3	SwitchColors	Color	1.2.1+
+uncheckedThumbColor	property	androidx.compose.material3		material3	SwitchColors	Color	1.2.1+
+uncheckedTrackColor	property	androidx.compose.material3		material3	SwitchColors	Color	1.2.1+
+unfocusedContainerColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+unfocusedIndicatorColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+unfocusedLabelColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+unfocusedLeadingIconColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+unfocusedPlaceholderColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+unfocusedPrefixColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+unfocusedSuffixColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+unfocusedSupportingTextColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+unfocusedTextColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+unfocusedTrailingIconColor	property	androidx.compose.material3		material3	TextFieldColors	Color	1.2.1+
+unselectedColor	property	androidx.compose.material3		material3	RadioButtonColors	Color	1.2.1+
+unselectedIconColor	property	androidx.compose.material3		material3	NavigationBarItemColors	Color	1.2.1+
+unselectedIconColor	property	androidx.compose.material3		material3	NavigationItemColors	Color	1.4.0+
+unselectedIconColor	property	androidx.compose.material3		material3	NavigationRailItemColors	Color	1.2.1+
+unselectedTextColor	property	androidx.compose.material3		material3	NavigationBarItemColors	Color	1.2.1+
+unselectedTextColor	property	androidx.compose.material3		material3	NavigationItemColors	Color	1.4.0+
+unselectedTextColor	property	androidx.compose.material3		material3	NavigationRailItemColors	Color	1.2.1+
+value	property	androidx.compose.material3		material3	DisplayMode		
+value	property	androidx.compose.material3		material3	FabPosition		
+value	property	androidx.compose.material3		material3	IconButtonWidthOption		1.4.0+
+value	property	androidx.compose.material3		material3	NavigationItemIconPosition		1.4.0+
+value	property	androidx.compose.material3		material3	ShortNavigationBarArrangement		1.4.0+
+value	property	androidx.compose.material3		material3	TimePickerDisplayMode		1.5.0
+value	property	androidx.compose.material3		material3	TimePickerLayoutType		
+value	property	androidx.compose.material3		material3	TimePickerSelectionMode		1.3.2+
+value	property	androidx.compose.material3		material3	TooltipAnchorPosition		1.4.0+
+verticalAlignment	fun	androidx.compose.material3		material3	ListItemDefaults	Vertical	1.5.0
+verticalEnterTransition	fun	androidx.compose.material3		material3	FloatingToolbarDefaults	EnterTransition	1.5.0
+verticalExitTransition	fun	androidx.compose.material3		material3	FloatingToolbarDefaults	ExitTransition	1.5.0
+vibrantColors	fun	androidx.compose.material3		material3	TimeInputDefaults	TimeInputColors	1.5.0
+vibrantColors	fun	androidx.compose.material3		material3	TimePickerDefaults		1.5.0
+vibrantContainerColor	property	androidx.compose.material3		material3	TimePickerDialogDefaults	Color	1.5.0
+vibrantFloatingToolbarColors	fun	androidx.compose.material3		material3	FloatingToolbarDefaults	FloatingToolbarColors	1.5.0
+vibrantShape	property	androidx.compose.material3		material3	TimePickerDialogDefaults	Shape	1.5.0
+visuals	property	androidx.compose.material3		material3	SnackbarData	SnackbarVisuals	
+weekdayContentColor	property	androidx.compose.material3		material3	DatePickerColors	Color	1.2.1+
+weight	fun	androidx.compose.material3	Modifier	material3	ButtonGroupScope	Modifier	1.5.0
+windowInsets	property	androidx.compose.material3		material3	BottomAppBarDefaults	WindowInsets	
+windowInsets	property	androidx.compose.material3		material3	BottomSheetDefaults	WindowInsets	-1.4.0
+windowInsets	property	androidx.compose.material3		material3	DrawerDefaults	WindowInsets	
+windowInsets	property	androidx.compose.material3		material3	NavigationBarDefaults	WindowInsets	
+windowInsets	property	androidx.compose.material3		material3	NavigationRailDefaults	WindowInsets	
+windowInsets	property	androidx.compose.material3		material3	SearchBarDefaults	WindowInsets	
+windowInsets	property	androidx.compose.material3		material3	ShortNavigationBarDefaults	WindowInsets	1.4.0+
+windowInsets	property	androidx.compose.material3		material3	TopAppBarDefaults	WindowInsets	
+windowInsets	property	androidx.compose.material3		material3	WideNavigationRailDefaults	WindowInsets	1.4.0+
+windowSize	property	androidx.compose.material3		material3	MenuPositionScope	IntSize	1.5.0
+withDismissAction	property	androidx.compose.material3		material3	SnackbarVisuals	Boolean	
+yearContentColor	property	androidx.compose.material3		material3	DatePickerColors	Color	1.2.1+
+yearRange	property	androidx.compose.material3		material3	DatePickerState	IntRange	1.4.0+
+yearRange	property	androidx.compose.material3		material3	DateRangePickerState	IntRange	1.4.0+

@@ -1,0 +1,89 @@
+# Generated from the public sources of these libraries: do not edit by hand.
+# Public declarations, one per line: name, kind, package, receiver (for
+# an extension), library, the class it is a member of (empty at the top
+# level), its type (what a function returns or a property holds, or for
+# a class what it extends), and the versions it is in (empty for all).
+#family	lifecycle	Lifecycle	2.6.2 2.7.0 2.8.7 2.9.4 2.10.0 2.11.1
+#library	viewmodel	lifecycle
+#library	lifecycle-compose	lifecycle
+#library	viewmodel-compose	lifecycle
+AndroidViewModel	class	androidx.lifecycle		viewmodel		ViewModel	
+AndroidViewModelFactory	class	androidx.lifecycle		viewmodel	ViewModelProvider		
+CreationExtras	class	androidx.lifecycle.viewmodel		viewmodel			
+CreationExtras	fun	androidx.lifecycle.viewmodel		viewmodel		CreationExtras	2.10.0+
+Empty	object	androidx.lifecycle.viewmodel		viewmodel	CreationExtras	CreationExtras	
+Factory	interface	androidx.lifecycle		viewmodel	ViewModelProvider		
+HasDefaultViewModelProviderFactory	interface	androidx.lifecycle		viewmodel			
+InitializerViewModelFactoryBuilder	class	androidx.lifecycle.viewmodel		viewmodel			
+Key	fun	androidx.lifecycle.viewmodel		viewmodel	CreationExtras	Key	2.9.4+
+Key	interface	androidx.lifecycle.viewmodel		viewmodel	CreationExtras		
+LifecycleEventEffect	fun	androidx.lifecycle.compose		lifecycle-compose			2.7.0+
+LifecyclePauseOrDisposeEffectResult	interface	androidx.lifecycle.compose		lifecycle-compose			2.7.0+
+LifecycleResumeEffect	fun	androidx.lifecycle.compose		lifecycle-compose			2.7.0+
+LifecycleResumePauseEffectScope	class	androidx.lifecycle.compose		lifecycle-compose		LifecycleOwner	2.7.0+
+LifecycleStartEffect	fun	androidx.lifecycle.compose		lifecycle-compose			2.7.0+
+LifecycleStartStopEffectScope	class	androidx.lifecycle.compose		lifecycle-compose		LifecycleOwner	2.7.0+
+LifecycleStopOrDisposeEffectResult	interface	androidx.lifecycle.compose		lifecycle-compose			2.7.0+
+LocalLifecycleOwner	property	androidx.lifecycle.compose		lifecycle-compose		ProvidableCompositionLocal	2.8.7+
+LocalViewModelStoreOwner	object	androidx.lifecycle.viewmodel.compose		viewmodel-compose			
+MutableCreationExtras	class	androidx.lifecycle.viewmodel		viewmodel		CreationExtras	
+NewInstanceFactory	class	androidx.lifecycle		viewmodel	ViewModelProvider	Factory	
+NewInstanceFactory	enum entry	androidx.lifecycle		viewmodel	ViewModelProvider		
+SavedStateHandleSaveableApi	annotation	androidx.lifecycle.viewmodel.compose		viewmodel-compose			2.9.4+
+VIEW_MODEL_KEY	property	androidx.lifecycle		viewmodel	NewInstanceFactory	Key	
+VIEW_MODEL_KEY	property	androidx.lifecycle		viewmodel	ViewModelProvider	Key	2.8.7+
+ViewModel	class	androidx.lifecycle		viewmodel			
+ViewModelFactoryDsl	annotation	androidx.lifecycle.viewmodel		viewmodel			
+ViewModelInitializer	class	androidx.lifecycle.viewmodel		viewmodel			
+ViewModelLazy	class	androidx.lifecycle		viewmodel		Lazy	
+ViewModelProvider	class	androidx.lifecycle		viewmodel			
+ViewModelStore	class	androidx.lifecycle		viewmodel			
+ViewModelStoreOwner	interface	androidx.lifecycle		viewmodel			
+ViewModelStoreOwnerHostDefaultKey	property	androidx.lifecycle.viewmodel.compose		viewmodel-compose		HostDefaultKey	2.11.1
+addCloseable	fun	androidx.lifecycle		viewmodel	ViewModel		
+addInitializer	fun	androidx.lifecycle.viewmodel		viewmodel	InitializerViewModelFactoryBuilder		
+application	property	androidx.lifecycle		viewmodel	AndroidViewModel	Application	
+application	property	androidx.lifecycle	AndroidViewModel	viewmodel		Application	2.9.4+
+build	fun	androidx.lifecycle.viewmodel		viewmodel	InitializerViewModelFactoryBuilder	Factory	
+clear	fun	androidx.lifecycle		viewmodel	ViewModelStore		
+collectAsStateWithLifecycle	fun	androidx.lifecycle.compose	Flow<T>	lifecycle-compose		State	
+collectAsStateWithLifecycle	fun	androidx.lifecycle.compose	StateFlow<T>	lifecycle-compose		State	
+contains	fun	androidx.lifecycle.viewmodel	CreationExtras	viewmodel		Boolean	2.9.4+
+create	fun	androidx.lifecycle		viewmodel	Factory		
+create	fun	androidx.lifecycle		viewmodel	ViewModelProvider	ViewModelProvider	2.8.7+
+current	property	androidx.lifecycle.viewmodel.compose		viewmodel-compose	LocalViewModelStoreOwner	ViewModelStoreOwner	
+currentStateAsState	fun	androidx.lifecycle.compose	Lifecycle	lifecycle-compose		State	2.7.0+
+defaultViewModelCreationExtras	property	androidx.lifecycle		viewmodel	HasDefaultViewModelProviderFactory	CreationExtras	
+defaultViewModelCreationExtras	property	androidx.lifecycle	ViewModelStoreOwner?	viewmodel		CreationExtras	2.11.1
+defaultViewModelProviderFactory	property	androidx.lifecycle		viewmodel	HasDefaultViewModelProviderFactory	Factory	
+defaultViewModelProviderFactory	property	androidx.lifecycle	ViewModelStoreOwner?	viewmodel		Factory	2.11.1
+dropUnlessResumed	fun	androidx.lifecycle.compose		lifecycle-compose			2.8.7+
+dropUnlessStarted	fun	androidx.lifecycle.compose		lifecycle-compose			2.8.7+
+findViewTreeViewModelStoreOwner	fun	androidx.lifecycle	View	viewmodel		ViewModelStoreOwner	
+from	fun	androidx.lifecycle		viewmodel	Factory	Factory	
+get	fun	androidx.lifecycle		viewmodel	ViewModelProvider		
+get	fun	androidx.lifecycle	ViewModelProvider	viewmodel		VM	
+get	fun	androidx.lifecycle.viewmodel		viewmodel	CreationExtras		
+getApplication	fun	androidx.lifecycle		viewmodel	AndroidViewModel		
+getCloseable	fun	androidx.lifecycle		viewmodel	ViewModel		2.8.7+
+initializer	fun	androidx.lifecycle.viewmodel	InitializerViewModelFactoryBuilder	viewmodel			
+instance	property	androidx.lifecycle		viewmodel	NewInstanceFactory	NewInstanceFactory	
+lifecycle	property	androidx.lifecycle.compose		lifecycle-compose	LifecycleResumePauseEffectScope	Lifecycle	2.7.0+
+lifecycle	property	androidx.lifecycle.compose		lifecycle-compose	LifecycleStartStopEffectScope	Lifecycle	2.7.0+
+onPauseOrDispose	fun	androidx.lifecycle.compose		lifecycle-compose	LifecycleResumePauseEffectScope	LifecyclePauseOrDisposeEffectResult	2.7.0+
+onStopOrDispose	fun	androidx.lifecycle.compose		lifecycle-compose	LifecycleStartStopEffectScope	LifecycleStopOrDisposeEffectResult	2.7.0+
+plus	fun	androidx.lifecycle.viewmodel	CreationExtras	viewmodel		MutableCreationExtras	2.9.4+
+plusAssign	fun	androidx.lifecycle.viewmodel	MutableCreationExtras	viewmodel			2.9.4+
+provides	fun	androidx.lifecycle.viewmodel.compose		viewmodel-compose	LocalViewModelStoreOwner	ProvidedValue	
+rememberLifecycleOwner	fun	androidx.lifecycle.compose		lifecycle-compose		LifecycleOwner	2.10.0+
+rememberViewModelStoreOwner	fun	androidx.lifecycle.viewmodel.compose		viewmodel-compose		ViewModelStoreOwner	2.11.1
+rememberViewModelStoreProvider	fun	androidx.lifecycle.viewmodel.compose		viewmodel-compose		ViewModelStoreProvider	2.11.1
+runPauseOrOnDisposeEffect	fun	androidx.lifecycle.compose		lifecycle-compose	LifecyclePauseOrDisposeEffectResult		2.7.0+
+runStopOrDisposeEffect	fun	androidx.lifecycle.compose		lifecycle-compose	LifecycleStopOrDisposeEffectResult		2.7.0+
+saveable	fun	androidx.lifecycle.viewmodel.compose	SavedStateHandle	viewmodel-compose		PropertyDelegateProvider	
+set	fun	androidx.lifecycle.viewmodel		viewmodel	MutableCreationExtras		
+setViewTreeViewModelStoreOwner	fun	androidx.lifecycle	View	viewmodel			
+viewModel	fun	androidx.lifecycle.viewmodel.compose		viewmodel-compose		VM	
+viewModelFactory	fun	androidx.lifecycle.viewmodel		viewmodel		Factory	
+viewModelScope	property	androidx.lifecycle	ViewModel	viewmodel		CoroutineScope	
+viewModelStore	property	androidx.lifecycle		viewmodel	ViewModelStoreOwner	ViewModelStore	

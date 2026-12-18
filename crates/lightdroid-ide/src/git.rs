@@ -38,6 +38,38 @@ pub struct Commit {
     pub subject: String,
 }
 
+/// A commit as `git blame` names it.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Blamed {
+    pub id: String,
+    pub author: String,
+    /// Seconds since 1970, and the author's offset from UTC in seconds.
+    pub time: i64,
+    pub zone: i64,
+    pub summary: String,
+}
+
+impl Blamed {
+    pub fn short(&self) -> &str {
+        &self.id[..self.id.len().min(8)]
+    }
+
+    /// The day it was made, where it was made: `2026-10-14`.
+    pub fn date(&self) -> String {
+        let (y, m, d) = civil((self.time + self.zone).div_euclid(86_400));
+        format!("{y:04}-{m:02}-{d:02}")
+    }
+}
+
+/// Who last changed each line of a file.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Blame {
+    pub commits: Vec<Blamed>,
+    /// For each line, from the first, its commit in `commits`; nothing for
+    /// a line not committed yet.
+    pub lines: Vec<Option<usize>>,
+}
+
 /// A repository, by its top folder.
 #[derive(Clone, Debug)]
 pub struct Repo {
@@ -127,6 +159,20 @@ impl Repo {
     pub fn git_dir(&self) -> Option<PathBuf> {
         let dir = self.run(&["rev-parse", "--absolute-git-dir"], None).ok()?;
         Some(PathBuf::from(dir.trim_end_matches(['\n', '\r'])))
+    }
+
+    /// Who last changed each line of `text`, the file `path` (from `top`)
+    /// as the editor has it, unsaved edits included: lines not committed
+    /// yet have nobody.
+    pub fn blame(&self, path: &str, text: &str) -> Result<Blame, String> {
+        let out = self.run(&["blame", "--porcelain", "--contents", "-", "--", path], Some(text.as_bytes()))?;
+        Ok(parse_blame(&out))
+    }
+
+    /// One commit by its id, as `log` gives them.
+    pub fn find_commit(&self, id: &str) -> Option<Commit> {
+        let out = self.run(&["log", "-1", "--format=%H%x1f%h%x1f%an%x1f%ar%x1f%P%x1f%s%x1e", id, "--"], None).ok()?;
+        parse_log(&out).into_iter().next()
     }
 
     /// The latest commits, newest first: empty before the first one.
@@ -400,6 +446,77 @@ pub fn parse_log(out: &str) -> Vec<Commit> {
             })
         })
         .collect()
+}
+
+/// What `git blame --porcelain` says.
+pub fn parse_blame(out: &str) -> Blame {
+    let mut blame = Blame::default();
+    let mut known: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    let mut current: Option<(usize, usize)> = None;
+    for line in out.lines() {
+        if line.starts_with('\t') {
+            continue;
+        }
+        let mut words = line.split(' ');
+        let first = words.next().unwrap_or("");
+        if first.len() == 40 && first.bytes().all(|b| b.is_ascii_hexdigit()) {
+            let Some(at) = words.nth(1).and_then(|n| n.parse::<usize>().ok()).filter(|n| *n > 0) else { continue };
+            let next = blame.commits.len();
+            let index = *known.entry(first).or_insert(next);
+            if index == next {
+                blame.commits.push(Blamed { id: first.to_string(), ..Default::default() });
+            }
+            if blame.lines.len() < at {
+                blame.lines.resize(at, None);
+            }
+            blame.lines[at - 1] = Some(index);
+            current = Some((index, at));
+            continue;
+        }
+        let Some((index, _)) = current else { continue };
+        let commit = &mut blame.commits[index];
+        let (key, value) = line.split_once(' ').unwrap_or((line, ""));
+        match key {
+            "author" => commit.author = value.to_string(),
+            "author-time" => commit.time = value.parse().unwrap_or(0),
+            "author-tz" => commit.zone = zone_seconds(value),
+            "summary" => commit.summary = value.to_string(),
+            _ => {}
+        }
+    }
+    // Lines not committed yet carry git's id of all zeros.
+    if let Some(zero) = blame.commits.iter().position(|c| c.id.bytes().all(|b| b == b'0')) {
+        for line in &mut blame.lines {
+            if *line == Some(zero) {
+                *line = None;
+            }
+        }
+    }
+    blame
+}
+
+/// `+0200` as seconds.
+fn zone_seconds(zone: &str) -> i64 {
+    let (sign, digits) = match zone.as_bytes().first() {
+        Some(b'-') => (-1, &zone[1..]),
+        Some(b'+') => (1, &zone[1..]),
+        _ => (1, zone),
+    };
+    let n: i64 = digits.parse().unwrap_or(0);
+    sign * (n / 100 * 3600 + n % 100 * 60)
+}
+
+/// The calendar day `days` after 1970-01-01.
+fn civil(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
 /// A file's bytes as text to show, or why they are not shown.

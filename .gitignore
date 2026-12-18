@@ -1,3 +1,5 @@
 /target
 /dist
 .lightdroid/
+# The maintainer script that makes the completion lists is kept outside.
+/library-pack.sh
