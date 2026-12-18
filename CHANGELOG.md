@@ -5,9 +5,19 @@ What changed in each release of Light IDE for Android. New entries go under
 the notes on the GitHub release page.
 
 ## [Unreleased]
-[Unreleased]: https://github.com/FranAguilera/light-ide-for-android/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/FranAguilera/light-ide-for-android/compare/v0.7.0...HEAD
 
 ### Added
+
+### Changed
+
+### Fixed
+
+## [0.7.0] - 2026-12-18
+[0.7.0]: https://github.com/FranAguilera/light-ide-for-android/compare/v0.6.0...v0.7.0
+
+### Added
+
 - Kotlin completion offers the public names of the Kotlin standard library,
   kotlinx.coroutines and the common androidx libraries (Compose, Material 3,
   lifecycle, activity, core), with their import: types and functions where
@@ -60,12 +70,14 @@ the notes on the GitHub release page.
   UI thread.
 
 ### Changed
+
 - Changes and History opens at once and asks git for the changes, the
   history and the branch side by side, not one after another. A commit,
   or a file of one, is read on another thread while the window says it is
   loading, so a large one never holds the window up.
 
 ### Fixed
+
 - The gutter's change marks are one bar for each run of changed lines,
   without gaps between the lines.
 
