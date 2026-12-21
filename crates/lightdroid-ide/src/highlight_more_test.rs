@@ -8,8 +8,14 @@ fn the_extension_says_which_colours() {
     let of = |name: &str| Syntax::from_path(std::path::Path::new(name));
     assert_eq!(of("src/main.rs"), Syntax::Rust);
     assert_eq!(of("App.swift"), Syntax::Swift);
-    for name in ["View.m", "View.mm", "View.h"] {
+    for name in ["View.m", "View.mm"] {
         assert_eq!(of(name), Syntax::ObjC, "{name}");
+    }
+    for name in ["jni/audio.c", "jni/audio.cpp", "audio.cc", "audio.h", "audio.hpp"] {
+        assert_eq!(of(name), Syntax::Cpp, "{name}");
+    }
+    for name in ["index.js", "App.jsx", "metro.config.cjs", "App.tsx", "index.ts", "index.d.ts"] {
+        assert_eq!(of(name), Syntax::Script, "{name}");
     }
     for name in ["run.sh", "run.bash", "env.zsh", "gradlew", "tools/bazelw"] {
         assert_eq!(of(name), Syntax::Shell, "{name}");
@@ -329,4 +335,126 @@ fn yaml_colours() {
     assert_eq!(c("\"a#b\""), theme().string);
     assert_eq!(c("true"), theme().keyword);
     assert_eq!(c("my_app"), theme().text);
+}
+
+#[test]
+fn cpp_colours() {
+    let src = r#"
+#include <jni.h>
+#include "engine.h"
+#define LIMIT 0x1f
+namespace audio {
+template <typename T> class Engine final : public Base<T> {
+public:
+    explicit Engine(size_t count) : count_{count} {}
+    void stop() override { player->Close(1'000); }
+};
+}
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_example_Audio_start(JNIEnv *env, jobject thiz) {
+    const char *raw = R"x(a "quoted" )" class)x"; char q = '"'; // it's done
+    auto n = static_cast<int>(3.5f); /* a comment */
+    return env->NewStringUTF(raw);
+}
+"#;
+    let c = |needle: &str| colour_of(src, Syntax::Cpp, needle);
+    assert_eq!(c("#include"), theme().annotation);
+    assert_eq!(c("<jni.h>"), theme().string);
+    assert_eq!(c("\"engine.h\""), theme().string);
+    assert_eq!(c("LIMIT"), theme().property);
+    assert_eq!(c("0x1f"), theme().number);
+    for word in ["namespace", "template", "typename", "class", "final", "public", "explicit", "override", "extern"] {
+        assert_eq!(c(word), theme().keyword, "{word}");
+    }
+    assert_eq!(c("Engine"), theme().type_name);
+    assert_eq!(c("size_t"), theme().type_name);
+    assert_eq!(c("stop"), theme().function);
+    assert_eq!(c("Close"), theme().function);
+    assert_eq!(c("1'000"), theme().number);
+    assert_eq!(c("Java_com_example_Audio_start"), theme().function);
+    assert_eq!(c("R\"x(a \"quoted\" )\" class)x\""), theme().string);
+    assert_eq!(c("'\"'"), theme().string);
+    assert_eq!(c("// it's done"), theme().comment);
+    assert_eq!(c("static_cast"), theme().keyword);
+    assert_eq!(c("3.5f"), theme().number);
+    assert_eq!(c("/* a comment */"), theme().comment);
+    assert_eq!(c("NewStringUTF"), theme().function);
+    assert_eq!(colour_of("int f() { return a < b; }", Syntax::Cpp, "b"), theme().text);
+    assert_eq!(colour_of("x = p->count;", Syntax::Cpp, "count"), theme().property);
+    assert_eq!(colour_of("x = p > count;", Syntax::Cpp, "count"), theme().text);
+    // A header may be Objective-C's.
+    let header = "#import <UIKit/UIKit.h>\n@interface View : UIView\n@property (nonatomic) NSString *name;\n@end\n";
+    assert_eq!(colour_of(header, Syntax::Cpp, "<UIKit/UIKit.h>"), theme().string);
+    assert_eq!(colour_of(header, Syntax::Cpp, "@interface"), theme().keyword);
+    assert_eq!(colour_of(header, Syntax::Cpp, "nonatomic"), theme().keyword);
+    // One left open does not reach over the rest of the file.
+    assert_eq!(colour_of("char *a = \"open;\nreturn 1;", Syntax::Cpp, "return"), theme().keyword);
+}
+
+#[test]
+fn javascript_and_typescript_colours() {
+    let src = r#"#!/usr/bin/env node
+import React, { useState } from 'react';
+import type { Props } from "./types";
+export default function App({ name, ...rest }: Props) {
+  const [count, setCount] = useState<number>(0);
+  const label = `Hi ${name ? `dear ${name}` : "}"} there`;
+  const clean = label.replace(/['"/]\/+[/]/gi, '');
+  const half = count / 2 / 1; // it's half
+  type Id = string;
+  return (
+    <View style={styles.root} testID="app">
+      <Text>Don't stop</Text>
+      <br />
+    </View>
+  );
+}
+@Component
+class Store { async load() { await fetch(API_URL); } }
+"#;
+    let c = |needle: &str| colour_of(src, Syntax::Script, needle);
+    assert_eq!(c("#!/usr/bin/env node"), theme().comment);
+    for word in
+        ["import", "from", "type", "export", "default", "function", "const", "number", "return", "async", "await"]
+    {
+        assert_eq!(c(word), theme().keyword, "{word}");
+    }
+    assert_eq!(c("'react'"), theme().string);
+    assert_eq!(c("Props"), theme().type_name);
+    assert_eq!(c("App"), theme().function);
+    assert_eq!(c("rest"), theme().text);
+    assert_eq!(c("setCount"), theme().text);
+    assert_eq!(c("`Hi ${name ? `dear ${name}` : \"}\"} there`"), theme().string);
+    assert_eq!(c("replace"), theme().function);
+    assert_eq!(c("/['\"/]\\/+[/]/gi"), theme().string);
+    assert_eq!(c("2"), theme().number);
+    assert_eq!(c("// it's half"), theme().comment);
+    assert_eq!(c("View"), theme().type_name);
+    assert_eq!(c("style"), theme().property);
+    assert_eq!(c("\"app\""), theme().string);
+    assert_eq!(c("br"), theme().type_name);
+    assert_eq!(c("@Component"), theme().annotation);
+    assert_eq!(c("fetch"), theme().function);
+    assert_eq!(c("API_URL"), theme().property);
+    // The apostrophe in the text between two tags opens no string.
+    assert_eq!(c("stop"), theme().text);
+}
+
+#[test]
+fn javascript_words_that_are_also_names() {
+    let of = |src: &str, needle: &str| colour_of(src, Syntax::Script, needle);
+    assert_eq!(of("f({ type: 'x', of: 1 })", "type"), theme().text);
+    assert_eq!(of("for (const a of list) {}", "of"), theme().keyword);
+    assert_eq!(of("total(number)", "number"), theme().text);
+    assert_eq!(of("let number = 1", "number"), theme().text);
+    assert_eq!(of("x as number", "number"), theme().keyword);
+    assert_eq!(of("get(x)", "get"), theme().function);
+    assert_eq!(of("p.catch(e)", "catch"), theme().function);
+    // Dividing, comparing and types between angle brackets.
+    assert_eq!(of("(a) / b / c", "b"), theme().text);
+    assert_eq!(of("if (a <b) {}", "b"), theme().text);
+    assert_eq!(of("x = a / 2 // half / of", "// half / of"), theme().comment);
+    assert_eq!(of("return /a b/.test(s)", "/a b/"), theme().string);
+    // Templates as deep as anyone can write them.
+    tiled(&"`${".repeat(100_000), Syntax::Script, "deep templates");
 }

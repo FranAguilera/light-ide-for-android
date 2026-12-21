@@ -51,19 +51,21 @@ pub fn directory(name: &str, package: bool) -> Result<PathBuf, String> {
     Ok(nested.components().collect())
 }
 
+/// Refuses what cannot be the name of a class.
+pub fn identifier(stem: &str) -> Result<(), String> {
+    let ok = !stem.is_empty()
+        && !stem.as_bytes()[0].is_ascii_digit()
+        && stem.chars().all(|c| c.is_alphanumeric() || c == '_');
+    if ok {
+        Ok(())
+    } else {
+        Err(format!("“{stem}” is not a valid name: use letters, digits and _"))
+    }
+}
+
 /// File name and contents for a new file called `name` in `dir`.
 pub fn template(kind: NewKind, name: &str, dir: &Path) -> Result<(String, String), String> {
     let stem = |ext: &str| name.strip_suffix(ext).unwrap_or(name).to_string();
-    let identifier = |stem: &str| {
-        let ok = !stem.is_empty()
-            && !stem.as_bytes()[0].is_ascii_digit()
-            && stem.chars().all(|c| c.is_alphanumeric() || c == '_');
-        if ok {
-            Ok(())
-        } else {
-            Err(format!("“{stem}” is not a valid name: use letters, digits and _"))
-        }
-    };
     if name.contains('/') {
         return Err("Enter a name without slashes".to_string());
     }

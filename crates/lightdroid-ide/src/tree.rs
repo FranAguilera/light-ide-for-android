@@ -86,6 +86,10 @@ pub enum Icon {
     /// A Kotlin or Java file not named after a type it declares.
     Kotlin,
     Java,
+    /// In a list of names: one outside any class, and one of a class.
+    Function,
+    Method,
+    Property,
     Other,
 }
 
@@ -185,6 +189,29 @@ fn declared(text: &str, stem: &str, fallback: Icon) -> Icon {
         }
     }
     fallback
+}
+
+/// The icon of a declaration in a list of names.
+pub fn symbol_icon(kind: &str, is_member: bool) -> Icon {
+    match kind {
+        "fun" if is_member => Icon::Method,
+        "fun" => Icon::Function,
+        "property" | "get" | "enum entry" => Icon::Property,
+        "interface" => Icon::Interface,
+        "object" | "companion object" => Icon::Object,
+        "enum" => Icon::Enum,
+        "target" => Icon::Module,
+        _ => Icon::Class,
+    }
+}
+
+/// The icon of a file by its name alone, for a list made while typing.
+pub fn quick_file_icon(rel: &str) -> Icon {
+    match rel.rsplit('.').next() {
+        Some("kt") => Icon::Kotlin,
+        Some("java") => Icon::Java,
+        _ => Icon::Other,
+    }
 }
 
 pub fn file_icon(path: &Path) -> Icon {
@@ -457,7 +484,9 @@ pub fn file_color(name: &str) -> Color32 {
             theme().icon_green
         }
         "xml" | "json" | "yaml" | "yml" | "html" | "htm" => theme().icon_yellow,
-        "m" | "mm" | "h" => theme().icon_purple,
+        "m" | "mm" | "h" | "hh" | "hpp" | "hxx" => theme().icon_purple,
+        "c" | "cc" | "cpp" | "cxx" | "ts" | "tsx" | "mts" | "cts" => theme().icon_blue,
+        "js" | "jsx" | "mjs" | "cjs" => theme().icon_yellow,
         _ => theme().icon_grey,
     }
 }
@@ -469,7 +498,7 @@ const ROW: f32 = 23.0;
 pub fn paint_icon(painter: &egui::Painter, c: egui::Pos2, icon: Icon, file: Color32) {
     let p = |dx: f32, dy: f32| egui::pos2(c.x + dx, c.y + dy);
     let letter = |ch: char, color: Color32| {
-        painter.circle_stroke(c, 7.0, egui::Stroke::new(1.2, color));
+        painter.circle(c, 7.0, color.gamma_multiply(0.16), egui::Stroke::new(1.2, color));
         painter.text(p(0.0, 0.0), egui::Align2::CENTER_CENTER, ch, egui::FontId::proportional(9.5), color);
     };
     let folder = |color: Color32| {
@@ -491,6 +520,9 @@ pub fn paint_icon(painter: &egui::Painter, c: egui::Pos2, icon: Icon, file: Colo
         Icon::Enum => letter('E', theme().icon_orange),
         Icon::Kotlin => letter('K', theme().icon_purple),
         Icon::Java => letter('J', theme().icon_orange),
+        Icon::Function => letter('f', theme().red),
+        Icon::Method => letter('m', theme().red),
+        Icon::Property => letter('v', theme().icon_purple),
         Icon::Other => {
             let page = vec![p(-4.5, -6.5), p(1.5, -6.5), p(4.5, -3.5), p(4.5, 6.5), p(-4.5, 6.5)];
             painter.add(egui::Shape::closed_line(page, egui::Stroke::new(1.2, file)));

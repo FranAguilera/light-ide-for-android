@@ -1,5 +1,5 @@
-//! Rust, Swift, Objective-C, Dart, shell scripts, Bazel files, JSON, TOML,
-//! YAML and HTML: lighter colouring than Kotlin and Java get. Comments, strings, numbers, keywords, names that
+//! Rust, Swift, Objective-C, C, C++, Dart, JavaScript, TypeScript, shell
+//! scripts, Bazel files, JSON, TOML, YAML and HTML: lighter colouring than Kotlin and Java get. Comments, strings, numbers, keywords, names that
 //! are called and names that start with a capital; nothing is followed
 //! through scopes.
 
@@ -137,6 +137,198 @@ pub(super) const OBJC: &[&str] = &[
     "while",
 ];
 
+pub(super) const CPP: &[&str] = &[
+    "NULL",
+    "alignas",
+    "alignof",
+    "asm",
+    "auto",
+    "bool",
+    "break",
+    "case",
+    "catch",
+    "char",
+    "char16_t",
+    "char32_t",
+    "char8_t",
+    "class",
+    "co_await",
+    "co_return",
+    "co_yield",
+    "concept",
+    "const",
+    "const_cast",
+    "consteval",
+    "constexpr",
+    "constinit",
+    "continue",
+    "decltype",
+    "default",
+    "delete",
+    "do",
+    "double",
+    "dynamic_cast",
+    "else",
+    "enum",
+    "explicit",
+    "export",
+    "extern",
+    "false",
+    "final",
+    "float",
+    "for",
+    "friend",
+    "goto",
+    "if",
+    "inline",
+    "instancetype",
+    "int",
+    "long",
+    "mutable",
+    "namespace",
+    "new",
+    "noexcept",
+    "nonatomic",
+    "nullptr",
+    "operator",
+    "override",
+    "private",
+    "protected",
+    "public",
+    "register",
+    "reinterpret_cast",
+    "requires",
+    "restrict",
+    "return",
+    "short",
+    "signed",
+    "sizeof",
+    "static",
+    "static_assert",
+    "static_cast",
+    "struct",
+    "switch",
+    "template",
+    "this",
+    "thread_local",
+    "throw",
+    "true",
+    "try",
+    "typedef",
+    "typeid",
+    "typename",
+    "union",
+    "unsigned",
+    "using",
+    "virtual",
+    "void",
+    "volatile",
+    "wchar_t",
+    "while",
+];
+
+pub(super) const SCRIPT: &[&str] = &[
+    "abstract",
+    "any",
+    "as",
+    "asserts",
+    "async",
+    "await",
+    "bigint",
+    "boolean",
+    "break",
+    "case",
+    "catch",
+    "class",
+    "const",
+    "continue",
+    "debugger",
+    "declare",
+    "default",
+    "delete",
+    "do",
+    "else",
+    "enum",
+    "export",
+    "extends",
+    "false",
+    "finally",
+    "for",
+    "from",
+    "function",
+    "get",
+    "if",
+    "implements",
+    "import",
+    "in",
+    "infer",
+    "instanceof",
+    "interface",
+    "is",
+    "keyof",
+    "let",
+    "namespace",
+    "never",
+    "new",
+    "null",
+    "number",
+    "object",
+    "of",
+    "override",
+    "private",
+    "protected",
+    "public",
+    "readonly",
+    "return",
+    "satisfies",
+    "set",
+    "static",
+    "string",
+    "super",
+    "switch",
+    "symbol",
+    "this",
+    "throw",
+    "true",
+    "try",
+    "type",
+    "typeof",
+    "undefined",
+    "unique",
+    "unknown",
+    "var",
+    "void",
+    "while",
+    "with",
+    "yield",
+];
+
+/// Words of JavaScript and TypeScript that are also common names: keywords
+/// only in front of another word (`type Props`, `get size()`, `x as Foo`).
+const SCRIPT_SOFT: &[&str] = &[
+    "abstract",
+    "as",
+    "asserts",
+    "async",
+    "declare",
+    "from",
+    "get",
+    "infer",
+    "is",
+    "keyof",
+    "namespace",
+    "of",
+    "override",
+    "readonly",
+    "satisfies",
+    "set",
+    "type",
+    "unique",
+];
+
+/// TypeScript's own types: keywords only where a type can stand.
+const SCRIPT_TYPES: &[&str] = &["any", "bigint", "boolean", "never", "number", "object", "string", "symbol", "unknown"];
+
 pub(super) const SHELL: &[&str] = &[
     "break", "case", "continue", "declare", "do", "done", "elif", "else", "esac", "eval", "exec", "exit", "export",
     "fi", "for", "function", "if", "in", "local", "readonly", "return", "select", "set", "shift", "source", "then",
@@ -267,6 +459,101 @@ fn dart_string_end(b: &[u8], i: usize) -> usize {
     b.len()
 }
 
+/// The end of a JavaScript template at `i`, with every `${ … }` in it and the
+/// templates inside those. Not recursive: they nest as deep as the text says.
+fn template_end(b: &[u8], i: usize) -> usize {
+    // For each `${` that is open, the braces open inside it.
+    let mut open: Vec<usize> = Vec::new();
+    let mut code = false;
+    let mut j = i + 1;
+    while j < b.len() {
+        match (code, b[j]) {
+            (false, b'\\') => j += 1,
+            (false, b'`') if open.is_empty() => return j + 1,
+            (false, b'`') => code = true,
+            (false, b'$') if b.get(j + 1) == Some(&b'{') => {
+                open.push(0);
+                code = true;
+                j += 1;
+            }
+            (true, b'`') => code = false,
+            (true, b'\'' | b'"') => j = line_string_end(b, j, false) - 1,
+            (true, b'{') => *open.last_mut().unwrap() += 1,
+            (true, b'}') => match open.last_mut() {
+                Some(depth) if *depth > 0 => *depth -= 1,
+                _ => {
+                    open.pop();
+                    code = false;
+                }
+            },
+            _ => {}
+        }
+        j += 1;
+    }
+    b.len()
+}
+
+/// The end of a regular expression at `i`, if the `/` there opens one: after
+/// a value it divides, and after a `<` it closes a tag.
+fn regex_end(text: &str, i: usize, toks: &[Tok]) -> Option<usize> {
+    /// Longer ones are not looked for, so that a file of one long line is
+    /// not read again from each `/`.
+    const LONGEST: usize = 1000;
+    let before = toks.iter().rev().find(|t| !matches!(t.kind, Kind::Newline | Kind::Comment));
+    let opens = before.is_none_or(|t| match t.kind {
+        Kind::Punct(c) => !matches!(c, b')' | b']' | b'}' | b'<'),
+        Kind::Ident => matches!(
+            &text[t.start..t.end],
+            "return"
+                | "typeof"
+                | "case"
+                | "in"
+                | "of"
+                | "delete"
+                | "void"
+                | "throw"
+                | "new"
+                | "else"
+                | "do"
+                | "yield"
+                | "await"
+        ),
+        _ => false,
+    });
+    let b = text.as_bytes();
+    if !opens || b.get(i + 1) == Some(&b'>') {
+        return None;
+    }
+    // A `/` between square brackets does not close it.
+    let mut class = false;
+    let mut j = i + 1;
+    while j < b.len().min(i + LONGEST) {
+        match b[j] {
+            b'\n' => return None,
+            b'\\' if b.get(j + 1) != Some(&b'\n') => j += 1,
+            b'[' => class = true,
+            b']' => class = false,
+            b'/' if !class => return Some((j + 1..b.len()).find(|&k| !b[k].is_ascii_alphabetic()).unwrap_or(b.len())),
+            _ => {}
+        }
+        j += 1;
+    }
+    None
+}
+
+/// A C++ raw string at `i` (`R"(…)"`, `R"x(…)x"`, with `L`, `u`, `U` or `u8` in
+/// front or not): where it ends.
+fn cpp_raw_string_end(text: &str, i: usize) -> Option<usize> {
+    let rest = &text[i..];
+    let prefix = ["R\"", "LR\"", "uR\"", "UR\"", "u8R\""].into_iter().find(|p| rest.starts_with(p))?;
+    let from = i + prefix.len();
+    // What stands before the bracket is at most 16 characters.
+    let name = text.as_bytes()[from..].iter().take(17).position(|c| *c == b'(')?;
+    let name = text.get(from..from + name).filter(|n| !n.contains([' ', ')', '\\', '"', '\n']))?;
+    let close = format!("){name}\"");
+    Some(text[from..].find(&close).map_or(text.len(), |p| from + p + close.len()))
+}
+
 /// Whether the language is one of those coloured here, HTML aside.
 pub(super) fn covers(syntax: Syntax) -> bool {
     matches!(
@@ -274,6 +561,8 @@ pub(super) fn covers(syntax: Syntax) -> bool {
         Syntax::Rust
             | Syntax::Swift
             | Syntax::ObjC
+            | Syntax::Cpp
+            | Syntax::Script
             | Syntax::Shell
             | Syntax::Starlark
             | Syntax::Json
@@ -288,6 +577,8 @@ pub(super) fn keywords(syntax: Syntax) -> &'static [&'static str] {
         Syntax::Rust => RUST,
         Syntax::Swift => SWIFT,
         Syntax::ObjC => OBJC,
+        Syntax::Cpp => CPP,
+        Syntax::Script => SCRIPT,
         Syntax::Shell => SHELL,
         Syntax::Starlark => STARLARK,
         Syntax::Json => &["false", "null", "true"],
@@ -388,7 +679,7 @@ fn heredoc(text: &str, i: usize) -> Option<(usize, usize)> {
     Some((body, b.len()))
 }
 
-/// The tokens of Rust, Swift, Objective-C or shell source.
+/// The tokens of any of these languages.
 pub(super) fn lex(text: &str, syntax: Syntax) -> Vec<Tok> {
     let b = text.as_bytes();
     let n = b.len();
@@ -396,6 +687,9 @@ pub(super) fn lex(text: &str, syntax: Syntax) -> Vec<Tok> {
         (syntax == Syntax::Rust, syntax == Syntax::Swift, syntax == Syntax::ObjC, syntax == Syntax::Shell);
     let (starlark, toml) = (syntax == Syntax::Starlark, syntax == Syntax::Toml);
     let (dart, yaml) = (syntax == Syntax::Dart, syntax == Syntax::Yaml);
+    let (cpp, script) = (syntax == Syntax::Cpp, syntax == Syntax::Script);
+    // A header can be of either.
+    let objc = objc || cpp;
     // How many brackets of TOML values are open here.
     let mut nested = 0usize;
     let mut toks: Vec<Tok> = Vec::new();
@@ -477,6 +771,22 @@ pub(super) fn lex(text: &str, syntax: Syntax) -> Vec<Tok> {
             (Kind::Comment, text[i..].find('\n').map_or(n, |p| i + p))
         } else if !starlark && !toml && c == b'/' && at(1) == b'*' {
             (Kind::Comment, block_comment_end(text, i, rust || swift || dart))
+        } else if script && c == b'`' {
+            (Kind::Str, template_end(b, i))
+        } else if script && c == b'#' && i == 0 && at(1) == b'!' {
+            (Kind::Comment, text.find('\n').unwrap_or(n))
+        } else if let Some(end) = (script && c == b'/').then(|| regex_end(text, i, &toks)).flatten() {
+            (Kind::Str, end)
+        } else if script && c == b'\'' {
+            // The apostrophe of `<Text>Don't</Text>` opens nothing.
+            let word = toks.last().filter(|t| t.kind == Kind::Ident && t.end == i).map(|t| &text[t.start..t.end]);
+            if word.is_some_and(|w| SCRIPT.binary_search(&w).is_err()) {
+                (Kind::Punct(c), i + 1)
+            } else {
+                (Kind::Str, line_string_end(b, i, false))
+            }
+        } else if let Some(end) = cpp.then(|| cpp_raw_string_end(text, i)).flatten() {
+            (Kind::Str, end)
         } else if rust && matches!(c, b'r' | b'b') && raw_string_end(text, i).is_some() {
             (Kind::Str, raw_string_end(text, i).unwrap_or(n))
         } else if rust && c == b'b' && matches!(at(1), b'"' | b'\'') {
@@ -523,11 +833,17 @@ pub(super) fn lex(text: &str, syntax: Syntax) -> Vec<Tok> {
         } else if objc && c == b'<' && preprocessor_include(text, &toks) {
             // `#import <UIKit/UIKit.h>`.
             (Kind::Str, text[i..].find(['>', '\n']).map_or(n, |p| i + p + 1))
-        } else if ((swift || objc) && matches!(c, b'@' | b'#') || (dart && c == b'@')) && is_ident_start(at(1)) {
+        } else if ((swift || objc) && matches!(c, b'@' | b'#') || ((dart || script) && c == b'@'))
+            && is_ident_start(at(1))
+        {
             (Kind::Annot, word_end(i + 1))
         } else if c.is_ascii_digit() {
             let mut j = i + 1;
-            while j < n && (is_ident(b[j]) || (b[j] == b'.' && b.get(j + 1).is_some_and(u8::is_ascii_digit))) {
+            // `1.5`, and C++'s `1'000`.
+            while j < n
+                && (is_ident(b[j])
+                    || ((b[j] == b'.' || (cpp && b[j] == b'\'')) && b.get(j + 1).is_some_and(u8::is_ascii_digit)))
+            {
                 j += 1;
             }
             (Kind::Num, j)
@@ -556,11 +872,29 @@ fn preprocessor_include(text: &str, toks: &[Tok]) -> bool {
     toks.last().is_some_and(|t| t.kind == Kind::Annot && matches!(&text[t.start..t.end], "#import" | "#include"))
 }
 
+/// Whether a word of `SCRIPT` is a keyword here, or a name like any other.
+fn script_keyword(text: &str, word: &str, prev: Option<&Tok>, next: Option<&Tok>) -> bool {
+    if SCRIPT_TYPES.contains(&word) {
+        prev.is_some_and(|t| match t.kind {
+            Kind::Punct(c) => matches!(c, b':' | b'<' | b'|' | b'&' | b'='),
+            Kind::Ident => matches!(&text[t.start..t.end], "as" | "is" | "extends" | "satisfies"),
+            _ => false,
+        })
+    } else if SCRIPT_SOFT.contains(&word) {
+        next.is_some_and(|t| matches!(t.kind, Kind::Ident | Kind::Str | Kind::Punct(b'{' | b'[')))
+            || (word == "async" && next.is_some_and(|t| t.kind == Kind::Punct(b'(')))
+    } else {
+        true
+    }
+}
+
 /// One colour per token; `None` is plain text.
 pub(super) fn colour(text: &str, toks: &[Tok], syntax: Syntax) -> Vec<Option<Color32>> {
     let b = text.as_bytes();
     let words = keywords(syntax);
     let (rust, objc, shell) = (syntax == Syntax::Rust, syntax == Syntax::ObjC, syntax == Syntax::Shell);
+    let (cpp, script) = (syntax == Syntax::Cpp, syntax == Syntax::Script);
+    let objc = objc || cpp;
     let punct = |t: Option<&Tok>, c: u8| t.is_some_and(|t| t.kind == Kind::Punct(c));
     let mut out = Vec::with_capacity(toks.len());
     // How many round brackets are open here.
@@ -610,7 +944,14 @@ pub(super) fn colour(text: &str, toks: &[Tok], syntax: Syntax) -> Vec<Option<Col
             Kind::Annot | Kind::Label => Some(theme().annotation),
             Kind::Newline | Kind::Punct(_) => None,
             Kind::Ident => {
-                let member = punct(prev, b'.') && !shell;
+                // The byte in front of the token before: `-` in `a->b`, `.` in `...a`.
+                let earlier = prev.and_then(|t| t.start.checked_sub(1)).map(|p| b[p]);
+                let member = (punct(prev, b'.') && !shell && !(script && earlier == Some(b'.')))
+                    || (cpp && punct(prev, b'>') && earlier == Some(b'-'))
+                    || (script && punct(prev, b'#'));
+                let keyword = !member
+                    && words.binary_search(&word).is_ok()
+                    && (!script || script_keyword(text, word, prev, next));
                 let first = word.as_bytes()[0];
                 let upper = first.is_ascii_uppercase();
                 let constant = upper
@@ -633,10 +974,34 @@ pub(super) fn colour(text: &str, toks: &[Tok], syntax: Syntax) -> Vec<Option<Col
                 let argument = syntax == Syntax::Starlark
                     && paren > 0
                     && next.is_some_and(|t| t.kind == Kind::Punct(b'=') && b.get(t.end) != Some(&b'='));
+                // `<div` and `</div`, but not `a < b` or `f<T>`.
+                let tag = script && punct(prev, b'<') && prev.is_some_and(|t| t.end == tok.start) && {
+                    let before = i.checked_sub(2).map(|p| &toks[p]);
+                    before.is_none_or(|t| match t.kind {
+                        Kind::Ident => words.binary_search(&&text[t.start..t.end]).is_ok(),
+                        Kind::Punct(c) => !matches!(c, b')' | b']'),
+                        kind => kind != Kind::Num,
+                    })
+                } || (script && punct(prev, b'/') && earlier == Some(b'<'));
+                // `style={…}` and `name="…"` in a tag.
+                let attribute = script
+                    && punct(next, b'=')
+                    && next.is_some_and(|t| t.start == tok.end && matches!(b.get(t.end), Some(b'{' | b'"')));
+                // `Java_com_example_Audio_start(`, `env->NewStringUTF(`.
+                let native = cpp && called && !constant && (member || word.contains('_'));
                 if argument {
                     Some(theme().named_argument)
-                } else if !member && words.binary_search(&word).is_ok() {
+                } else if tag {
+                    Some(theme().type_name)
+                } else if attribute {
+                    Some(theme().property)
+                } else if keyword {
                     Some(theme().keyword)
+                } else if native {
+                    Some(theme().function)
+                } else if cpp && word.len() > 2 && word.ends_with("_t") {
+                    // `size_t`, `int32_t`.
+                    Some(theme().type_name)
                 } else if declared {
                     Some(theme().function)
                 } else if assigned || constant {

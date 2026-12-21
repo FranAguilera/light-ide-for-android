@@ -479,3 +479,45 @@ fn a_resource_is_found_in_the_module_of_the_code() {
     assert_eq!(find_resource(Path::new("/nowhere/Main.kt"), "drawable", "icon"), None);
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn resources_named_in_code_and_in_xml() {
+    let text = "import a.b.R as CoreR\nimport a.Foo as BarR\n";
+    let of =
+        |line: &str| code_resource(text, line, line.rfind('.').map_or(0, |p| p + 1)).map(|(k, n)| format!("{k}/{n}"));
+    assert_eq!(of("f(R.string.title)").as_deref(), Some("string/title"));
+    assert_eq!(of("a.b.R.id.é_1").as_deref(), Some("id/é_1"));
+    assert_eq!(of("CoreR.color.red").as_deref(), Some("color/red"));
+    for line in [
+        "BarR.color.red",
+        "r.string.title",
+        "R().string.title",
+        "string.title",
+        ".title",
+        "title",
+        "",
+        "R.string.",
+        "R. string.x",
+    ] {
+        assert_eq!(of(line), None, "{line}");
+    }
+    let names = |line: &'static str, values| {
+        xml_names(line, 1, values).into_iter().map(|n| (n.kind, n.name, n.col, n.declares)).collect::<Vec<_>>()
+    };
+    let one = |kind: &str, name, col, declares| vec![(kind.to_string(), name, col, declares)];
+    assert_eq!(names("é a=\"@string/title\"", false), one("string", "title", 14, false));
+    assert_eq!(names("a=\"@+id/title\"", false), one("id", "title", 9, true));
+    assert_eq!(names("a=\"?attr/Theme.App\"", false), one("attr", "Theme.App", 10, false));
+    assert_eq!(names("a=\"@com.x:string/title\"", false), one("string", "title", 18, false));
+    assert_eq!(names("a=\"@android:string/ok\" b=\"@null\" c=\"a@b/\" d=\"@{x/y}\"", false), []);
+    assert_eq!(names("<string-array name=\"days\">", true), one("array", "days", 21, true));
+    assert_eq!(names("<item type=\"id\" name=\"x\"/>", true), one("id", "x", 23, true));
+    assert_eq!(names("<item name=\"colorPrimary\">#fff</item>", true), []);
+    assert_eq!(names("<string name=\"title\">", false), [], "only in a values file");
+    assert_eq!(
+        (module_dir("a/b/src/main/A.kt"), module_dir("a/res/values/x.xml"), module_dir("A.kt")),
+        ("a/b", "a", "")
+    );
+    assert!(is_file_of("a/res/drawable-hdpi/icon.9.png", "drawable", "icon"));
+    assert!(!is_file_of("a/res/drawable/icon.xml", "string", "icon") && !is_file_of("icon.xml", "drawable", "icon"));
+}

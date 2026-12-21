@@ -9,7 +9,7 @@
 use crate::compare::{self, Side};
 use crate::git::{self, Change, Commit, Kind, Repo};
 use crate::highlight::{self, Syntax};
-use crate::theme::theme;
+use crate::theme::{self, theme};
 use eframe::egui::{self, Align2, Color32, FontId, Key, Modifiers, RichText, Sense};
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
@@ -211,7 +211,12 @@ impl DiffView {
         }
         let row_h = (size * highlight::line_height()).round();
         let full = ui.available_rect_before_wrap();
-        let half = ((full.width() - 1.0) / 2.0).floor();
+        // A file that is new, or gone, has one side: it gets all the width.
+        let has = |side: fn(&Row) -> bool| self.rows.iter().any(side);
+        let old_side = has(|row| matches!(row, Row::Line { old: Some(_), .. }));
+        let new_side = has(|row| matches!(row, Row::Line { new: Some(_), .. }));
+        let both = old_side && new_side;
+        let half = if both { ((full.width() - 1.0) / 2.0).floor() } else { full.width() };
         let digits = self.left.len().max(self.right.len()).to_string().len().max(3);
         let gutter = digits as f32 * size * 0.62 + 30.0;
         if ui.rect_contains_pointer(full) {
@@ -245,18 +250,31 @@ impl DiffView {
                         }
                     }
                     Row::Line { old, new, changed } => {
-                        painter.vline(rect.left() + half + 0.5, rect.y_range(), (1.0, theme().line));
+                        if both {
+                            painter.vline(rect.left() + half + 0.5, rect.y_range(), (1.0, theme().line));
+                        }
                         let sides = [
                             (rect.with_max_x(rect.left() + half), old, theme().red, "−"),
                             (rect.with_min_x(rect.right() - half), new, theme().added, "+"),
                         ];
                         for (n, (area, line, colour, mark)) in sides.into_iter().enumerate() {
+                            if !both && ![old_side, new_side][n] {
+                                continue;
+                            }
                             if changed {
                                 let fill = match line {
-                                    Some(_) => colour.gamma_multiply(0.2),
+                                    Some(_) => match theme().diff {
+                                        Some((added, removed)) => [removed, added][n],
+                                        None => colour.gamma_multiply(0.2),
+                                    },
                                     None => theme().bg_faint,
                                 };
                                 painter.rect_filled(area, 0.0, fill);
+                                // A deeper shade behind the numbers.
+                                if line.is_some() && theme().diff.is_some() {
+                                    let numbers = area.with_max_x(area.left() + gutter - 16.0);
+                                    painter.rect_filled(numbers, 0.0, fill.lerp_to_gamma(colour, 0.14));
+                                }
                             }
                             let Some(line) = line else { continue };
                             let font = highlight::code_font(size * 0.92);
@@ -436,6 +454,8 @@ struct Shown {
 /// A question on screen.
 enum Confirm {
     Discard(Change),
+    DiscardMany(Vec<Change>),
+    Revert(Commit),
     Squash { count: usize, message: String, focus: bool },
 }
 
@@ -470,6 +490,9 @@ pub struct GitWindow {
     /// Where the window first opens; and where it is, to open there next time.
     start: Option<egui::Rect>,
     pub place: Option<egui::Rect>,
+    /// The key of the theme for reviews, as the menu here last left it;
+    /// empty for the editor's.
+    pub theme: String,
     /// Set once git has answered for the first time.
     read_once: bool,
     /// The list moved with ↑ or ↓: bring the picked row into view.
@@ -547,6 +570,7 @@ impl GitWindow {
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
         GitWindow {
+            theme: String::new(),
             trouble: repo.is_none().then(|| "This folder is not in a git repository".to_string()),
             repo,
             name,
@@ -786,8 +810,12 @@ impl GitWindow {
     }
 
     /// The window, drawn into its own viewport.
-    pub fn ui(&mut self, ui: &mut egui::Ui, size: f32) -> Action {
+    /// `size` is that of the code, which can be changed here too.
+    pub fn ui(&mut self, ui: &mut egui::Ui, size: &mut f32) -> Action {
         let ctx = ui.ctx().clone();
+        crate::app::text_keys(&ctx, size);
+        crate::app::pinch_text(ui, ui.max_rect(), size);
+        let size = (*size * 2.0).round() / 2.0;
         let mut action = Action::None;
         self.poll(&ctx);
         self.take_opened();
@@ -890,7 +918,7 @@ impl GitWindow {
 
     /// A scripted step, for screenshots: `history`, `changes`, `pick:A-B`
     /// (commits by place), `file:N` (a changed file by place), `squash`,
-    /// `discard:N`, `summary:TEXT`.
+    /// `discard:N`, `discardall`, `revert:N`, `summary:TEXT`.
     pub fn demo(&mut self, step: &str) {
         let (name, arg) = step.split_once(':').unwrap_or((step, ""));
         match name {
@@ -923,6 +951,12 @@ impl GitWindow {
                     self.confirm = Some(Confirm::Discard(change.clone()));
                 }
             }
+            "revert" => {
+                if let Some(commit) = arg.parse::<usize>().ok().and_then(|i| self.log.get(i)) {
+                    self.confirm = Some(Confirm::Revert(commit.clone()));
+                }
+            }
+            "discardall" => self.ask_discard_ticked(),
             "summary" => self.summary = arg.to_string(),
             "confirm" => self.demo_go = true,
             "commit" => self.demo_commit = true,
@@ -977,6 +1011,7 @@ impl GitWindow {
                 {
                     self.start_reading(ctx);
                 }
+                theme::picker(ui, "Theme", &mut self.theme);
                 if busy {
                     ui.spinner();
                 }
@@ -1105,12 +1140,27 @@ impl GitWindow {
                     self.unticked = self.changes.iter().map(|c| c.path.clone()).collect();
                 }
             }
+            // The ticked files, as for a commit.
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(8.0);
+                let text =
+                    if ticked == self.changes.len() { "Discard All…".into() } else { format!("Discard {ticked}…") };
+                let button = egui::Button::new(RichText::new(text).color(theme().dim));
+                if ui
+                    .add_enabled(ticked > 0 && self.busy.is_none(), button)
+                    .on_hover_text("Discard all selected changes")
+                    .clicked()
+                {
+                    self.ask_discard_ticked();
+                }
+            });
         });
         ui.add_space(2.0);
         let row_h = 26.0;
         let reveal = std::mem::take(&mut self.reveal);
         let mut pick = None;
         let mut discard = None;
+        let mut discard_ticked = false;
         ui.spacing_mut().item_spacing.y = 0.0;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(
             ui,
@@ -1177,6 +1227,11 @@ impl GitWindow {
                             discard = Some(change.clone());
                             ui.close();
                         }
+                        let many = "Discard All Selected Changes…";
+                        if ticked > 1 && ui.add_enabled(self.busy.is_none(), egui::Button::new(many)).clicked() {
+                            discard_ticked = true;
+                            ui.close();
+                        }
                     });
                 }
             },
@@ -1191,6 +1246,20 @@ impl GitWindow {
         if let Some(change) = discard {
             self.confirm = Some(Confirm::Discard(change));
         }
+        if discard_ticked {
+            self.ask_discard_ticked();
+        }
+    }
+
+    /// Asks before discarding the changes to every ticked file.
+    fn ask_discard_ticked(&mut self) {
+        let mut ticked: Vec<Change> =
+            self.changes.iter().filter(|c| !self.unticked.contains(&c.path)).cloned().collect();
+        self.confirm = match ticked.len() {
+            0 => None,
+            1 => ticked.pop().map(Confirm::Discard),
+            _ => Some(Confirm::DiscardMany(ticked)),
+        };
     }
 
     fn commit_box(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -1265,7 +1334,7 @@ impl GitWindow {
         }
         let row_h = 46.0;
         let reveal = std::mem::take(&mut self.reveal);
-        let (mut clicked, mut squash) = (None, false);
+        let (mut clicked, mut squash, mut revert) = (None, false, None);
         ui.spacing_mut().item_spacing.y = 0.0;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, row_h, self.log.len(), |ui, range| {
             for i in range {
@@ -1314,6 +1383,20 @@ impl GitWindow {
                 }
                 response.context_menu(|ui| {
                     let count = self.picked.len();
+                    let merge = commit.parents.len() > 1;
+                    let why = if merge {
+                        "A merge has two sides to go back to: revert it in a terminal"
+                    } else {
+                        "Pick one commit to revert"
+                    };
+                    if ui
+                        .add_enabled(count <= 1 && !merge && self.busy.is_none(), egui::Button::new("Revert Commit…"))
+                        .on_disabled_hover_text(why)
+                        .clicked()
+                    {
+                        revert = Some(commit.clone());
+                        ui.close();
+                    }
                     let label = if count > 1 { format!("Squash {count} Commits…") } else { "Squash…".to_string() };
                     if ui
                         .add_enabled(count > 1 && self.busy.is_none(), egui::Button::new(label))
@@ -1323,6 +1406,7 @@ impl GitWindow {
                         squash = true;
                         ui.close();
                     }
+                    ui.separator();
                     if ui.button("Copy Commit ID").clicked() {
                         ui.ctx().copy_text(commit.id.clone());
                         ui.close();
@@ -1352,6 +1436,9 @@ impl GitWindow {
                 self.shown = None;
                 self.diff = None;
             }
+        }
+        if let Some(commit) = revert {
+            self.confirm = Some(Confirm::Revert(commit));
         }
         if squash {
             self.ask_squash();
@@ -1564,6 +1651,53 @@ impl GitWindow {
                         });
                     });
                 }
+                Confirm::DiscardMany(changes) => {
+                    ui.label(RichText::new(format!("Discard changes to {} files?", changes.len())).strong().size(15.0));
+                    ui.add_space(6.0);
+                    let what = "They go back to how the last commit has them, and files new since then are removed. Your versions are moved to the Trash, in one folder, so you can get them back from there.";
+                    ui.label(RichText::new(what).color(theme().text));
+                    ui.add_space(8.0);
+                    let row_h = 20.0;
+                    egui::ScrollArea::vertical().max_height(200.0).auto_shrink([false, true]).show_rows(ui, row_h, changes.len(), |ui, range| {
+                        for change in &changes[range] {
+                            let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), row_h), Sense::hover());
+                            kind_mark(ui.painter(), egui::pos2(rect.left() + 8.0, rect.center().y), change.kind);
+                            let galley = fitted_path(ui, &change.path, 12.0, rect.width() - 36.0);
+                            let at = egui::pos2(rect.left() + 22.0, rect.center().y - galley.size().y / 2.0);
+                            ui.painter().galley(at, galley, theme().text);
+                        }
+                    });
+                    ui.add_space(14.0);
+                    ui.horizontal(|ui| {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let text = RichText::new(format!("Discard {} Files", changes.len())).strong().color(Color32::WHITE);
+                            if ui.add(egui::Button::new(text).fill(theme().red)).clicked() {
+                                go = true;
+                            }
+                            if ui.button("Cancel").clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+                }
+                Confirm::Revert(commit) => {
+                    ui.label(RichText::new(format!("Revert “{}”?", commit.subject)).strong().size(15.0));
+                    ui.add_space(6.0);
+                    let what = "A new commit takes back what this one changed. The commit itself stays in the history, so this is safe when it is already pushed. Nothing is pushed for you.";
+                    ui.label(RichText::new(what).color(theme().text));
+                    ui.add_space(14.0);
+                    ui.horizontal(|ui| {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let text = RichText::new("Revert").strong().color(Color32::WHITE);
+                            if ui.add(egui::Button::new(text).fill(theme().accent)).clicked() {
+                                go = true;
+                            }
+                            if ui.button("Cancel").clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+                }
                 Confirm::Squash { count, message, focus } => {
                     ui.label(RichText::new(format!("Squash {count} commits into one")).strong().size(15.0));
                     ui.add_space(6.0);
@@ -1615,6 +1749,29 @@ impl GitWindow {
                                 Outcome::done(format!("Discarded the changes to {name}. Your version is in the Trash."))
                             }
                             Err(e) => Outcome::failed(format!("Could not discard: {e}")),
+                        })
+                    });
+                }
+                Some(Confirm::DiscardMany(changes)) => {
+                    let count = changes.len();
+                    self.spawn(ctx, move |repo| {
+                        Some(match repo.discard_all(&changes) {
+                            Ok(0) => Outcome::done(format!(
+                                "Discarded the changes to {count} files. Your versions are in the Trash."
+                            )),
+                            Ok(left) => Outcome::done(format!(
+                                "Discarded the changes to {} files. {left} left alone: folders with a repository of their own.",
+                                count - left
+                            )),
+                            Err(e) => Outcome::failed(format!("Could not discard: {e}")),
+                        })
+                    });
+                }
+                Some(Confirm::Revert(commit)) => {
+                    self.spawn(ctx, move |repo| {
+                        Some(match repo.revert(&commit) {
+                            Ok(_) => Outcome::done(format!("Reverted “{}” in a new commit", commit.subject)),
+                            Err(e) => Outcome::failed(format!("Could not revert {}: {e}", commit.short)),
                         })
                     });
                 }

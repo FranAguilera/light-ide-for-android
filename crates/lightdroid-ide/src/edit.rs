@@ -25,6 +25,64 @@ fn line_bounds(text: &str, line: u32) -> Option<(usize, usize)> {
     None
 }
 
+/// Byte range of the lines from `first` to `last`, 1-based, without the
+/// line break of the last.
+fn block_bounds(text: &str, (first, last): (u32, u32)) -> Option<(usize, usize)> {
+    Some((line_bounds(text, first)?.0, line_bounds(text, last)?.1))
+}
+
+/// The first and last line, 1-based, of the chars `from..to`. A selection
+/// that ends before the first character of a line leaves that line out.
+pub fn lines_of_range(text: &str, from: usize, to: usize) -> (u32, u32) {
+    let line = |at: usize| text[..byte_of_char(text, at)].matches('\n').count() as u32 + 1;
+    let (first, last) = (line(from), line(to));
+    let at_start = last > first && text[..byte_of_char(text, to)].ends_with('\n');
+    (first, if at_start { last - 1 } else { last })
+}
+
+/// Char range of the lines from `first` to `last`.
+pub fn range_of_lines(text: &str, lines: (u32, u32)) -> Option<(usize, usize)> {
+    let (start, end) = block_bounds(text, lines)?;
+    Some((char_of_byte(text, start), char_of_byte(text, end)))
+}
+
+/// Comments the lines, or uncomments them when every one is a comment. The
+/// marks go in one column, at the least indented line; blank lines are left
+/// alone. Returns false if nothing changed.
+pub fn toggle_comments(text: &mut String, lines: (u32, u32), mark: &str) -> bool {
+    if lines.0 == lines.1 {
+        return toggle_comment(text, lines.0, mark);
+    }
+    let Some((start, end)) = block_bounds(text, lines) else { return false };
+    let block = &text[start..end];
+    let written = || block.split('\n').filter(|line| !line.trim().is_empty());
+    let Some(first) = written().next() else { return false };
+    let all = written().all(|line| line.trim_start().starts_with(mark));
+    // The indentation every line has, whether of tabs or spaces.
+    let indent = written().fold(&first[..first.len() - first.trim_start().len()], |common, line| {
+        let same =
+            common.char_indices().zip(line.chars()).find(|((_, a), b)| a != b).map_or(common.len(), |(c, _)| c.0);
+        &common[..same.min(line.len())]
+    });
+    let changed: Vec<String> = block
+        .split('\n')
+        .map(|line| {
+            let own = line.len() - line.trim_start().len();
+            if line.trim().is_empty() {
+                line.to_string()
+            } else if all {
+                let rest = &line[own + mark.len()..];
+                format!("{}{}", &line[..own], rest.strip_prefix(' ').unwrap_or(rest))
+            } else {
+                format!("{indent}{mark} {}", &line[indent.len()..])
+            }
+        })
+        .collect();
+    let changed = changed.join("\n");
+    text.replace_range(start..end, &changed);
+    true
+}
+
 /// Adds or removes the language's comment mark on a line: `//`, or `#` in a
 /// shell script. Returns false if nothing changed.
 pub fn toggle_comment(text: &mut String, line: u32, mark: &str) -> bool {
@@ -43,17 +101,20 @@ pub fn toggle_comment(text: &mut String, line: u32, mark: &str) -> bool {
     true
 }
 
-pub fn duplicate_line(text: &mut String, line: u32) -> bool {
-    let Some((start, end)) = line_bounds(text, line) else { return false };
+/// Copies the lines from the first to the last below themselves.
+pub fn duplicate_lines(text: &mut String, lines: (u32, u32)) -> bool {
+    let Some((start, end)) = block_bounds(text, lines) else { return false };
+    let last = line_bounds(text, lines.1).map_or(start, |(at, _)| at);
     // The last line of a Windows file has no line break of its own to copy.
-    let windows = end == text.len() && !text[start..end].ends_with('\r') && text[..start].ends_with("\r\n");
+    let windows = end == text.len() && !text[start..end].ends_with('\r') && text[..last].ends_with("\r\n");
     let copy = format!("{}{}", if windows { "\r\n" } else { "\n" }, &text[start..end]);
     text.insert_str(end, &copy);
     true
 }
 
-pub fn delete_line(text: &mut String, line: u32) -> bool {
-    let Some((start, end)) = line_bounds(text, line) else { return false };
+/// Takes the lines from the first to the last away.
+pub fn delete_lines(text: &mut String, lines: (u32, u32)) -> bool {
+    let Some((start, end)) = block_bounds(text, lines) else { return false };
     if end < text.len() {
         text.replace_range(start..end + 1, "");
     } else if start > 0 {

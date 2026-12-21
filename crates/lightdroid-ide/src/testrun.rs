@@ -50,6 +50,28 @@ pub fn folder(path: &Path) -> Option<(Kind, String)> {
     Some((kind, package))
 }
 
+/// The folders of tests around a test file, for running more than the file:
+/// its package's, then its source set's, which is every test of the module.
+/// Each comes with what the menu calls it.
+pub fn wider(root: &Path, file: &Path) -> Vec<(String, PathBuf)> {
+    let mut found = Vec::new();
+    let Some(dir) = file.parent() else { return found };
+    match folder(dir) {
+        Some((_, package)) if !package.is_empty() => {
+            found.push((format!("Tests in Package {package}"), dir.to_path_buf()));
+        }
+        Some(_) => {}
+        None => return found,
+    }
+    let set = dir.ancestors().find(|d| d.parent().and_then(Path::file_name).is_some_and(|name| name == "src"));
+    if let Some(set) = set {
+        let module = module_dir(root, file).to_string_lossy().replace('/', ":");
+        let what = if module.is_empty() { "the Project".to_string() } else { format!("Module :{module}") };
+        found.push((format!("All Tests in {what}"), set.to_path_buf()));
+    }
+    found
+}
+
 /// What the tree's menu calls running the tests of a row, when it holds any.
 pub fn run_label(path: &Path, is_dir: bool) -> Option<String> {
     let name = path.file_name()?.to_string_lossy();

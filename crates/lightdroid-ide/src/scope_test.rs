@@ -138,7 +138,11 @@ fn receivers_at_the_edges() {
     assert_eq!(receiver("\"text\".length", 7), Receiver::Unknown);
     assert_eq!(receiver("1.toString()", 2), Receiver::Unknown, "a number is not a name");
     assert_eq!(receiver("é日.x", 6), Receiver::Name("é日".into()));
-    assert_eq!(receiver("Foo::bar", 5), Receiver::None);
+    assert_eq!(receiver("Foo::bar", 5), Receiver::Name("Foo".into()));
+    assert_eq!(receiver("f(vm::bar)", 6), Receiver::Name("vm".into()));
+    assert_eq!(receiver("this::bar", 6), Receiver::This);
+    assert_eq!(receiver("f(::bar)", 4), Receiver::None);
+    assert_eq!(receiver("f()::bar", 5), Receiver::Unknown);
     assert_eq!(receiver("a . b", 4), Receiver::None, "spaced out, as nobody writes it");
 }
 
@@ -321,7 +325,10 @@ fn fuzz_names_and_types_on_token_soup() {
         }
         match receiver(&line, at) {
             Receiver::Name(found) => {
-                assert!(!found.is_empty() && line.contains(&format!("{found}.")), "{note}: {found:?} in {line:?}");
+                assert!(
+                    !found.is_empty() && (line.contains(&format!("{found}.")) || line.contains(&format!("{found}::"))),
+                    "{note}: {found:?} in {line:?}"
+                );
                 assert!(found.chars().all(|c| c.is_alphanumeric() || c == '_' || !c.is_ascii()), "{note}");
             }
             Receiver::None | Receiver::This | Receiver::Unknown => {}

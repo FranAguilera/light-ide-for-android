@@ -1,8 +1,9 @@
 //! The local repository, through the `git` command the Mac already has: what
-//! changed, the history, committing, discarding and squashing. Nothing here
+//! changed, the history, committing, discarding, reverting and squashing. Nothing here
 //! talks to a remote; the only question asked about one is whether a commit
 //! is already on it, read from what this Mac has.
 
+use std::collections::HashSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -247,6 +248,61 @@ impl Repo {
         self.run(&["--literal-pathspecs", "checkout", "-q", "HEAD", "--", &change.path], None).map(|_| ())
     }
 
+    /// Puts many files back at once. What was on disk goes to the Trash
+    /// first, as one folder with the files at their paths, so all of it can
+    /// be got back; without that copy, nothing is touched. Gives how many
+    /// were left alone: folders that are repositories of their own.
+    pub fn discard_all(&self, changes: &[Change]) -> Result<usize, String> {
+        let is_dir = |c: &Change| {
+            std::fs::symlink_metadata(self.top.join(c.path.trim_end_matches('/'))).is_ok_and(|m| m.is_dir())
+        };
+        let (folders, files): (Vec<&Change>, Vec<&Change>) = changes.iter().partition(|c| is_dir(c));
+        let paths: Vec<String> = files.iter().map(|c| c.path.clone()).collect();
+        let committed = self.committed(&paths)?;
+        self.keep_copies(&paths)?;
+        let (old, new): (Vec<String>, Vec<String>) = paths.into_iter().partition(|p| committed.contains(p));
+        let from_stdin = ["--pathspec-from-file=-", "--pathspec-file-nul"];
+        if !new.is_empty() {
+            for path in &new {
+                match std::fs::remove_file(self.top.join(path)) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                        return Err(format!("{path}: {e}. The files as they were are in the Trash"));
+                    }
+                    _ => {}
+                }
+            }
+            let forget = ["--literal-pathspecs", "rm", "--cached", "-q", "--ignore-unmatch"];
+            let _ = self.run(&[&forget[..], &from_stdin].concat(), Some(&nul_list(&new)));
+        }
+        if !old.is_empty() {
+            let restore = ["--literal-pathspecs", "checkout", "-q", "HEAD"];
+            self.run(&[&restore[..], &from_stdin].concat(), Some(&nul_list(&old)))?;
+        }
+        Ok(folders.len())
+    }
+
+    /// Which of these paths the last commit has.
+    fn committed(&self, paths: &[String]) -> Result<HashSet<String>, String> {
+        if self.head().is_none() {
+            return Ok(HashSet::new());
+        }
+        // One question a line, so a name with a line break is asked alone.
+        let (odd, plain): (Vec<&String>, Vec<&String>) = paths.iter().partition(|p| p.contains('\n'));
+        let mut found: HashSet<String> =
+            odd.into_iter().filter(|p| self.file_at("HEAD", p).is_some()).cloned().collect();
+        if plain.is_empty() {
+            return Ok(found);
+        }
+        let asked: String = plain.iter().map(|p| format!("HEAD:{p}\n")).collect();
+        let out = self.run(&["cat-file", "--batch-check=%(objecttype)"], Some(asked.as_bytes()))?;
+        let answers: Vec<&str> = out.lines().collect();
+        if answers.len() != plain.len() {
+            return Err("git did not say which files are in the last commit".to_string());
+        }
+        found.extend(plain.into_iter().zip(answers).filter(|(_, said)| *said == "blob").map(|(p, _)| p.clone()));
+        Ok(found)
+    }
+
     /// The remote branches this Mac knows of that have the commit.
     pub fn remote_branches_with(&self, id: &str) -> Vec<String> {
         self.run(&["branch", "-r", "--contains", id, "--format=%(refname:short)"], None)
@@ -280,6 +336,57 @@ impl Repo {
         Ok((newest.id.clone(), made))
     }
 
+    /// Makes a new commit that takes back what one commit did; that commit
+    /// stays in the history, so this is safe for one already pushed. When it
+    /// does not apply cleanly, everything is put back as it was. Gives the
+    /// new commit.
+    pub fn revert(&self, commit: &Commit) -> Result<String, String> {
+        if commit.parents.len() > 1 {
+            return Err(format!("{} is a merge: there are two sides to go back to", commit.short));
+        }
+        let under_way = || self.run(&["rev-parse", "-q", "--verify", "REVERT_HEAD"], None).is_ok();
+        if under_way() {
+            return Err("Another revert is under way in this repository: finish it or abort it first".to_string());
+        }
+        const IN_THE_WAY: &str =
+            "it would touch files you have changed, or something is staged. Commit or discard that first";
+        // With nothing staged before, all that is staged after is the revert's.
+        if !self.run(&["diff", "--cached", "--name-only", "-z"], None)?.is_empty() {
+            return Err(IN_THE_WAY.to_string());
+        }
+        let Err(why) = self.run(&["revert", "--no-edit", &commit.id], None) else {
+            return self.head().ok_or_else(|| "The commit was not made".to_string());
+        };
+        if !under_way() {
+            if why.contains("local changes") || why.contains("untracked working tree files") {
+                return Err(IN_THE_WAY.to_string());
+            }
+            let staged = self.run(&["diff", "--cached", "--name-only", "-z"], None)?;
+            if staged.is_empty() {
+                return Err("there is nothing left of it to take back. Nothing was changed".to_string());
+            }
+            // The files were ready and the commit failed: a signature, or a
+            // hook that said no. Files with other changes are left alone.
+            self.run(&["reset", "-q", "--merge", "HEAD"], None)
+                .map_err(|e| format!("{why}. The files it changed are staged, and could not be put back: {e}"))?;
+            return Err(format!("the commit could not be made ({why}). Nothing was changed"));
+        }
+        let clash = self.run(&["diff", "--name-only", "--diff-filter=U", "-z"], None).unwrap_or_default();
+        self.run(&["revert", "--abort"], None)
+            .map_err(|e| format!("it does not apply cleanly, and the revert could not be taken back: {e}"))?;
+        let files: Vec<&str> = clash.split('\0').filter(|f| !f.is_empty()).collect();
+        Err(match files[..] {
+            [] => format!("{why}. Nothing was changed"),
+            [file] => format!("later commits changed the same lines of {file}. Nothing was changed"),
+            [file, ..] => {
+                format!(
+                    "later commits changed the same lines of {file} and {} more. Nothing was changed",
+                    files.len() - 1
+                )
+            }
+        })
+    }
+
     /// Moves HEAD back from `now` to `before`, if it is still on `now`:
     /// undoes a commit or a squash. The files are not touched, so what the
     /// commit had shows as changes again.
@@ -310,6 +417,37 @@ impl Repo {
             }
             None => trash::delete(file).map_err(|e| e.to_string()),
         }
+    }
+
+    /// Keeps copies of the files there are in the Trash, in one folder.
+    fn keep_copies(&self, paths: &[String]) -> Result<(), String> {
+        let stamp =
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let temp = std::env::temp_dir().join(format!("lightdroid-discarded-{}-{stamp}", std::process::id()));
+        let name = self.top.file_name().unwrap_or_default().to_string_lossy();
+        let folder = temp.join(format!("Discarded changes in {name}"));
+        let copy = |path: &String| -> std::io::Result<()> {
+            let (from, to) = (self.top.join(path), folder.join(path));
+            let Ok(kind) = std::fs::symlink_metadata(&from) else { return Ok(()) };
+            if let Some(dir) = to.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            if kind.is_symlink() {
+                std::os::unix::fs::symlink(std::fs::read_link(&from)?, to)
+            } else {
+                std::fs::copy(&from, to).map(|_| ())
+            }
+        };
+        let kept = paths.iter().try_for_each(|path| copy(path).map_err(|e| format!("{path}: {e}"))).and_then(|_| {
+            if folder.exists() {
+                self.throw_away(&folder)
+            } else {
+                Ok(())
+            }
+        });
+        // Empty once the folder is in the Trash; copies of ours otherwise.
+        let _ = std::fs::remove_dir_all(&temp);
+        kept.map_err(|e| format!("Could not keep copies in the Trash, so nothing was discarded: {e}"))
     }
 
     /// Keeps a copy of a file's text in the Trash, under its own name.

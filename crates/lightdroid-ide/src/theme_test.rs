@@ -325,3 +325,25 @@ fn a_scheme_is_kept_under_a_plain_file_name() {
     assert_eq!(font_file("../Monaco"), None);
     assert_eq!(font_file("No Such Font Anywhere"), None);
 }
+
+#[test]
+fn a_window_can_have_a_theme_of_its_own() {
+    let ctx = egui::Context::default();
+    let before = theme().key;
+    let inside = within("review-light", &ctx, || {
+        // Another thread draws nothing of this window.
+        let elsewhere = std::thread::spawn(|| theme().key).join().unwrap();
+        // The windows share one font atlas, which other settings would empty.
+        let drawn = if active().dark { egui::Visuals::dark() } else { egui::Visuals::light() };
+        assert_eq!(ctx.global_style().visuals.text_options, drawn.text_options);
+        (theme().key, elsewhere, ctx.global_style().visuals.dark_mode)
+    });
+    assert_eq!((inside.0, inside.2), ("review-light", false));
+    assert_ne!(inside.1, "review-light");
+    // Back to the editor's, colours of the controls included.
+    assert_eq!(theme().key, before);
+    assert_eq!(ctx.global_style().visuals.dark_mode, theme().dark);
+    // One removed since it was chosen: the editor's.
+    assert_eq!(within("custom:gone", &ctx, || theme().key), before);
+    assert_eq!(within("", &ctx, || theme().key), before);
+}

@@ -31,6 +31,11 @@ pub enum RefKind {
     Name = 2,
     /// Imported.
     Import = 3,
+    /// A property, a field or a function that is not called: `x.foo`, `foo`,
+    /// `x::foo`, `"$foo"`. Names local to a function are left out.
+    Read = 4,
+    /// The name of an argument: `Foo(bar = 1)`, `copy(bar = 1)`.
+    Argument = 5,
 }
 
 impl RefKind {
@@ -40,6 +45,8 @@ impl RefKind {
             RefKind::Call => "call",
             RefKind::Name => "name",
             RefKind::Import => "import",
+            RefKind::Read => "read",
+            RefKind::Argument => "argument",
         }
     }
     pub fn from_i64(v: i64) -> RefKind {
@@ -47,6 +54,8 @@ impl RefKind {
             0 => RefKind::Type,
             1 => RefKind::Call,
             3 => RefKind::Import,
+            4 => RefKind::Read,
+            5 => RefKind::Argument,
             _ => RefKind::Name,
         }
     }
@@ -56,6 +65,8 @@ impl RefKind {
             "call" => Some(RefKind::Call),
             "name" => Some(RefKind::Name),
             "import" => Some(RefKind::Import),
+            "read" => Some(RefKind::Read),
+            "argument" => Some(RefKind::Argument),
             _ => None,
         }
     }
@@ -154,14 +165,27 @@ impl Default for Parsers {
 enum Scope {
     Type(String),
     /// Anything whose inner declarations are local: function bodies,
-    /// initialisers, lambdas.
+    /// initialisers, lambdas, blocks.
     Local,
+    /// The same, for a function: a class's constructor parameters are not
+    /// known inside it.
+    Function,
+}
+
+struct Open<'a> {
+    node: usize,
+    scope: Scope,
+    /// Names declared here that mean nothing outside: parameters, variables,
+    /// and a class's constructor parameters that are not properties.
+    names: Vec<&'a str>,
+    /// Those of a `val` being read, known only after its initialiser.
+    after: Vec<&'a str>,
 }
 
 struct Ctx<'a> {
     src: &'a [u8],
     out: FileIndex,
-    scopes: Vec<(usize, Scope)>,
+    scopes: Vec<Open<'a>>,
     fn_depth: u32,
     /// The nodes above the one being visited, nearest last. Asking
     /// tree-sitter for a parent searches down from the root every time.
@@ -174,24 +198,50 @@ impl<'a> Ctx<'a> {
     }
 
     fn push(&mut self, node: Node, scope: Scope) {
-        if matches!(scope, Scope::Local) {
+        if !matches!(scope, Scope::Type(_)) {
             self.fn_depth += 1;
         }
-        self.scopes.push((node.id(), scope));
+        self.scopes.push(Open { node: node.id(), scope, names: Vec::new(), after: Vec::new() });
+    }
+
+    /// A name that is local to the innermost scope.
+    fn local(&mut self, node: Node) {
+        let name = self.text(node).trim_matches('`');
+        if let Some(open) = self.scopes.last_mut() {
+            open.names.push(name);
+        }
+    }
+
+    /// Whether `name` stands for something local where the walk is now.
+    fn is_local(&self, name: &str) -> bool {
+        // Whether a class's constructor parameters are still in reach.
+        let mut in_function = false;
+        for open in self.scopes.iter().rev() {
+            let is_type = matches!(open.scope, Scope::Type(_));
+            if open.names.contains(&name) && !(is_type && in_function) {
+                return true;
+            }
+            in_function |= !matches!(open.scope, Scope::Local);
+        }
+        false
     }
 
     fn leave(&mut self, node: Node) {
-        if self.scopes.last().map(|s| s.0) == Some(node.id()) {
-            if let Some((_, Scope::Local)) = self.scopes.pop() {
+        if self.scopes.last().is_some_and(|open| open.node == node.id()) {
+            let Some(open) = self.scopes.pop() else { return };
+            if !matches!(open.scope, Scope::Type(_)) {
                 self.fn_depth -= 1;
+            }
+            if let Some(around) = self.scopes.last_mut() {
+                around.names.extend(open.after);
             }
         }
     }
 
     fn container(&self) -> String {
         let mut out = String::new();
-        for (_, s) in &self.scopes {
-            if let Scope::Type(name) = s {
+        for open in &self.scopes {
+            if let Scope::Type(name) = &open.scope {
                 if !out.is_empty() {
                     out.push('.');
                 }
@@ -252,6 +302,17 @@ impl<'a> Ctx<'a> {
             return;
         }
         self.reference_named(node, name.trim_matches('`').to_string(), kind);
+    }
+
+    /// A name in an expression that is not called. One that is not a member of
+    /// something may be local, and then it is no use of anything indexed.
+    fn read(&mut self, node: Node, member: bool) {
+        let name = self.text(node).trim_matches('`');
+        if starts_upper(name) {
+            self.reference(node, RefKind::Name);
+        } else if member || (name != "it" && !self.is_local(name)) {
+            self.reference(node, RefKind::Read);
+        }
     }
 
     fn reference_named(&mut self, node: Node, name: String, kind: RefKind) {
@@ -353,7 +414,7 @@ fn enter_kotlin(c: &mut Ctx, node: Node) -> bool {
                     c.symbol(n, "fun", Vec::new());
                 }
             }
-            c.push(node, Scope::Local);
+            c.push(node, Scope::Function);
             true
         }
         "property_declaration" => {
@@ -377,13 +438,19 @@ fn enter_kotlin(c: &mut Ctx, node: Node) -> bool {
             c.push(node, Scope::Local);
             true
         }
-        "secondary_constructor" | "anonymous_initializer" | "lambda_literal" | "anonymous_function" => {
+        "anonymous_initializer" | "lambda_literal" | "block" | "for_statement" | "when_expression" | "catch_block" => {
             c.push(node, Scope::Local);
             true
         }
+        "secondary_constructor" | "anonymous_function" | "getter" | "setter" => {
+            c.push(node, Scope::Function);
+            true
+        }
         "class_parameter" => {
-            if c.fn_depth == 0 && has_token(node, &["val", "var"]) {
-                if let Some(n) = child_of_kind(node, "identifier") {
+            if let Some(n) = child_of_kind(node, "identifier") {
+                if !has_token(node, &["val", "var"]) {
+                    c.local(n);
+                } else if c.fn_depth == 0 {
                     c.symbol(n, "property", Vec::new());
                 }
             }
@@ -410,8 +477,33 @@ fn enter_kotlin(c: &mut Ctx, node: Node) -> bool {
             kotlin_identifier(c, node);
             false
         }
-        "line_comment" | "block_comment" | "string_content" => false,
+        "string_content" => {
+            kotlin_template(c, node);
+            false
+        }
+        "line_comment" | "block_comment" => false,
         _ => true,
+    }
+}
+
+/// The names in `"$name"`, which the grammar takes for text.
+fn kotlin_template(c: &mut Ctx, node: Node) {
+    let src = c.src;
+    let is_word = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b >= 0x80;
+    for i in (node.start_byte()..node.end_byte()).filter(|&i| src[i] == b'$') {
+        let slashes = src[..i].iter().rev().take_while(|b| **b == b'\\').count();
+        let end = (i + 1..src.len()).find(|&j| !is_word(src[j])).unwrap_or(src.len());
+        if slashes % 2 == 1 || end == i + 1 || src[i + 1].is_ascii_digit() {
+            continue;
+        }
+        let Ok(name) = std::str::from_utf8(&src[i + 1..end]) else { continue };
+        if name == "it" || name == "this" || c.is_local(name) {
+            continue;
+        }
+        let line = src[node.start_byte()..i].iter().filter(|b| **b == b'\n').count() + node.start_position().row;
+        let from = src[..i].iter().rposition(|b| *b == b'\n').map_or(0, |p| p + 1);
+        let name = name.to_string();
+        c.out.refs.push(Ref { name, kind: RefKind::Read, line: line as u32 + 1, col: (i + 1 - from) as u32 + 1 });
     }
 }
 
@@ -504,8 +596,6 @@ fn kotlin_identifier(c: &mut Ctx, node: Node) {
         | "companion_object"
         | "function_declaration"
         | "type_alias"
-        | "variable_declaration"
-        | "parameter"
         | "class_parameter"
         | "enum_entry"
         | "type_parameter"
@@ -516,6 +606,28 @@ fn kotlin_identifier(c: &mut Ctx, node: Node) {
         | "package_header" => {
             // `type_alias` keeps its aliased type in a `type` child, not a bare
             // identifier, so every identifier here is a declared name.
+        }
+        // `(title: String) -> Unit` names nothing.
+        "parameter" => {
+            if c.above.iter().rev().nth(1).is_some_and(|n| n.kind() == "function_value_parameters") {
+                c.local(node);
+            }
+        }
+        "parameter_with_optional_type" | "catch_block" | "setter" => c.local(node),
+        "variable_declaration" => {
+            let around = c.above.iter().rev().skip(1).find(|n| n.kind() != "multi_variable_declaration");
+            if around.is_none_or(|n| n.kind() != "property_declaration") {
+                c.local(node);
+            } else if c.fn_depth > 1 {
+                // `val name = name`: the second is still the one outside.
+                let name = c.text(node).trim_matches('`');
+                if let Some(open) = c.scopes.last_mut() {
+                    open.after.push(name);
+                }
+            }
+        }
+        "value_argument" if first_named(parent) == Some(node) && has_token(parent, &["="]) => {
+            c.reference(node, RefKind::Argument);
         }
         "user_type" => {
             let is_last = {
@@ -544,15 +656,14 @@ fn kotlin_identifier(c: &mut Ctx, node: Node) {
                     .is_some_and(|g| g.kind() == "call_expression" && first_named(*g) == Some(parent));
             if called {
                 c.reference(node, RefKind::Call);
-            } else if starts_upper(text) {
-                c.reference(node, RefKind::Name);
+            } else {
+                c.read(node, is_member);
             }
         }
-        _ => {
-            if starts_upper(text) {
-                c.reference(node, RefKind::Name);
-            }
-        }
+        "callable_reference" => c.read(node, true),
+        // Text the parser could not place.
+        "ERROR" | "source_file" if !starts_upper(text) => {}
+        _ => c.read(node, false),
     }
 }
 
@@ -620,7 +731,15 @@ fn enter_java(c: &mut Ctx, node: Node) -> bool {
             c.push(node, Scope::Local);
             true
         }
-        "constructor_declaration" | "compact_constructor_declaration" | "static_initializer" | "lambda_expression" => {
+        "constructor_declaration"
+        | "compact_constructor_declaration"
+        | "static_initializer"
+        | "lambda_expression"
+        | "block"
+        | "for_statement"
+        | "enhanced_for_statement"
+        | "try_with_resources_statement"
+        | "catch_clause" => {
             c.push(node, Scope::Local);
             true
         }
@@ -711,16 +830,31 @@ fn java_identifier(c: &mut Ctx, node: Node) {
             "method_invocation" => c.reference(node, RefKind::Call),
             // `@Foo` and `@Foo(...)` use the annotation type.
             "marker_annotation" | "annotation" => c.reference(node, RefKind::Type),
-            // Otherwise a declared name.
+            // Otherwise a declared name: a field, or one local to a method.
+            "variable_declarator" => {
+                if c.above.iter().rev().nth(1).is_none_or(|n| n.kind() != "field_declaration") {
+                    c.local(node);
+                }
+            }
+            "formal_parameter" | "enhanced_for_statement" | "catch_formal_parameter" | "resource" => c.local(node),
             _ => {}
         }
         return;
     }
-    if matches!(parent.kind(), "scoped_identifier" | "package_declaration" | "import_declaration") {
-        return;
-    }
-    if starts_upper(c.text(node)) {
-        c.reference(node, RefKind::Name);
+    match parent.kind() {
+        "scoped_identifier"
+        | "package_declaration"
+        | "import_declaration"
+        | "labeled_statement"
+        | "break_statement"
+        | "continue_statement"
+        | "element_value_pair" => {}
+        "ERROR" | "program" if !starts_upper(c.text(node)) => {}
+        "inferred_parameters" => c.local(node),
+        "lambda_expression" if parent.child_by_field_name("parameters") == Some(node) => c.local(node),
+        "field_access" => c.read(node, parent.child_by_field_name("field") == Some(node)),
+        "method_reference" => c.read(node, last_named(parent) == Some(node)),
+        _ => c.read(node, false),
     }
 }
 
