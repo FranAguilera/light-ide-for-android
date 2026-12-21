@@ -112,7 +112,7 @@ pub struct Side {
     /// The bytes of each line, without its line break.
     lines: Vec<Range<usize>>,
     /// The whole text highlighted, for this font size.
-    job: Option<(f32, LayoutJob)>,
+    job: Option<((f32, &'static str, u64), LayoutJob)>,
 }
 
 impl Side {
@@ -133,8 +133,9 @@ impl Side {
     }
 
     pub fn line(&mut self, ui: &egui::Ui, i: usize, syntax: Syntax, size: f32) -> std::sync::Arc<egui::Galley> {
-        if self.job.as_ref().is_none_or(|(s, _)| *s != size) {
-            self.job = Some((size, highlight::highlight(&self.text, syntax, &highlight::code_font(size))));
+        let made_for = (size, theme().key, crate::theme::generation());
+        if self.job.as_ref().is_none_or(|(s, _)| *s != made_for) {
+            self.job = Some((made_for, highlight::highlight(&self.text, syntax, &highlight::code_font(size))));
         }
         let (whole, range) = (&self.job.as_ref().unwrap().1, self.lines[i].clone());
         let first = whole.sections.partition_point(|s| s.byte_range.end.0 <= range.start);
@@ -267,9 +268,9 @@ impl Compare {
     /// the branch has, or lines that differ.
     fn tint(diff: &Diff) -> Color32 {
         if diff.old.is_empty() {
-            theme().added.gamma_multiply(0.22)
+            theme().diff.map_or(theme().added.gamma_multiply(0.22), |(added, _)| added)
         } else if diff.new.is_empty() {
-            theme().red.gamma_multiply(0.20)
+            theme().diff.map_or(theme().red.gamma_multiply(0.20), |(_, removed)| removed)
         } else {
             theme().accent.gamma_multiply(0.18)
         }
@@ -282,7 +283,7 @@ impl Compare {
 
     /// The bar above the two sides. `keys` is false while a dialog has the
     /// keyboard.
-    pub fn header(&mut self, ui: &mut egui::Ui, keys: bool) -> Action {
+    pub fn header(&mut self, ui: &mut egui::Ui, keys: bool, colours: &mut String) -> Action {
         let mut action = Action::None;
         let (esc, f7, shift) = ui.input(|i| (i.key_pressed(Key::Escape), i.key_pressed(Key::F7), i.modifiers.shift));
         if keys && esc {
@@ -337,6 +338,7 @@ impl Compare {
                         action = Action::Edited(before);
                     }
                 }
+                crate::theme::picker(ui, "Theme", colours);
                 // Said only where there is room for it beside the buttons.
                 let hint = "» takes a difference from the branch. The right side is your file.";
                 if ui.available_width() > 460.0 {

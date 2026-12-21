@@ -645,7 +645,8 @@ fn total_of_usages_is_the_number_of_hits_for_every_name() {
         assert_eq!(hits.len() as u64, total, "{name}");
         assert!(total > 0, "{name}");
         let mut by_kind = 0;
-        for kind in [RefKind::Type, RefKind::Call, RefKind::Name, RefKind::Import] {
+        use RefKind::{Argument, Call, Import, Name, Read, Type};
+        for kind in [Type, Call, Name, Import, Read, Argument] {
             let (of_kind, n) = idx.refs(name, Some(kind), None, 10_000).unwrap();
             assert_eq!(of_kind.len() as u64, n, "{name}");
             by_kind += n;

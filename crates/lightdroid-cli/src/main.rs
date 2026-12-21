@@ -56,7 +56,7 @@ enum Cmd {
     /// Find usages of a name
     Refs {
         name: String,
-        /// type, call, name or import
+        /// type, call, name, import, read or argument
         #[arg(short, long)]
         kind: Option<String>,
         #[arg(short, long)]
@@ -274,7 +274,7 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Refs { name, kind, module, limit } => {
             let kind = match kind.as_deref() {
                 None => None,
-                Some(k) => Some(RefKind::parse(k).context("kind must be type, call, name or import")?),
+                Some(k) => Some(RefKind::parse(k).context("kind must be type, call, name, import, read or argument")?),
             };
             let (hits, total) = idx.refs(&name, kind, module.as_deref(), limit)?;
             if hits.is_empty() {

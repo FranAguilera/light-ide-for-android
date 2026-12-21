@@ -17,8 +17,11 @@ pub enum Syntax {
     Xml,
     Rust,
     Swift,
-    /// Objective-C, and the C of its headers.
     ObjC,
+    /// C and C++, and headers, which may be Objective-C's.
+    Cpp,
+    /// JavaScript and TypeScript, with the tags React puts in them.
+    Script,
     Shell,
     Html,
     /// Bazel's build files and `.bzl` extensions.
@@ -40,7 +43,9 @@ impl Syntax {
             "xml" | "svg" => Syntax::Xml,
             "rs" => Syntax::Rust,
             "swift" => Syntax::Swift,
-            "m" | "mm" | "h" => Syntax::ObjC,
+            "m" | "mm" => Syntax::ObjC,
+            "c" | "h" | "cc" | "cpp" | "cxx" | "hh" | "hpp" | "hxx" | "inl" | "ipp" | "tpp" => Syntax::Cpp,
+            "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" => Syntax::Script,
             "sh" | "bash" | "zsh" => Syntax::Shell,
             "html" | "htm" => Syntax::Html,
             "bzl" | "bazel" => Syntax::Starlark,
@@ -217,12 +222,15 @@ fn add(job: &mut LayoutJob, font: &FontId, range: std::ops::Range<usize>, color:
     ));
 }
 
-/// Row height as a multiple of the font size.
 /// The family the editor's text is set in: the theme's font for code.
 pub const CODE_FAMILY: &str = "lightdroid-editor";
 
+/// The same for reviews, when they have a theme of their own.
+pub const REVIEW_FAMILY: &str = "lightdroid-review";
+
 pub fn code_font(size: f32) -> FontId {
-    FontId::new(size, eframe::egui::FontFamily::Name(CODE_FAMILY.into()))
+    let family = if crate::theme::is_own() { REVIEW_FAMILY } else { CODE_FAMILY };
+    FontId::new(size, eframe::egui::FontFamily::Name(family.into()))
 }
 
 /// Takes the property colour off the name that starts at byte `start`: one
@@ -594,6 +602,8 @@ fn colour_tokens<'a>(
     found: &mut HashSet<&'a str>,
     // Each token that is a local name, with what it is.
     locals: &mut Vec<(usize, Local)>,
+    // The names read inside strings, when asked for.
+    mut in_strings: Option<&mut Vec<(std::ops::Range<usize>, Option<Local>)>>,
 ) -> Vec<Option<Color32>> {
     let keywords = match syntax {
         Syntax::Kotlin => KOTLIN,
@@ -619,7 +629,22 @@ fn colour_tokens<'a>(
         let next = toks.get(i + 1);
         let color = match tok.kind {
             Kind::Comment => Some(theme().comment),
-            Kind::Str => Some(theme().string),
+            Kind::Str => {
+                if let Some(read) = in_strings.as_mut().filter(|_| kotlin) {
+                    let mut names = Vec::new();
+                    context::template_names(text, tok.start..tok.end, &mut names);
+                    read.extend(names.into_iter().map(|at| {
+                        let word = &text[at.clone()];
+                        let local = scopes
+                            .iter()
+                            .rev()
+                            .find_map(|s| s.names.get(word))
+                            .or_else(|| fun.as_ref().and_then(|f| f.params.get(word)));
+                        (at, local.copied())
+                    }));
+                }
+                Some(theme().string)
+            }
             Kind::Num => Some(theme().number),
             Kind::Annot => Some(theme().annotation),
             Kind::Label => Some(theme().keyword),
@@ -854,8 +879,8 @@ pub fn highlight(text: &str, syntax: Syntax, font: &FontId) -> LayoutJob {
     } else {
         // First pass finds the file's properties, the second colours with them.
         let mut props = HashSet::new();
-        colour_tokens(text, &toks, syntax, &HashSet::new(), &mut props, &mut Vec::new());
-        colour_tokens(text, &toks, syntax, &props, &mut HashSet::new(), &mut Vec::new())
+        colour_tokens(text, &toks, syntax, &HashSet::new(), &mut props, &mut Vec::new(), None);
+        colour_tokens(text, &toks, syntax, &props, &mut HashSet::new(), &mut Vec::new(), None)
     };
     let mut at = 0;
     for (tok, colour) in toks.iter().zip(colours) {
@@ -1081,7 +1106,9 @@ pub fn bracket_at(text: &str, syntax: Syntax, at: usize) -> Option<(usize, usize
 /// The name at byte `at`: every place in the file that means the same thing,
 /// as byte ranges, and what it is if it is local to a function. A local is
 /// followed through its own scope; any other name is matched by name, leaving
-/// out the locals that share it. Strings and comments do not count.
+/// out the locals that share it. Comments do not count, and of a string only
+/// the names Kotlin reads in it. A constructor parameter that is no property
+/// is local to the initialisers of its class.
 pub fn same_name(text: &str, syntax: Syntax, at: usize) -> (Vec<std::ops::Range<usize>>, Option<Local>) {
     let is_word = |c: char| c.is_alphanumeric() || c == '_';
     if matches!(syntax, Syntax::Xml | Syntax::Html | Syntax::Json | Syntax::Toml | Syntax::Yaml | Syntax::Plain) {
@@ -1103,10 +1130,17 @@ pub fn same_name(text: &str, syntax: Syntax, at: usize) -> (Vec<std::ops::Range<
         return (found.collect(), None);
     }
     let toks = tokenize(text, syntax);
-    let Some(here) = toks.iter().position(|t| t.kind == Kind::Ident && t.start <= at && at <= t.end) else {
-        return (Vec::new(), None);
-    };
-    let word = &text[toks[here].start..toks[here].end];
+    let touches = |r: &std::ops::Range<usize>| r.start <= at && at <= r.end;
+    let mut here = toks.iter().find(|t| t.kind == Kind::Ident && touches(&(t.start..t.end))).map(|t| t.start..t.end);
+    if let (None, Syntax::Kotlin) = (&here, syntax) {
+        let mut names = Vec::new();
+        for tok in toks.iter().filter(|t| t.kind == Kind::Str && touches(&(t.start..t.end))) {
+            context::template_names(text, tok.start..tok.end, &mut names);
+        }
+        here = names.into_iter().find(touches);
+    }
+    let Some(here) = here else { return (Vec::new(), None) };
+    let word = &text[here.clone()];
     if is_keyword(word, syntax) {
         return (Vec::new(), None);
     }
@@ -1115,23 +1149,37 @@ pub fn same_name(text: &str, syntax: Syntax, at: usize) -> (Vec<std::ops::Range<
         let same = toks.iter().filter(|t| t.kind == Kind::Ident && &text[t.start..t.end] == word);
         return (same.map(|t| t.start..t.end).collect(), None);
     }
-    let (mut props, mut locals) = (HashSet::new(), Vec::new());
-    colour_tokens(text, &toks, syntax, &HashSet::new(), &mut props, &mut locals);
-    let local_of = |i: usize| locals.iter().find(|(t, _)| *t == i).map(|(_, l)| *l);
-    let local = local_of(here);
-    let found = toks
-        .iter()
-        .enumerate()
-        .filter(|(i, t)| {
-            t.kind == Kind::Ident && &text[t.start..t.end] == word && local_of(*i).map(|l| l.at) == local.map(|l| l.at)
-        })
-        .map(|(_, t)| t.start..t.end)
-        .collect();
+    let (mut props, mut locals, mut in_strings) = (HashSet::new(), Vec::new(), Vec::new());
+    colour_tokens(text, &toks, syntax, &HashSet::new(), &mut props, &mut locals, Some(&mut in_strings));
+    let locals: HashMap<usize, Local> = locals.into_iter().map(|(i, l)| (toks[i].start, l)).collect();
+    let idents = toks.iter().filter(|t| t.kind == Kind::Ident).map(|t| (t.start..t.end, locals.get(&t.start).copied()));
+    let mut same: Vec<_> = idents.chain(in_strings).filter(|(at, _)| &text[at.clone()] == word).collect();
+    if syntax == Syntax::Kotlin {
+        let code = Code::new(text, syntax);
+        // In `f(name = name)` only the second is the local one.
+        for (at, local) in same.iter_mut() {
+            if code.names_argument(at.start) {
+                *local = None;
+            }
+        }
+        for (at, local) in same.iter_mut().filter(|(_, local)| local.is_none()) {
+            *local =
+                code.constructor_parameter(text, at.start, word).map(|at| Local { at, kind: LocalKind::Parameter });
+        }
+    }
+    let local = same.iter().find(|(at, _)| *at == here).and_then(|(_, local)| *local);
+    let mut found: Vec<_> = same.into_iter().filter(|(_, l)| l.map(|l| l.at) == local.map(|l| l.at)).collect();
+    found.sort_by_key(|(at, _)| at.start);
+    let found = found.into_iter().map(|(at, _)| at).collect();
     (found, local)
 }
 
 #[path = "./highlight_more.rs"]
 mod more;
+
+#[path = "./highlight_context.rs"]
+mod context;
+pub use context::Code;
 
 #[cfg(test)]
 #[path = "./highlight_test.rs"]

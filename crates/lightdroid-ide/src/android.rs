@@ -14,10 +14,13 @@ pub enum Msg {
     Log(String),
     RunFinished(bool),
     Devices(Vec<Device>, Vec<String>),
-    IndexProgress(usize, usize),
-    IndexFinished(Result<String, String>),
+    /// These three with the project they are about.
+    IndexProgress(PathBuf, usize, usize),
+    IndexFinished(PathBuf, Result<String, String>),
     /// Every file in the project, relative to its root.
-    Files(Vec<String>),
+    Files(PathBuf, Vec<String>),
+    /// Recent projects, read again for their menu.
+    Projects(Vec<crate::projects::Project>),
     /// Find in files: the query, the hits, and whether the list was cut short.
     TextResults(String, Vec<crate::edit::TextHit>, bool),
     /// The committed version of a file, read from git off the UI thread.
@@ -724,6 +727,101 @@ pub fn find_resource(file: &Path, kind: &str, name: &str) -> Option<(PathBuf, Op
         }
     }
     None
+}
+
+/// The resource named at byte `at` of `line`, a line of the code `text`:
+/// `R.string.title`, `a.b.R.string.title`, or `CoreR.string.title` when the
+/// file imports an `R` by that name.
+pub fn code_resource<'a>(text: &str, line: &'a str, at: usize) -> Option<(&'a str, &'a str)> {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let end = line[at..].find(|c| !word(c)).map_or(line.len(), |p| at + p);
+    let mut parts = line[..at].strip_suffix('.')?.rsplitn(3, |c| !word(c));
+    let (kind, class) = (parts.next()?, parts.next()?);
+    // The two are one name: nothing but a dot between them.
+    let dotted = line[..at - 1 - kind.len()].strip_suffix('.').is_some_and(|before| before.ends_with(class));
+    let is_r = class == "R"
+        || class.ends_with('R')
+            && text.lines().any(|l| {
+                l.trim()
+                    .strip_prefix("import ")
+                    .and_then(|l| l.split_once(" as "))
+                    .is_some_and(|(path, alias)| alias.trim() == class && path.trim().ends_with(".R"))
+            });
+    (dotted && is_r && !kind.is_empty() && end > at).then(|| (kind, &line[at..end]))
+}
+
+/// A resource named in an XML file.
+#[derive(Debug, PartialEq)]
+pub struct XmlName<'a> {
+    pub kind: String,
+    pub name: &'a str,
+    pub line: u32,
+    pub col: u32,
+    /// `<string name="title">` or `@+id/title`, not a use of it.
+    pub declares: bool,
+}
+
+/// Every resource one line of XML names: `@string/title`, `?attr/title`,
+/// `@+id/title`, and in a `values` file what its tag declares. Those of the
+/// Android SDK are left out.
+pub fn xml_names(line: &str, number: u32, values: bool) -> Vec<XmlName<'_>> {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let col = |at: usize| line[..at].chars().count() as u32 + 1;
+    let mut out = Vec::new();
+    for (i, _) in line.match_indices(['@', '?']) {
+        let rest = &line[i + 1..];
+        let (new, rest) = rest.strip_prefix('+').map_or((false, rest), |rest| (true, rest));
+        let Some(slash) = rest.find(|c| !word(c) && c != ':' && c != '.') else { continue };
+        if !rest[slash..].starts_with('/') {
+            continue;
+        }
+        let kind = match rest[..slash].rsplit_once(':') {
+            Some(("android", _)) => continue,
+            Some((_, kind)) => kind,
+            None => &rest[..slash],
+        };
+        let name = &rest[slash + 1..];
+        let name = &name[..name.find(|c| !word(c) && c != '.').unwrap_or(name.len())];
+        if !kind.is_empty() && !name.is_empty() {
+            let at = line.len() - rest.len() + slash + 1;
+            out.push(XmlName { kind: kind.to_string(), name, line: number, col: col(at), declares: new });
+        }
+    }
+    let tag = line.trim_start().strip_prefix('<').filter(|_| values);
+    let named = line.find("name=\"").map(|p| p + 6).and_then(|at| Some((at, line[at..].split('"').next()?)));
+    if let (Some(tag), Some((at, name))) = (tag, named) {
+        let tag_kind = tag.split(|c: char| c.is_whitespace() || c == '>').next().unwrap_or_default();
+        let kind = match tag_kind {
+            "string" | "plurals" | "color" | "dimen" | "bool" | "integer" | "style" | "attr" | "array" | "id" => {
+                tag_kind
+            }
+            "string-array" | "integer-array" => "array",
+            "declare-styleable" => "styleable",
+            // `<item name="colorPrimary">` in a style sets one, it declares none.
+            _ => tag.split_once("type=\"").and_then(|(_, rest)| rest.split('"').next()).unwrap_or_default(),
+        };
+        if !kind.is_empty() && !name.is_empty() && !name.contains(':') {
+            out.push(XmlName { kind: kind.to_string(), name, line: number, col: col(at), declares: true });
+        }
+    }
+    out
+}
+
+/// The module a file belongs to: the folder that holds its `src` or `res`.
+pub fn module_dir(rel: &str) -> &str {
+    ["/src/", "/res/"].iter().find_map(|at| rel.find(at)).map_or("", |i| &rel[..i])
+}
+
+/// Whether `rel` is an XML file that can name a resource.
+pub fn names_resources(rel: &str) -> bool {
+    rel.ends_with(".xml") && (rel.contains("res/") || rel.ends_with("AndroidManifest.xml"))
+}
+
+/// Whether the file `rel` is itself the resource, as a drawable is.
+pub fn is_file_of(rel: &str, kind: &str, name: &str) -> bool {
+    let mut parts = rel.rsplit('/');
+    let (Some(file), Some(folder), Some("res")) = (parts.next(), parts.next(), parts.next()) else { return false };
+    folder.split('-').next() == Some(kind) && file.split('.').next() == Some(name)
 }
 
 #[cfg(test)]

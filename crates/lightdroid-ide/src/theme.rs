@@ -3,6 +3,7 @@
 
 use crate::scheme::Scheme;
 use eframe::egui::{self, Color32};
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -10,6 +11,10 @@ use std::sync::Mutex;
 const fn rgb(v: u32) -> Color32 {
     Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
+
+/// Behind the letters of a search result that match, and those letters: dark
+/// on amber, which reads on every theme.
+pub const MARK: (Color32, Color32) = (Color32::from_rgb(0xe0, 0xae, 0x55), Color32::from_rgb(0x1e, 0x1f, 0x22));
 
 #[derive(Clone, Copy)]
 pub struct Theme {
@@ -50,6 +55,8 @@ pub struct Theme {
     /// Gutter marks for lines changed since the last commit.
     pub added: Color32,
     pub modified: Color32,
+    /// Behind added and removed lines, when not a tint of `added` and `red`.
+    pub diff: Option<(Color32, Color32)>,
 
     // Syntax.
     pub text: Color32,
@@ -111,6 +118,7 @@ const EVERGREEN: Theme = Theme {
     red: rgb(0xdb5c5c),
     added: rgb(0x7fc06e),
     modified: rgb(0xd19a66),
+    diff: None,
     text: rgb(0xabb2bf),
     keyword: rgb(0xac66d1),
     string: rgb(0x98c379),
@@ -161,6 +169,7 @@ const IDE_DARK: Theme = Theme {
     red: rgb(0xdb5c5c),
     added: rgb(0x549159),
     modified: rgb(0x4a78c2),
+    diff: None,
     text: rgb(0xa9b7c6),
     keyword: rgb(0xcc7832),
     string: rgb(0x6a8759),
@@ -211,6 +220,7 @@ const IDE_LIGHT: Theme = Theme {
     red: rgb(0xdb3b4b),
     added: rgb(0x55a76a),
     modified: rgb(0x4c8ae0),
+    diff: None,
     text: rgb(0x080808),
     keyword: rgb(0x0033b3),
     string: rgb(0x067d17),
@@ -233,8 +243,60 @@ const IDE_LIGHT: Theme = Theme {
     icon_yellow: rgb(0xa46704),
 };
 
+/// A light theme for reviewing changes: red keywords, and pale green and
+/// red behind the lines.
+const REVIEW_LIGHT: Theme = Theme {
+    name: "Review Light",
+    key: "review-light",
+    dark: false,
+    code_font: "/System/Library/Fonts/SFNSMono.ttf",
+    line_spacing: 1.7,
+    bg_window: rgb(0xeff2f5),
+    bg_editor: rgb(0xffffff),
+    bg_current_line: rgb(0xf6f8fa),
+    bg_match: rgb(0xfae17d),
+    selection: rgb(0xb6ddff),
+    line_number: rgb(0x818b98),
+    indent_guide: rgb(0xe6eaef),
+    bg_panel: rgb(0xf6f8fa),
+    bg_faint: rgb(0xf0f3f6),
+    bg_code_block: rgb(0xf6f8fa),
+    line: rgb(0xd1d9e0),
+    widget: rgb(0xe6eaef),
+    widget_hover: rgb(0xdce1e7),
+    row_hover: Color32::from_rgba_premultiplied(0, 0, 0, 12),
+    strong: rgb(0x1f2328),
+    dim: rgb(0x59636e),
+    accent: rgb(0x0969da),
+    green: rgb(0x1a7f37),
+    red: rgb(0xd1242f),
+    added: rgb(0x1a7f37),
+    modified: rgb(0x9a6700),
+    diff: Some((rgb(0xdafbe1), rgb(0xffebe9))),
+    text: rgb(0x1f2328),
+    keyword: rgb(0xcf222e),
+    string: rgb(0x0a3069),
+    comment: rgb(0x59636e),
+    number: rgb(0x0550ae),
+    annotation: rgb(0x8250df),
+    function: rgb(0x8250df),
+    type_name: rgb(0x6639ba),
+    property: rgb(0x0550ae),
+    parameter: rgb(0x1f2328),
+    named_argument: rgb(0x0550ae),
+    prose: rgb(0x1f2328),
+    heading: rgb(0x1f2328),
+    quote_bar: rgb(0xd1d9e0),
+    icon_grey: rgb(0x59636e),
+    icon_blue: rgb(0x0969da),
+    icon_green: rgb(0x1a7f37),
+    icon_orange: rgb(0xbc4c00),
+    icon_purple: rgb(0x8250df),
+    icon_yellow: rgb(0x9a6700),
+};
+
 /// The first is the one a new installation starts with.
-pub const ALL: [&Theme; 3] = [&IDE_DARK, &IDE_LIGHT, &EVERGREEN];
+pub const ALL: [&Theme; 4] = [&IDE_DARK, &IDE_LIGHT, &REVIEW_LIGHT, &EVERGREEN];
 
 /// The active theme: none yet for the first of [`ALL`].
 static ACTIVE: AtomicPtr<Theme> = AtomicPtr::new(std::ptr::null_mut());
@@ -245,7 +307,33 @@ static CUSTOM: Mutex<Vec<&'static Theme>> = Mutex::new(Vec::new());
 /// What the key of an imported theme starts with.
 const CUSTOM_KEY: &str = "custom:";
 
+thread_local! {
+    /// The theme of the window being drawn, when it has one of its own.
+    static WINDOW: Cell<Option<&'static Theme>> = const { Cell::new(None) };
+}
+
+/// Draws a window in the theme saved as `key`, and leaves the rest of the
+/// program in the active one. A key that names no theme, as an empty one,
+/// draws it in the active theme too.
+pub fn within<R>(key: &str, ctx: &egui::Context, draw: impl FnOnce() -> R) -> R {
+    let Some(own) = known(key) else { return draw() };
+    WINDOW.set(Some(own));
+    apply(ctx);
+    let drawn = draw();
+    WINDOW.set(None);
+    apply(ctx);
+    drawn
+}
+
 pub fn theme() -> &'static Theme {
+    if let Some(own) = WINDOW.get() {
+        return own;
+    }
+    active()
+}
+
+/// The theme of the editor, whatever is being drawn.
+fn active() -> &'static Theme {
     let active = ACTIVE.load(Ordering::Relaxed);
     // Only ever null or one of the themes, which are never freed.
     if active.is_null() {
@@ -258,6 +346,16 @@ pub fn theme() -> &'static Theme {
 /// The imported themes, in the order of their names.
 pub fn custom() -> Vec<&'static Theme> {
     CUSTOM.lock().map(|list| list.clone()).unwrap_or_default()
+}
+
+/// Whether what is being drawn has a theme of its own, not the editor's.
+pub fn is_own() -> bool {
+    WINDOW.get().is_some()
+}
+
+/// The fonts were loaded again: what was laid out before is out of date.
+pub fn fonts_changed() {
+    CHANGES.fetch_add(1, Ordering::Relaxed);
 }
 
 /// Goes up on every theme change. Text laid out under an earlier value has
@@ -274,7 +372,12 @@ pub fn key() -> &'static str {
 fn find(key: &str) -> &'static Theme {
     // What Evergreen was saved as while it was the theme to start with.
     let key = if key == "default" { "evergreen" } else { key };
-    ALL.iter().copied().chain(custom()).find(|t| t.key == key).unwrap_or(ALL[0])
+    known(key).unwrap_or(ALL[0])
+}
+
+/// The theme with this key, if there is one.
+pub fn known(key: &str) -> Option<&'static Theme> {
+    ALL.iter().copied().chain(custom()).find(|t| t.key == key)
 }
 
 /// Makes the theme saved as `key` the active one; an unknown key keeps the default.
@@ -282,6 +385,27 @@ pub fn select(key: &str, ctx: &egui::Context) {
     ACTIVE.store(std::ptr::from_ref(find(key)).cast_mut(), Ordering::Relaxed);
     CHANGES.fetch_add(1, Ordering::Relaxed);
     apply(ctx);
+}
+
+/// Picks the theme for reviews, by its key: any of them, or none for the
+/// editor's. `unset` is what the control says then.
+pub fn picker(ui: &mut egui::Ui, unset: &str, key: &mut String) {
+    let own = known(key);
+    egui::ComboBox::from_id_salt("review theme")
+        .selected_text(own.map_or(unset, |t| t.name))
+        .show_ui(ui, |ui| {
+            if ui.selectable_label(own.is_none(), "Same as Editor").clicked() {
+                key.clear();
+            }
+            ui.separator();
+            for t in ALL.into_iter().chain(custom()) {
+                if ui.selectable_label(own.is_some_and(|own| own.key == t.key), t.name).clicked() {
+                    *key = t.key.to_string();
+                }
+            }
+        })
+        .response
+        .on_hover_text("The colours for reviews: Changes and History, and comparing files");
 }
 
 fn luma(c: Color32) -> f32 {
@@ -462,6 +586,11 @@ fn apply(ctx: &egui::Context) {
     let t = theme();
     let (mode, mut v) =
         if t.dark { (egui::Theme::Dark, egui::Visuals::dark()) } else { (egui::Theme::Light, egui::Visuals::light()) };
+    // How glyphs are drawn is the active theme's, also in a window with its
+    // own: the windows share one font atlas, which a change here empties,
+    // under text already laid out for the others.
+    let drawn = if active().dark { egui::Visuals::dark() } else { egui::Visuals::light() };
+    v.text_options = drawn.text_options;
     let text = egui::Stroke::new(1.0, t.strong);
     v.panel_fill = t.bg_panel;
     v.window_fill = t.bg_panel;

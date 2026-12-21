@@ -38,11 +38,11 @@ change, and the sync and indexing get in the way. This is for that.
   the versions your build files use (experimental).
 - Reformat File (⌘⌥L).
 - Install and start the app on a device or emulator, run tests, read Logcat.
-- Local git: compare with a branch, commit, browse history, squash. It never
-  fetches or pushes.
+- Local git: compare with a branch, commit, browse history, revert, squash. It
+  never fetches or pushes.
 - Works with Gradle, Bazel or no build at all. Rust, Swift, Objective-C and
   Dart files are indexed too.
-- Previews for vector drawables, SVG and PNG. Three themes, or import your
+- Previews for vector drawables, SVG and PNG. Four themes, or import your
   Android Studio colour scheme.
 
 The [androidx](https://github.com/androidx/androidx) repo, 30,000+ files,
@@ -54,6 +54,8 @@ indexes in about 9 seconds on an M1 Pro and reopens in under one.
   Compose preview.
 - Exact. Navigation and completion match names, not resolved types, so now
   and then they're wrong. See [known limits](docs/how-it-works.md#known-limits).
+- A way into library code. It says which library a name comes from, but can't
+  open its source yet.
 - Cross-platform. It's macOS only for now.
 
 ## Install
@@ -95,7 +97,7 @@ The keys follow Android Studio's macOS keymap. The ones you'll use most:
 | ⇧F6 | Rename |
 | ⌘⇧F | Find in files |
 | ⌘⌥L | Reformat file |
-| ⌃R | Install and run |
+| Control+R | Install and run |
 
 All of them are in [Using the editor](docs/usage.md).
 

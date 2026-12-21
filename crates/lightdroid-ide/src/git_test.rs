@@ -158,6 +158,76 @@ fn discarding_puts_back_the_last_commit_and_keeps_a_copy() {
 }
 
 #[test]
+fn many_files_are_discarded_at_once_and_kept_in_one_folder() {
+    let repo = repo("discard-all");
+    for name in ["app/a.kt", "lib/a.kt", "gone.kt", "with space.kt", "[odd]*.kt", "mine.kt"] {
+        write(&repo, name, "old\n");
+    }
+    commit_all(&repo, "First");
+    for name in ["app/a.kt", "lib/a.kt", "with space.kt", "[odd]*.kt", "mine.kt"] {
+        write(&repo, name, &format!("work on {name}\n"));
+    }
+    std::fs::remove_file(repo.top.join("gone.kt")).unwrap();
+    write(&repo, "new/new.kt", "new\n");
+    write(&repo, "line\nbreak.kt", "odd\n");
+    write(&repo, "staged.kt", "staged\n");
+    repo.run(&["add", "staged.kt"], None).unwrap();
+    // A new link is kept as a link, and what it leads to is left alone.
+    std::os::unix::fs::symlink("mine.kt", repo.top.join("link.kt")).unwrap();
+    let (mine, rest): (Vec<Change>, Vec<Change>) =
+        repo.status().unwrap().into_iter().partition(|c| c.path == "mine.kt");
+    assert_eq!(rest.len(), 9);
+    assert_eq!(repo.discard_all(&rest), Ok(0));
+
+    // Only the file left out is still changed.
+    assert_eq!(repo.status().unwrap(), mine);
+    assert_eq!(read(&repo, "mine.kt").as_deref(), Some("work on mine.kt\n"));
+    for name in ["app/a.kt", "lib/a.kt", "gone.kt", "with space.kt", "[odd]*.kt"] {
+        assert_eq!(read(&repo, name).as_deref(), Some("old\n"), "{name}");
+    }
+    for name in ["new/new.kt", "line\nbreak.kt", "staged.kt", "link.kt"] {
+        assert_eq!(read(&repo, name), None, "{name}");
+    }
+    let top = repo.top.file_name().unwrap().to_string_lossy();
+    let kept = repo.bin.clone().unwrap().join(format!("Discarded changes in {top}"));
+    let copy = |name: &str| std::fs::read_to_string(kept.join(name)).unwrap();
+    assert_eq!(copy("app/a.kt"), "work on app/a.kt\n");
+    assert_eq!(copy("lib/a.kt"), "work on lib/a.kt\n");
+    assert_eq!(copy("new/new.kt"), "new\n");
+    assert_eq!(copy("staged.kt"), "staged\n");
+    assert_eq!(std::fs::read_link(kept.join("link.kt")).unwrap(), Path::new("mine.kt"));
+}
+
+#[test]
+fn nothing_is_discarded_without_a_copy_in_the_trash() {
+    let mut repo = repo("discard-no-bin");
+    write(&repo, "a.kt", "a\n");
+    commit_all(&repo, "First");
+    write(&repo, "a.kt", "my work\n");
+    write(&repo, "new.kt", "new work\n");
+    // A file where the Trash should be: nothing can go there.
+    repo.bin = Some(repo.top.join("a.kt"));
+    let changes = repo.status().unwrap();
+    assert!(repo.discard_all(&changes).unwrap_err().contains("nothing was discarded"));
+    assert_eq!(repo.status().unwrap(), changes);
+    assert_eq!(read(&repo, "a.kt").as_deref(), Some("my work\n"));
+    assert_eq!(read(&repo, "new.kt").as_deref(), Some("new work\n"));
+}
+
+#[test]
+fn a_repository_inside_is_left_alone_when_discarding_all() {
+    let repo = repo("discard-nested");
+    write(&repo, "a.kt", "a\n");
+    commit_all(&repo, "First");
+    write(&repo, "a.kt", "b\n");
+    write(&repo, "inner/x.kt", "x\n");
+    repo.run(&["init", "-q", "inner"], None).unwrap();
+    assert_eq!(repo.discard_all(&repo.status().unwrap()), Ok(1));
+    assert_eq!(read(&repo, "a.kt").as_deref(), Some("a\n"));
+    assert_eq!(read(&repo, "inner/x.kt").as_deref(), Some("x\n"));
+}
+
+#[test]
 fn a_staged_new_file_is_discarded_too() {
     let repo = repo("discard-staged");
     write(&repo, "a.kt", "a\n");
@@ -168,6 +238,109 @@ fn a_staged_new_file_is_discarded_too() {
     assert_eq!((change.kind, change.new), (Kind::Added, false));
     repo.discard(&change).unwrap();
     assert_eq!(repo.status().unwrap(), Vec::new());
+}
+
+#[test]
+fn reverting_makes_a_commit_that_takes_back_an_older_one() {
+    let repo = repo("revert");
+    write(&repo, "a.kt", "one\n");
+    write(&repo, "b.kt", "b\n");
+    commit_all(&repo, "First");
+    write(&repo, "a.kt", "two\n");
+    write(&repo, "new.kt", "new\n");
+    commit_all(&repo, "Second");
+    write(&repo, "c.kt", "c\n");
+    commit_all(&repo, "Third");
+    // Work in progress elsewhere stays as it is.
+    write(&repo, "b.kt", "my work\n");
+    write(&repo, "mine.kt", "mine\n");
+    let (before, log) = (repo.status().unwrap(), repo.log(10).unwrap());
+    let made = repo.revert(&log[1]).unwrap();
+    let after = repo.log(10).unwrap();
+    assert_eq!((after.len(), &after[0].id, after[0].subject.as_str()), (4, &made, "Revert \"Second\""));
+    assert_eq!(ids(&after[1..]), ids(&log), "the history before it is as it was");
+    assert_eq!(read(&repo, "a.kt").as_deref(), Some("one\n"));
+    assert_eq!(read(&repo, "new.kt"), None);
+    assert_eq!(read(&repo, "c.kt").as_deref(), Some("c\n"));
+    assert_eq!(repo.status().unwrap(), before);
+    assert_eq!(read(&repo, "b.kt").as_deref(), Some("my work\n"));
+    // Once more: there is nothing left to take back.
+    assert!(repo.revert(&log[1]).unwrap_err().contains("nothing left"));
+    // And the revert can itself be reverted.
+    repo.revert(&after[0]).unwrap();
+    assert_eq!(read(&repo, "a.kt").as_deref(), Some("two\n"));
+    assert_eq!(repo.status().unwrap(), before);
+}
+
+#[test]
+fn a_revert_that_cannot_be_made_changes_nothing() {
+    let repo = repo("revert-clash");
+    write(&repo, "b.kt", "b\n");
+    for n in 1..=3 {
+        write(&repo, "a.kt", &format!("{n}\n"));
+        commit_all(&repo, &format!("Commit {n}"));
+    }
+    write(&repo, "b.kt", "my work\n");
+    let (before, log) = (repo.status().unwrap(), repo.log(10).unwrap());
+    let same = |text: &str| {
+        assert_eq!(repo.status().unwrap(), before);
+        assert_eq!(ids(&repo.log(10).unwrap()), ids(&log));
+        assert_eq!(read(&repo, "a.kt").as_deref(), Some(text));
+        assert_eq!(read(&repo, "b.kt").as_deref(), Some("my work\n"));
+        assert!(repo.run(&["rev-parse", "-q", "--verify", "REVERT_HEAD"], None).is_err(), "none left under way");
+    };
+    // The next commit changed the same line.
+    assert!(repo.revert(&log[1]).unwrap_err().contains("same lines of a.kt"));
+    same("3\n");
+
+    // Unsaved to git, in a file it has to touch; then the same, staged.
+    write(&repo, "a.kt", "mine\n");
+    assert!(repo.revert(&log[0]).unwrap_err().contains("files you have changed"));
+    assert_eq!(read(&repo, "a.kt").as_deref(), Some("mine\n"));
+    repo.run(&["add", "a.kt"], None).unwrap();
+    assert!(repo.revert(&log[0]).unwrap_err().contains("files you have changed"));
+    assert_eq!(read(&repo, "a.kt").as_deref(), Some("mine\n"));
+    assert_eq!(ids(&repo.log(10).unwrap()), ids(&log));
+}
+
+#[test]
+fn a_revert_whose_commit_fails_puts_the_files_back() {
+    let mut repo = repo("revert-unsigned");
+    write(&repo, "b.kt", "b\n");
+    for n in 1..=2 {
+        write(&repo, "a.kt", &format!("{n}\n"));
+        commit_all(&repo, &format!("Commit {n}"));
+    }
+    write(&repo, "b.kt", "my work\n");
+    let (before, log) = (repo.status().unwrap(), repo.log(10).unwrap());
+    // A signature that cannot be made.
+    for setting in ["commit.gpgsign=true", "gpg.program=/usr/bin/false"] {
+        repo.extra.extend(["-c".to_string(), setting.to_string()]);
+    }
+    let why = repo.revert(&log[0]).unwrap_err();
+    assert!(why.contains("could not be made"), "{why}");
+    assert_eq!(repo.status().unwrap(), before);
+    assert_eq!(ids(&repo.log(10).unwrap()), ids(&log));
+    assert_eq!(read(&repo, "a.kt").as_deref(), Some("2\n"));
+    assert_eq!(read(&repo, "b.kt").as_deref(), Some("my work\n"));
+}
+
+#[test]
+fn a_revert_under_way_elsewhere_is_left_alone() {
+    let repo = repo("revert-other");
+    for n in 1..=3 {
+        write(&repo, "a.kt", &format!("{n}\n"));
+        commit_all(&repo, &format!("Commit {n}"));
+    }
+    let log = repo.log(10).unwrap();
+    // Started in a terminal, with a conflict being worked on.
+    assert!(repo.run(&["revert", "--no-edit", &log[1].id], None).is_err());
+    let text = read(&repo, "a.kt");
+    assert!(repo.revert(&log[0]).unwrap_err().contains("under way"));
+    assert_eq!(read(&repo, "a.kt"), text);
+    assert!(repo.run(&["rev-parse", "-q", "--verify", "REVERT_HEAD"], None).is_ok());
+    let merge = Commit { parents: vec!["a".into(), "b".into()], ..log[0].clone() };
+    assert!(repo.revert(&merge).unwrap_err().contains("merge"));
 }
 
 #[test]

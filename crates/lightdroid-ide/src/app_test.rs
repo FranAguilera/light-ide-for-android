@@ -235,13 +235,13 @@ fn file_matching() {
     .map(String::from)
     .to_vec();
     let found = |q: &str| -> Vec<&str> {
-        match_files(&files, q, 10).into_iter().map(|s| s.rsplit('/').next().unwrap()).collect()
+        match_files(&files, q, 10).into_iter().map(|(_, s)| s.rsplit('/').next().unwrap()).collect()
     };
     assert_eq!(found("userprofileviewmodel"), ["UserProfileViewModel.kt", "UserProfileViewModelTest.kt"]);
     assert_eq!(found("fragment_s"), ["fragment_settings.xml"]);
     assert_eq!(found("upvm")[0], "UserProfileViewModel.kt");
     assert_eq!(found("build.gradle").len(), 2);
-    assert_eq!(match_files(&files, "pay/build", 10), [&files[5]]);
+    assert_eq!(match_files(&files, "pay/build", 10), [(2, &files[5])]);
     assert!(found("zzz").is_empty() && found("").is_empty());
 }
 
@@ -877,9 +877,9 @@ fn files_rank_by_how_well_they_match() {
     .map(String::from)
     .to_vec();
     let found = |q: &str, limit: usize| -> Vec<&str> {
-        match_files(&files, q, limit).into_iter().map(String::as_str).collect()
+        match_files(&files, q, limit).into_iter().map(|(_, rel)| rel.as_str()).collect()
     };
-    // The whole name or its stem, then names that start with it, hold it, or only have its letters in order.
+    // The whole name or its stem, then names that start with it, are spelled by their words, or hold it.
     assert_eq!(
         found("pay", 99),
         [
@@ -889,21 +889,15 @@ fn files_rank_by_how_well_they_match() {
             "app/src/main/res/layout/pay.xml",
             "app/src/main/java/a/PayNow.kt",
             "app/src/main/java/a/Repay.kt",
-            "app/src/main/java/a/PlayAgain.kt",
         ]
     );
     assert_eq!(found("PAY", 2), ["docs/Pay", "lib/Pay.kt"], "capitals in the query change nothing");
     assert_eq!(
         found("pay.kt", 99),
-        [
-            "lib/Pay.kt",
-            "app/src/main/java/a/Pay.kt",
-            "app/src/main/java/a/Repay.kt",
-            "app/src/main/java/a/PayNow.kt",
-            "app/src/main/java/a/PlayAgain.kt",
-        ]
+        ["lib/Pay.kt", "app/src/main/java/a/Pay.kt", "app/src/main/java/a/PayNow.kt", "app/src/main/java/a/Repay.kt",]
     );
-    assert_eq!(found("pn", 99), ["app/src/main/java/a/PayNow.kt", "app/src/main/java/a/PlayAgain.kt"]);
+    assert_eq!(found("pn", 99), ["app/src/main/java/a/PayNow.kt"]);
+    assert_eq!(found("pagn", 99), [""; 0], "letters scattered over a name are not enough");
     assert_eq!(found("größe日", 99), ["app/src/main/java/a/Größe日本.kt"]);
     assert_eq!(found("pay", 0), [""; 0]);
     // With a slash the whole path is matched, and letters in order are not enough.
@@ -912,11 +906,12 @@ fn files_rank_by_how_well_they_match() {
     assert_eq!(found("lib/pay", 99), ["lib/Pay.kt"]);
     assert_eq!(found("l/p", 99), [""; 0]);
     assert_eq!(found("/", 99).len(), 9);
-    assert_eq!(match_files(&[], "pay", 9), Vec::<&String>::new());
+    assert_eq!(match_files(&[], "pay", 9), Vec::<(u8, &String)>::new());
+}
 
-    assert!(is_subsequence("", "") && is_subsequence("", "abc") && is_subsequence("abc", "abc"));
-    assert!(is_subsequence("ac", "abc") && !is_subsequence("ca", "abc") && !is_subsequence("aa", "abc"));
-    assert!(is_subsequence("é日", "aébc日") && !is_subsequence("a", ""));
+fn is_subsequence(needle: &str, hay: &str) -> bool {
+    let mut hay = hay.chars();
+    needle.chars().all(|c| hay.any(|h| h == c))
 }
 
 #[test]
@@ -930,7 +925,7 @@ fn fuzz_file_matching_on_odd_names() {
         let files: Vec<String> = (0..rng.below(8)).map(|_| rng.text(PIECES, 6)).collect();
         let query = rng.text(PIECES, 3);
         let limit = rng.below(6);
-        let found = match_files(&files, &query, limit);
+        let found: Vec<&String> = match_files(&files, &query, limit).into_iter().map(|(_, rel)| rel).collect();
         assert!(found.len() <= limit && found.len() <= files.len(), "{note}");
         assert!(query.is_empty() && found.is_empty() || !query.is_empty(), "{note}");
         for (i, rel) in found.iter().enumerate() {
@@ -1210,6 +1205,144 @@ fn a_name_stays_within_its_language() {
 }
 
 #[test]
+fn a_property_is_found_where_it_is_read() {
+    let root = project_of(
+        "properties",
+        &[
+            ("a/src/Vm.kt", "package a\n\nclass Vm(sync: Sync, val id: Int) {\n    val state = sync.state\n    fun f() = state\n    fun g(state: Int) = state\n    fun load() {}\n}\n"),
+            ("a/src/Sync.kt", "package a\n\nclass Sync {\n    val state = 1\n    val id = 2\n}\nclass Other(val x: Int) {\n    fun h() = id\n}\n"),
+            ("a/src/Use.kt", "package a\n\nfun use(vm: Vm, sync: Sync) {\n    vm.state\n    sync.state\n    list.map(vm::load)\n    Vm(sync = sync, id = 3)\n    Foo(id = 3)\n    make().state\n    vm\n        .state\n    println(\"$sync ${vm.state}\")\n}\n"),
+            ("a/src/Old.java", "package a;\nclass Old { int f(Vm vm) { return vm.getState(); } }\n"),
+        ],
+    );
+    let (vm, sync, call) = ("a/src/Vm.kt", "a/src/Sync.kt", "a/src/Use.kt");
+    let usages = |rel: &str, needle: &str| looked_up(&root, Nav::Usages, rel, needle);
+    let own = ["a/src/Use.kt:4", "a/src/Use.kt:11", "a/src/Use.kt:12", "a/src/Vm.kt:5", "a/src/Use.kt:9"];
+    assert_eq!(usages(vm, "state = sync"), own, "the last is only possible");
+    assert_eq!(usages(sync, "state"), ["a/src/Use.kt:5", "a/src/Vm.kt:4", "a/src/Use.kt:9"]);
+    assert_eq!(usages(vm, "load"), ["a/src/Use.kt:6"]);
+    assert_eq!(usages(vm, "id: Int"), ["a/src/Use.kt:7"], "the constructor's argument, not that of Foo");
+    // The second name of `val state = sync.state` is the other class's.
+    let go = |rel: &str, needle: &str| looked_up(&root, Nav::Definition, rel, needle);
+    assert_eq!(go(vm, "state\n    fun f"), ["jump a/src/Sync.kt:4"]);
+    assert_eq!(go(vm, "sync.state"), ["jump a/src/Vm.kt:3"], "a parameter of the constructor");
+    assert_eq!(go(vm, "state\n    fun g"), ["jump a/src/Vm.kt:4"]);
+    assert_eq!(go(call, "id = 3)\n    Foo"), ["jump a/src/Vm.kt:3"]);
+
+    let rename = |rel: &str, needle: &str| looked_up(&root, Nav::Rename, rel, needle);
+    let changed = [
+        "x a/src/Use.kt:4",
+        "- a/src/Use.kt:9",
+        "x a/src/Use.kt:11",
+        "x a/src/Use.kt:12",
+        "x a/src/Vm.kt:4",
+        "x a/src/Vm.kt:5",
+    ];
+    assert_eq!(rename(vm, "state = sync"), changed);
+    // A constructor parameter: where it is read, and the calls that name it.
+    assert_eq!(rename(vm, "sync: Sync"), ["x a/src/Use.kt:7", "x a/src/Vm.kt:3", "x a/src/Vm.kt:4"]);
+    assert_eq!(rename(call, "vm: Vm").len(), 5);
+    assert_eq!(rename(vm, "state: Int"), ["x a/src/Vm.kt:6", "x a/src/Vm.kt:6"], "a parameter stays in its function");
+    assert_eq!(
+        rename(call, "sync: Sync"),
+        ["x a/src/Use.kt:3", "x a/src/Use.kt:5", "x a/src/Use.kt:7", "x a/src/Use.kt:12"]
+    );
+    // What is not changed is said.
+    let index = Index::open(&root.join(".lightdroid/index.db")).unwrap();
+    match resolve_nav(&index, &root, &Nav::Rename("state".into()), Some((vm.into(), 4, 9)), HashMap::new()) {
+        NavOutcome::Rename { note, .. } => assert!(note.contains("getState or setState (1 times)"), "{note}"),
+        _ => panic!("not a rename"),
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_rename_counts_characters_not_bytes() {
+    let root = project_of(
+        "columns",
+        &[("a/A.kt", "class A {\n    val state = 1\n    /* ééééééé */ val b = o.state.also { state }\n}\nclass O(val state: A)\n")],
+    );
+    let index = Index::open(&root.join(".lightdroid/index.db")).unwrap();
+    let nav = Nav::Rename("state".into());
+    match resolve_nav(&index, &root, &nav, Some(("a/A.kt".into(), 2, 9)), HashMap::new()) {
+        NavOutcome::Rename { rows, .. } => {
+            let spots: Vec<_> = rows.iter().map(|(r, on)| (r.line, r.col, *on)).collect();
+            assert_eq!(spots, [(2, 9, true), (3, 29, false), (3, 42, true)]);
+        }
+        _ => panic!("not a rename"),
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn top_level_names_are_told_apart_from_members() {
+    let root = project_of(
+        "top-level",
+        &[
+            ("a/One.kt", "package a\n\nval limit = 1\nfun String.tidy() = this\nsealed interface A {\n  class Ok : A\n}\n"),
+            ("b/Two.kt", "package b\n\nval limit = 2\nfun Int.tidy() = this\nsealed interface B {\n  class Ok : B\n}\nclass Box {\n  val limit = 3\n  fun f() = limit\n}\n"),
+            ("c/Use.kt", "package c\n\nimport a.limit\nimport b.Box\n\nfun f(box: Box) {\n    limit\n    box.limit\n    A.Ok()\n    list.map(Int::tidy)\n    g(limit = 4)\n}\n"),
+        ],
+    );
+    let usages = |rel: &str, needle: &str| looked_up(&root, Nav::Usages, rel, needle);
+    assert_eq!(usages("a/One.kt", "limit"), ["c/Use.kt:3", "c/Use.kt:7"]);
+    assert_eq!(usages("b/Two.kt", "limit"), Vec::<String>::new());
+    assert_eq!(usages("b/Two.kt", "limit = 3"), ["b/Two.kt:10", "c/Use.kt:8"]);
+    let go = |needle: &str| looked_up(&root, Nav::Definition, "c/Use.kt", needle);
+    assert_eq!(go("Ok()"), ["jump a/One.kt:6"]);
+    assert_eq!(go("tidy"), ["jump b/Two.kt:4"]);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_resource_is_followed_through_code_and_xml() {
+    let root = project_of(
+        "resources",
+        &[
+            ("app/src/main/res/values/strings.xml", "<resources>\n  <string name=\"title\">T</string>\n  <string name=\"other\">@string/title</string>\n  <style name=\"Theme.App\" />\n</resources>\n"),
+            ("app/src/main/res/values-es/strings.xml", "<resources>\n  <string name=\"title\">T</string>\n</resources>\n"),
+            ("app/src/main/res/layout/main.xml", "<View\n  android:text=\"@string/title\"\n  android:hint=\"@android:string/title\"\n  android:id=\"@+id/title\" />\n"),
+            ("app/src/main/kotlin/Main.kt", "package app\n\nval title = 1\nval a = R.string.title\nval b = R.id.title\nval c = title\n"),
+            ("app/src/main/java/Old.java", "class Old { int a = app.R.string.title; int s = R.style.Theme_App; }\n"),
+            ("lib/src/main/res/values/strings.xml", "<resources>\n  <string name=\"title\">L</string>\n</resources>\n"),
+            ("lib/src/main/kotlin/Lib.kt", "package lib\n\nval l = R.string.title\n"),
+            ("far/src/main/kotlin/Far.kt", "package far\n\nimport app.R as AppR\n\nval f = AppR.string.title\n"),
+        ],
+    );
+    let (values, layout) = ("app/src/main/res/values/strings.xml", "app/src/main/res/layout/main.xml");
+    let main = "app/src/main/kotlin/Main.kt";
+    let usages = |rel: &str, needle: &str| looked_up(&root, Nav::Usages, rel, needle);
+    let expected = [
+        "app/src/main/java/Old.java:1",
+        "app/src/main/kotlin/Main.kt:4",
+        "app/src/main/res/layout/main.xml:2",
+        "app/src/main/res/values/strings.xml:3",
+        "far/src/main/kotlin/Far.kt:5",
+    ];
+    assert_eq!(usages(values, "title"), expected);
+    assert_eq!(usages(layout, "title"), expected, "asked from a use");
+    assert_eq!(usages(main, "title\nval b"), expected);
+    assert_eq!(usages(layout, "title\" />"), ["app/src/main/kotlin/Main.kt:5"], "an id");
+    assert_eq!(usages(main, "title"), ["app/src/main/kotlin/Main.kt:6"], "the property by that name");
+    assert_eq!(usages("app/src/main/java/Old.java", "Theme_App"), ["app/src/main/java/Old.java:1"]);
+    assert_eq!(looked_up(&root, Nav::Definition, layout, "title"), [format!("jump {values}:2")]);
+
+    let renamed = looked_up(&root, Nav::Rename, values, "title");
+    let changed = [
+        "x app/src/main/java/Old.java:1",
+        "x app/src/main/kotlin/Main.kt:4",
+        "x app/src/main/res/layout/main.xml:2",
+        "x app/src/main/res/values-es/strings.xml:2",
+        "x app/src/main/res/values/strings.xml:2",
+        "x app/src/main/res/values/strings.xml:3",
+        "- far/src/main/kotlin/Far.kt:5",
+    ];
+    assert_eq!(renamed, changed);
+    assert!(looked_up(&root, Nav::Rename, values, "Theme").iter().all(|r| r.starts_with('-')), "dots in it");
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
 fn bazel_labels_are_followed_exactly() {
     let root = project_of(
         "bazel",
@@ -1269,4 +1402,239 @@ fn the_blame_column_names_the_commit_of_a_row() {
     assert_eq!(blamed(&blame, 1), None, "not committed yet");
     assert_eq!(blamed(&blame, 7), None, "past the end");
     assert_eq!(blamed(&BlameView::default(), 0), None);
+}
+
+#[test]
+fn the_keyboard_and_a_pinch_change_the_size_of_the_text() {
+    let ctx = egui::Context::default();
+    let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 200.0));
+    let frame = |size: &mut f32, events: Vec<egui::Event>| {
+        let input = egui::RawInput { screen_rect: Some(area), events, ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| {
+            text_keys(ui.ctx(), size);
+            pinch_text(ui, area.with_max_x(200.0), size);
+        });
+        out.textures_delta.clear();
+    };
+    let key =
+        |key| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::COMMAND };
+    let mut size = 13.0;
+    frame(&mut size, vec![key(Key::Plus)]);
+    frame(&mut size, vec![key(Key::Equals)]);
+    assert_eq!(size, 15.0);
+    frame(&mut size, vec![key(Key::Minus)]);
+    assert_eq!(size, 14.0);
+    // A pinch counts where the text is, and not beside it.
+    frame(&mut size, vec![egui::Event::PointerMoved(egui::pos2(300.0, 50.0))]);
+    frame(&mut size, vec![egui::Event::Zoom(1.5)]);
+    assert_eq!(size, 14.0);
+    frame(&mut size, vec![egui::Event::PointerMoved(egui::pos2(100.0, 50.0))]);
+    frame(&mut size, vec![egui::Event::Zoom(1.5)]);
+    assert_eq!(size, 21.0);
+    frame(&mut size, vec![egui::Event::Zoom(9.0)]);
+    frame(&mut size, vec![key(Key::Plus)]);
+    assert_eq!(size, 40.0, "no larger than this");
+}
+
+#[test]
+fn the_editor_scrolls_only_for_text_that_does_not_fit() {
+    // How far right and down the editor goes when asked to go as far as it can.
+    let reach = |text: &str, size: f32, width: f32| {
+        let ctx = egui::Context::default();
+        setup_fonts(&ctx, "");
+        let mut buf = Buffer::new(Path::new("/p/A.kt"), "A.kt".to_string(), text.to_string());
+        let area = egui::Rect::from_min_size(egui::pos2(301.3, 40.0), egui::vec2(width, 300.0));
+        let mut reached = egui::Vec2::ZERO;
+        for turn in 0..6 {
+            let mut events = vec![egui::Event::PointerMoved(area.center())];
+            if turn > 1 {
+                events.push(egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    source: egui::MouseWheelSource::Trackpad,
+                    delta: egui::vec2(-500.0, -500.0),
+                    modifiers: Modifiers::NONE,
+                    phase: egui::TouchPhase::Move,
+                });
+            }
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 400.0));
+            let input = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+                    let bars = ui.make_persistent_id(egui::IdSalt::new(buf.id));
+                    show_buffer(ui, &mut buf, size);
+                    reached = egui::scroll_area::State::load(ui.ctx(), bars).unwrap().clamped_offset();
+                });
+            });
+            out.textures_delta.clear();
+        }
+        reached
+    };
+    let short = "class A {\n    val a = 1\n}\n";
+    for size in [6.0, 8.0, 11.5, 12.37, 13.0, 16.4, 20.0] {
+        for width in [700.0, 700.3, 757.9063, 801.5, 899.97] {
+            assert_eq!(reach(short, size, width), egui::Vec2::ZERO, "size {size}, width {width}");
+        }
+    }
+    assert!(reach(&format!("val a = \"{}\"\n", "long ".repeat(60)), 13.0, 700.3).x > 100.0);
+    assert!(reach(&"val a = 1\n".repeat(60), 13.0, 700.3).y > 100.0);
+}
+
+#[test]
+fn search_finds_words_not_scattered_letters() {
+    let root = project_of(
+        "search",
+        &[
+            ("a/Feedback.kt", "package a\n\nclass Feedback {\n    val toneJob = 1\n    val toneVolume = 2\n    fun stopTone() {}\n}\nconst val TONE_BLOCK_FRAMES = 3\nfun ToneVolumeRow() {}\nclass SetToneVolume\nclass Baritone\n"),
+            ("a/Metronome.kt", "package a\n\nclass Metronome { fun toneless() {} }\nclass MetronomeState\n"),
+        ],
+    );
+    let index = Index::open(&root.join(".lightdroid/index.db")).unwrap();
+    let found = |q: &str| -> Vec<String> { match_symbols(&index, q, 40).into_iter().map(|(_, h)| h.name).collect() };
+    let tone = [
+        "toneless",
+        "ToneVolumeRow",
+        "toneJob",
+        "toneVolume",
+        "TONE_BLOCK_FRAMES",
+        "SetToneVolume",
+        "stopTone",
+        "Baritone",
+    ];
+    assert_eq!(found("Tone"), tone);
+    assert_eq!(found("Tone."), tone, "a dot just typed");
+    assert_eq!(found("Feedback.tone"), ["toneJob", "toneVolume", "stopTone"]);
+    assert_eq!(found("mes"), ["MetronomeState", "TONE_BLOCK_FRAMES"], "anywhere in a name");
+    assert_eq!(found("ms"), ["MetronomeState"], "by its words");
+    assert_eq!((found("").len(), found(".").len(), found("..").len()), (0, 0, 0));
+    let files = ["a/Metronome.kt", "a/TempoMarkingTest.kt", "a/VibrationDetector.kt", "a/ToneRow.kt"].map(String::from);
+    assert_eq!(match_files(&files, "Tone", 9), [(1, &files[3])]);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn search_lists_classes_and_files_before_functions() {
+    use tree::Icon::{Class, Function, Kotlin, Method, Property};
+    let item = |rank, icon, title: &str| PaletteItem {
+        rank,
+        icon,
+        title: title.to_string(),
+        detail: String::new(),
+        rel: String::new(),
+        pos: (icon != Kotlin).then_some((1, 1)),
+    };
+    let mut items = [
+        item(1, Kotlin, "MedianTest.kt"),
+        item(1, Kotlin, "Median.kt"),
+        item(1, Method, "median()"),
+        item(1, Property, "mediaUsage"),
+        item(2, Class, "LikelyMedia"),
+        item(1, Class, "MedianTest"),
+        item(0, Function, "media()"),
+    ];
+    items.sort_by_key(PaletteItem::order);
+    assert_eq!(
+        items.map(|i| i.title),
+        ["media()", "Median.kt", "MedianTest", "MedianTest.kt", "median()", "mediaUsage", "LikelyMedia"]
+    );
+}
+
+#[test]
+fn search_results_are_replaced_at_once() {
+    let file = |name: &str| PaletteItem {
+        rank: 1,
+        icon: tree::Icon::Kotlin,
+        title: name.to_string(),
+        detail: String::new(),
+        rel: name.to_string(),
+        pos: None,
+    };
+    let class = |name: &str| PaletteItem { icon: tree::Icon::Class, pos: Some((1, 1)), ..file(name) };
+    let titles = |p: &Palette| p.items.iter().map(|i| i.title.clone()).collect::<Vec<_>>();
+    let typed = || Palette {
+        items: vec![class("Old")],
+        waiting: vec![file("Tones.kt"), file("ToneRow.kt")],
+        stale: true,
+        pending: Some(Instant::now()),
+        ..Default::default()
+    };
+    // What was there stays until all of it is in.
+    let mut p = typed();
+    assert_eq!(titles(&p), ["Old"]);
+    p.arrived(vec![class("Tone")]);
+    assert_eq!(titles(&p), ["Tone", "Tones.kt", "ToneRow.kt"]);
+    assert!(p.pending.is_none() && !p.stale && p.waiting.is_empty());
+    // A slow lookup shows the files meanwhile, and one reached with the arrow
+    // keys stays selected.
+    let mut p = typed();
+    p.show_waiting();
+    assert_eq!(titles(&p), ["Tones.kt", "ToneRow.kt"]);
+    p.selected = 1;
+    p.show_waiting();
+    p.arrived(vec![class("Tone")]);
+    assert_eq!((titles(&p)[p.selected].as_str(), p.items.len()), ("ToneRow.kt", 3));
+}
+
+#[test]
+fn tabs_keep_to_their_side_of_a_split() {
+    let sides = [false, true, false, true, true];
+    assert_eq!(next_tab(&sides, 1, 1), Some(3));
+    assert_eq!(next_tab(&sides, 4, 1), Some(1));
+    assert_eq!(next_tab(&sides, 0, -1), Some(2));
+    assert_eq!(next_tab(&[], 0, 1), None);
+    // The place of a tab that closed: the one before, else the one after.
+    assert_eq!(nearest_tab(&sides, 3, true), Some(1));
+    assert_eq!(nearest_tab(&sides, 1, true), Some(1));
+    assert_eq!(nearest_tab(&sides, 9, false), Some(2));
+    assert_eq!(nearest_tab(&[false, false], 1, true), None);
+}
+
+#[test]
+fn a_project_has_a_name_and_initials() {
+    for (name, two) in [
+        ("JamTuner", "JT"),
+        ("franjam guitartuner", "FG"),
+        ("light-ide-for-android", "LI"),
+        ("nowinandroid", "N"),
+        ("HTTPKit", "H"),
+        ("", ""),
+        ("ñu", "Ñ"),
+    ] {
+        assert_eq!(initials(name), two, "{name}");
+    }
+    let dir = std::env::temp_dir().join(format!("lightdroid-name-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let folder = dir.file_name().unwrap().to_string_lossy().to_string();
+    let named = |text: &str| {
+        std::fs::write(dir.join("settings.gradle.kts"), text).unwrap();
+        project_name(&dir)
+    };
+    assert_eq!(named("include(\":app\")\nrootProject.name = \"JamTuner\"\n"), "JamTuner");
+    assert_eq!(named("rootProject.name='x y' // it\n"), "x y");
+    for none in
+        ["", "rootProject.name = name", "rootProject.name = \"$a-b\"", "rootProject.name = \"\"", "rootProject.name ="]
+    {
+        assert_eq!(named(none), folder, "{none}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_class_stands_for_its_file_in_a_search() {
+    let item = |title: &str, pos, icon| PaletteItem {
+        rank: 2,
+        icon,
+        title: title.to_string(),
+        detail: String::new(),
+        rel: "a/LoopRepo.kt".to_string(),
+        pos,
+    };
+    use tree::Icon::{Class, Function, Kotlin};
+    let titles = |symbols: Vec<PaletteItem>| -> Vec<String> {
+        let mut p = Palette { items: vec![item("LoopRepo.kt", None, Kotlin)], ..Default::default() };
+        p.arrived(symbols);
+        p.items.into_iter().map(|i| i.title).collect()
+    };
+    assert_eq!(titles(vec![item("LoopRepo", Some((3, 7)), Class)]), ["LoopRepo"]);
+    assert_eq!(titles(vec![item("LoopRepo", Some((3, 5)), Function)]), ["LoopRepo.kt", "LoopRepo"]);
+    assert_eq!(titles(vec![item("LoopRepoImpl", Some((3, 7)), Class)]), ["LoopRepo.kt", "LoopRepoImpl"]);
 }

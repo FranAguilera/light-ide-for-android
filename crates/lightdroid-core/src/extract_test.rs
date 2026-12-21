@@ -563,7 +563,7 @@ fn kotlin_reference_kinds() {
     // Code inside a string template is read; the text around it is not.
     assert_eq!(spots(&idx, RefKind::Name, "Call"), [(4, 27)]);
     assert_eq!(spots(&idx, RefKind::Call, "it"), [(4, 32)]);
-    for word in ["text", "name", "Inside", "InComment", "Shape", "inBlock"] {
+    for word in ["text", "Inside", "InComment", "Shape", "inBlock"] {
         assert!(!has_ref(&idx, word), "{word} is not code");
     }
     let calls: Vec<_> = idx.refs.iter().filter(|r| r.kind == RefKind::Call).map(|r| r.name.as_str()).collect();
@@ -576,12 +576,106 @@ fn kotlin_reference_kinds() {
     assert_eq!(spots(&idx, RefKind::Name, "Inner"), [(10, 11)]);
     assert_eq!(spots(&idx, RefKind::Name, "Upper"), [(10, 28)]);
     assert_eq!(spots(&idx, RefKind::Name, "CONST"), [(10, 34)]);
-    // Lower-case names that are not called are not indexed.
-    for word in ["x", "plain", "other", "lower", "println"] {
-        assert!(!has_ref(&idx, word), "{word} is not indexed");
-    }
+    // Names that are read, unless they are local to the function.
+    assert_eq!(spots(&idx, RefKind::Read, "name"), [(4, 20)], "in a string too");
+    assert_eq!(spots(&idx, RefKind::Read, "println"), [(7, 56)]);
+    assert_eq!(spots(&idx, RefKind::Read, "lower"), [(10, 22)]);
+    assert_eq!(spots(&idx, RefKind::Read, "plain"), [(11, 5)]);
+    assert_eq!(spots(&idx, RefKind::Read, "other"), [(11, 13)]);
+    assert!(!has_ref(&idx, "x"));
     assert_eq!(names(&idx, "fun"), ["g"]);
     assert_eq!(idx.symbols.len(), 1);
+}
+
+/// The lines where `name` is read.
+fn reads(idx: &FileIndex, name: &str) -> Vec<u32> {
+    spots(idx, RefKind::Read, name).iter().map(|s| s.0).collect()
+}
+
+#[test]
+fn kotlin_reads_leave_local_names_out() {
+    let src = r#"class A(plain: Int, val kept: Int) : B(plain) {
+    val early = plain
+    fun f(kept: Int) = kept
+    fun g() = kept + plain
+    fun h(title: String) {
+        vm.title = title
+        use(title = title)
+    }
+    fun i(click: (title: String) -> Unit) { show(title) }
+    fun j() {
+        val state = state
+        show(state)
+        if (state) { val inner = 1; show(inner) }
+        show(inner)
+        for (item in items) show(item)
+        show(item)
+        list.map { one, (two, three) -> one + two + three + four }
+        when (val s = state) { is C -> show(s) }
+        try { go() } catch (e: E) { show(e.message) }
+        list.map(vm::load).map(::store).filter { it.done }
+        println("$early ${vm.shown} \$no $state $1 it's $it")
+        count++
+        items[index] = a plus b
+    }
+    val size get() = field
+    var both: Int = 0
+        set(value) { both = value }
+}
+"#;
+    let idx = kt(src);
+    // A constructor parameter is known in initialisers, not in functions.
+    assert_eq!(reads(&idx, "plain"), [4]);
+    assert_eq!(reads(&idx, "kept"), [4]);
+    assert_eq!(reads(&idx, "title"), [6, 9], "the one of `vm`, and the one that is no parameter");
+    assert_eq!(spots(&idx, RefKind::Argument, "title"), [(7, 13)]);
+    assert_eq!(reads(&idx, "state"), [11], "the second name in `val state = state`");
+    assert_eq!(reads(&idx, "inner"), [14], "outside its block");
+    assert_eq!(reads(&idx, "item"), [16]);
+    for word in ["one", "two", "three", "s", "e", "it", "no", "value", "click"] {
+        assert_eq!(reads(&idx, word), Vec::<u32>::new(), "{word}");
+    }
+    for (word, line) in [("four", 17), ("message", 19), ("load", 20), ("store", 20), ("done", 20), ("early", 21)] {
+        assert_eq!(reads(&idx, word), [line], "{word}");
+    }
+    assert_eq!(spots(&idx, RefKind::Read, "early"), [(21, 19)]);
+    assert_eq!((reads(&idx, "shown"), reads(&idx, "count"), reads(&idx, "index")), (vec![21], vec![22], vec![23]));
+    assert_eq!(reads(&idx, "plus"), [23], "called between its two values");
+    assert_eq!(reads(&idx, "both"), [27]);
+}
+
+#[test]
+fn a_template_over_several_lines_has_its_places() {
+    let idx = kt("val a = \"\"\"\n  $one\n  é $two and $one\n\"\"\"\n");
+    assert_eq!(spots(&idx, RefKind::Read, "one"), [(2, 4), (3, 16)]);
+    assert_eq!(spots(&idx, RefKind::Read, "two"), [(3, 7)]);
+}
+
+#[test]
+fn java_reads_leave_local_names_out() {
+    let src = r#"class A {
+    int count; Vm vm;
+    A(int count) { this.count = count; }
+    int f(int x, int... y) {
+        int z = count;
+        vm.shown = z + x + other;
+        for (int i : y) use(i);
+        for (int k = 0; k < z; k++) { }
+        list.map(u -> u.size).map((v, w) -> v + w).map(this::load);
+        try { } catch (E e) { use(e); }
+        outer: while (true) break outer;
+        return getString(R.string.title);
+    }
+}
+"#;
+    let idx = Parsers::new().extract(Lang::Java, src.as_bytes());
+    assert_eq!(reads(&idx, "count"), [3, 5]);
+    for (word, line) in [("shown", 6), ("other", 6), ("size", 9), ("load", 9), ("title", 12)] {
+        assert_eq!(reads(&idx, word), [line], "{word}");
+    }
+    for word in ["x", "y", "z", "i", "k", "u", "v", "w", "e", "outer"] {
+        assert_eq!(reads(&idx, word), Vec::<u32>::new(), "{word}");
+    }
 }
 
 #[test]

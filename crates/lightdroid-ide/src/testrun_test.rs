@@ -541,3 +541,33 @@ fn a_report_for_a_package_names_each_test_with_its_class() {
     assert_eq!(names("com.nothing.*"), ["bare"]);
     assert_eq!(parse_report(xml, "com.example.ui.*")[1].failure.as_deref(), Some("boom"));
 }
+
+#[test]
+fn around_a_test_file_are_its_package_and_its_module() {
+    let root = scratch("wider");
+    let of = |rel: &str| -> Vec<(String, String)> {
+        let file = root.join(rel);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        wider(&root, &file)
+            .into_iter()
+            .map(|(label, dir)| (label, dir.strip_prefix(&root).unwrap().to_string_lossy().to_string()))
+            .collect()
+    };
+    std::fs::create_dir_all(root.join("feature/login")).unwrap();
+    std::fs::write(root.join("feature/login/build.gradle.kts"), "").unwrap();
+    let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+    assert_eq!(
+        of("feature/login/src/test/java/com/example/LoginTest.kt"),
+        [
+            pair("Tests in Package com.example", "feature/login/src/test/java/com/example"),
+            pair("All Tests in Module :feature:login", "feature/login/src/test"),
+        ]
+    );
+    // No package, and no module of its own.
+    assert_eq!(of("src/androidTest/kotlin/MainTest.kt"), [pair("All Tests in the Project", "src/androidTest")]);
+    // Not in a test source set: only the file itself can be run.
+    assert_eq!(of("tools/CheckTest.kt"), []);
+    // What the module's entry runs is every test of the task.
+    let (line, tests) = folder_command(UNIT, &root, &root.join("feature/login/src/test")).unwrap();
+    assert_eq!((line.as_str(), tests.as_str()), ("./gradlew :feature:login:test --tests *", "*"));
+}

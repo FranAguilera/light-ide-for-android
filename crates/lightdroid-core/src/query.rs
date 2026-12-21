@@ -121,6 +121,13 @@ impl Index {
         Ok(Index { conn, root: PathBuf::from(root) })
     }
 
+    /// Whether this is the index of `root`, made by this version: one from
+    /// before is about to be built anew.
+    pub fn is_current(&self, root: &Path) -> bool {
+        let schema = self.conn.query_row("SELECT value FROM meta WHERE key='schema'", [], |r| r.get::<_, String>(0));
+        self.root == root && schema.is_ok_and(|v| v == crate::index::SCHEMA_VERSION)
+    }
+
     /// Turns what the user typed into an indexed module name: an exact name,
     /// or the only module whose name ends with it (`pay-impl` for
     /// `:feature:pay:pay-impl`).
@@ -211,6 +218,38 @@ impl Index {
         }
         push_module(&mut clauses, &mut args, self.module_filter(module)?.as_deref());
         self.symbols(&clauses.join(" AND "), args, limit)
+    }
+
+    /// Declarations whose name has the letters of `letters` in that order, in
+    /// either case, and that `rank` gives a place: the lowest come first.
+    pub fn defs_spelled(
+        &self,
+        letters: &str,
+        rank: impl Fn(&str) -> Option<u8>,
+        limit: usize,
+    ) -> Result<Vec<SymbolHit>> {
+        if letters.is_empty() {
+            return Ok(Vec::new());
+        }
+        let pattern: String = "*".chars().chain(letters.chars().flat_map(|c| [c, '*'])).collect();
+        // Read from the name index alone, never the table.
+        let sql = "SELECT DISTINCT name FROM symbols INDEXED BY symbols_name WHERE name LIKE ?1 ESCAPE '\\'";
+        let mut stmt = self.conn.prepare(sql)?;
+        let mut names = Vec::new();
+        for name in stmt.query_map([&like_pattern(&pattern)], |r| r.get::<_, String>(0))? {
+            let name = name?;
+            if let Some(rank) = rank(&name) {
+                names.push((rank, name.len(), name));
+            }
+        }
+        names.sort();
+        let mut names: Vec<String> = names.into_iter().map(|(_, _, name)| name).collect();
+        names.truncate(limit.min(400));
+        if names.is_empty() {
+            return Ok(Vec::new());
+        }
+        let marks = vec!["?"; names.len()].join(",");
+        self.symbols(&format!("s.name IN ({marks})"), names.into_iter().map(Value::Text).collect(), limit)
     }
 
     /// Top-level declarations whose name starts with `prefix`, whichever

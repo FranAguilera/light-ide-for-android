@@ -13,17 +13,68 @@ fn line_edits() {
     assert!(toggle_comment(&mut c, 1, "//"));
     assert_eq!(c, "x");
 
-    assert!(duplicate_line(&mut t, 2));
+    assert!(duplicate_lines(&mut t, (2, 2)));
     assert_eq!(t, "a\n    val x = 1\n    val x = 1\n\nlast");
-    assert!(delete_line(&mut t, 2));
+    assert!(delete_lines(&mut t, (2, 2)));
     assert_eq!(t, "a\n    val x = 1\n\nlast");
-    assert!(delete_line(&mut t, 4));
+    assert!(delete_lines(&mut t, (4, 4)));
     assert_eq!(t, "a\n    val x = 1\n");
-    assert!(delete_line(&mut t, 1));
+    assert!(delete_lines(&mut t, (1, 1)));
     assert_eq!(t, "    val x = 1\n");
     let mut one = "only".to_string();
-    assert!(delete_line(&mut one, 1));
+    assert!(delete_lines(&mut one, (1, 1)));
     assert_eq!(one, "");
+}
+
+#[test]
+fn every_selected_line_is_commented_and_back() {
+    let toggled = |text: &str, lines: (u32, u32)| {
+        let mut t = text.to_string();
+        toggle_comments(&mut t, lines, "//").then_some(t)
+    };
+    let code = "fun a() {\n    one()\n\n        two()\n    three()\n}\n";
+    let commented = "fun a() {\n    // one()\n\n    //     two()\n    // three()\n}\n";
+    assert_eq!(toggled(code, (2, 5)).as_deref(), Some(commented), "in one column, blank lines left alone");
+    assert_eq!(toggled(commented, (2, 5)).as_deref(), Some(code));
+    // One line that is not a comment yet: all are commented, and go back as they were.
+    let mixed = "// a\nb";
+    assert_eq!(toggled(mixed, (1, 2)).as_deref(), Some("// // a\n// b"));
+    assert_eq!(toggled("// // a\n// b", (1, 2)).as_deref(), Some(mixed));
+    assert_eq!(toggled("//a\n  //  b", (1, 2)).as_deref(), Some("a\n   b"));
+    assert_eq!(toggled("\tx\n\t\ty", (1, 2)).as_deref(), Some("\t// x\n\t// \ty"));
+    assert_eq!(toggled("\tx\n  y", (1, 2)).as_deref(), Some("// \tx\n//   y"), "no indentation in common");
+    assert_eq!(toggled("  é\r\n  日本\r\n", (1, 2)).as_deref(), Some("  // é\r\n  // 日本\r\n"));
+    assert_eq!(toggled("\n  \n", (1, 2)), None);
+    assert_eq!(toggled("a\nb", (1, 3)), None);
+}
+
+#[test]
+fn a_selection_stands_for_the_lines_it_touches() {
+    let text = "é1\nbb\ncc\n";
+    assert_eq!(lines_of_range(text, 1, 4), (1, 2));
+    assert_eq!(lines_of_range(text, 0, 3), (1, 1), "up to the start of a line is not on it");
+    assert_eq!(lines_of_range(text, 0, 9), (1, 3), "everything");
+    assert_eq!(lines_of_range(text, 4, 4), (2, 2));
+    assert_eq!(lines_of_range(text, 3, 3), (2, 2), "the cursor at the start of a line is on it");
+    assert_eq!(range_of_lines(text, (1, 2)), Some((0, 5)));
+    assert_eq!(range_of_lines(text, (2, 9)), None);
+}
+
+#[test]
+fn several_lines_are_duplicated_and_deleted_together() {
+    let dup = |text: &str, lines| {
+        let mut t = text.to_string();
+        duplicate_lines(&mut t, lines).then_some(t)
+    };
+    let del = |text: &str, lines| {
+        let mut t = text.to_string();
+        delete_lines(&mut t, lines).then_some(t)
+    };
+    assert_eq!(dup("a\nb\nc", (1, 2)).as_deref(), Some("a\nb\na\nb\nc"));
+    assert_eq!(dup("a\r\nb", (1, 2)).as_deref(), Some("a\r\nb\r\na\r\nb"));
+    assert_eq!(del("a\nb\nc", (1, 2)).as_deref(), Some("c"));
+    assert_eq!(del("a\r\nb\r\nc", (2, 3)).as_deref(), Some("a"));
+    assert_eq!(del("a\nb", (1, 2)).as_deref(), Some(""));
 }
 
 #[test]
@@ -265,11 +316,11 @@ fn comments_on_any_line() {
 fn duplicates_and_deletes_at_the_edges() {
     let dup = |text: &str, line: u32| {
         let mut t = text.to_string();
-        duplicate_line(&mut t, line).then_some(t)
+        duplicate_lines(&mut t, (line, line)).then_some(t)
     };
     let del = |text: &str, line: u32| {
         let mut t = text.to_string();
-        delete_line(&mut t, line).then_some(t)
+        delete_lines(&mut t, (line, line)).then_some(t)
     };
     assert_eq!(dup("", 1).as_deref(), Some("\n"));
     assert_eq!(dup("a", 1).as_deref(), Some("a\na"));
@@ -600,7 +651,7 @@ fn fuzz_line_edits_keep_the_text_whole() {
                 }
             }
             1 => {
-                let changed = duplicate_line(&mut text, line);
+                let changed = duplicate_lines(&mut text, (line, line));
                 assert_eq!(changed, line >= 1 && line <= lines, "{note}");
                 if changed {
                     assert_eq!(lines_of(&text), lines + 1, "{note}: duplicating {line} of {before:?}");
@@ -612,12 +663,12 @@ fn fuzz_line_edits_keep_the_text_whole() {
                     );
                     // Deleting the copy gives the text back.
                     let mut undone = text.clone();
-                    assert!(delete_line(&mut undone, line + 1), "{note}");
+                    assert!(delete_lines(&mut undone, (line + 1, line + 1)), "{note}");
                     assert_eq!(undone, before, "{note}: line {line}");
                 }
             }
             2 => {
-                let changed = delete_line(&mut text, line);
+                let changed = delete_lines(&mut text, (line, line));
                 assert_eq!(changed, line >= 1 && line <= lines, "{note}");
                 if changed {
                     assert_eq!(lines_of(&text), (lines - 1).max(1), "{note}: deleting {line} of {before:?}");

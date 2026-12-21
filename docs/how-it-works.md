@@ -60,8 +60,16 @@ For an exact answer, Android Studio is still the tool.
 Matching is by simple name, not by resolved type:
 
 - Two classes with the same name in different packages are treated as one.
-- Find usages (`lightdroid refs`) finds types, calls, imports and capitalised names. It does not find
-  plain property reads (`x.foo`) or callable references (`::foo`).
+- A use of a property or function is listed as "maybe" when the file does not
+  say what it is read from, as in `it.title`. A rename lists those unticked,
+  and says how many uses of the name are in files it left out.
+- Java calls of a Kotlin property's getter or setter are not listed. A rename
+  mentions them and does not change them.
+- Renaming a resource changes its name in code and XML. A resource that is a
+  file, such as a drawable, is not renamed, nor are the names view binding
+  makes from an id.
+- Library sources cannot be opened: ⌘B on a library's name says where it comes
+  from.
 - Module dependencies are read from `build.gradle(.kts)` text. Dependencies
   added by convention plugins or custom DSLs are not seen.
 - Module names come from directories. Where Gradle project paths differ, the
@@ -78,8 +86,10 @@ Rust, Swift, Objective-C and Dart get less than Kotlin and Java do:
 - In Dart, constructors and enum values are not listed as declarations, and
   a name is matched only within Dart files: a platform channel's Kotlin side
   is not linked to its Dart side.
-- Objective-C headers (`.h`) are coloured but not indexed: in an Android
-  repository most `.h` files are C or C++. A class is found at its
+- C, C++, JavaScript and TypeScript are coloured only, by the shape of the
+  words: text between two JSX tags can pick up a keyword's colour.
+- Headers (`.h`) are coloured but not indexed: in an Android repository most
+  are C or C++. An Objective-C class is found at its
   `@implementation`.
 - No red underlines. Name suggestions add no import (Dart imports a file,
   Rust a path, Swift a module), and Objective-C gets none. Colours

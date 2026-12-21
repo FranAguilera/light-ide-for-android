@@ -8,6 +8,7 @@ mod bazel;
 mod catalog;
 mod compare;
 mod complete;
+mod console;
 mod edit;
 mod fileops;
 mod format;
@@ -21,11 +22,14 @@ mod markdown;
 mod menu;
 mod preview;
 mod problems;
+mod projects;
 mod scheme;
 mod scope;
+mod testnav;
 mod testrun;
 mod theme;
 mod tree;
+mod uses;
 mod versions;
 
 use eframe::egui;
@@ -44,7 +48,12 @@ fn main() -> eframe::Result {
             .with_title(app::APP_NAME)
             .with_inner_size([1440.0, 900.0])
             .with_min_inner_size([720.0, 420.0])
-            .with_icon(icon()),
+            .with_icon(icon())
+            // The toolbar goes up into the title bar, beside the window's
+            // buttons. On macOS only: elsewhere these say nothing.
+            .with_fullsize_content_view(true)
+            .with_titlebar_shown(false)
+            .with_title_shown(false),
         // The app builds its own menu bar (see `menu`).
         #[cfg(target_os = "macos")]
         event_loop_builder: Some(Box::new(|builder| {

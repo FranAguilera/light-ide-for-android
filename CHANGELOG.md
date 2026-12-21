@@ -9,9 +9,86 @@ the notes on the GitHub release page.
 
 ### Added
 
+- Build and Logcat lines can be selected with the mouse, over as many lines as
+  needed, and copied with ⌘C: drag, double-click a word, triple-click a line,
+  ⇧-click to extend, ⌘A for everything. Lines that arrive meanwhile do not move
+  what is being read. The Copy buttons are gone; the right-click menu still
+  copies everything.
+- A menu beside the Test button runs the open file's tests, those of its
+  package, or every test of the module.
+- Reviews can have a theme of their own, so they can be light while the editor
+  is dark: the Changes and History window, and comparing a file with a branch.
+  It is picked at the top right of either, or under Settings.
+- **Review Light**, a light theme for reading changes, for reviews or for
+  the whole editor.
+- C, C++, JavaScript and TypeScript files are coloured, JSX included. Colours
+  only: their types and functions are not indexed yet.
+- History reverts a commit: right-click it and **Revert Commit…** makes a new one
+  that takes its changes back. When that would conflict, nothing is changed.
+- Local Changes discards all the selected files at once. They go to the Trash
+  first, in one folder that keeps their paths.
+- Find usages, rename and ⌘B follow Android resources through code and XML:
+  `R.string.title`, `@string/title` and the declaration, translations included.
+- Go to class finds a name by the first letters of its words: `FYVM` for
+  `ForYouViewModel`.
+- Search results and the file structure show an icon for what each one is: a
+  class, an interface, a function, a method, a property or a file. In search
+  results the letters that match are highlighted.
+- ⌘⇧T goes from a class to its test and back. With several it lists them, and
+  with none it offers to create one, as a local or a device test.
+- The top bar shows the project, with a badge of its initials, and its branch.
+  Clicking it lists the recent projects, each with its branch and folder, to go
+  straight to one. The arrow keys and Enter work there too.
+- A strip of icons at the left shows and hides the project, the Changes and
+  History window, and the Build, Find and Logcat panel. What is open is lit.
+- Find shows at the bottom only while it has results, and × closes them. Before
+  that, ⌘3 asks what to find.
+
 ### Changed
 
+- The top bar is taller and has no boxes: the device and the task are plain text
+  until pointed at, Build is a hammer and Install a green ▶. Everything in it is
+  on one line, the window's own buttons included.
+- The shortcuts for Install (Control+R) and Run Tests (Control+Shift+R) are
+  spelled out, shown in the Run menu, and work from the Changes and History
+  window too.
+- The Build, Find and Logcat panel uses the editor's text size, and ⌘ + scroll
+  wheel over either changes both.
+- ⌘+ and ⌘− change the size of that text. They used to scale the whole
+  interface.
+- Each side of a split has its own row of tabs. **Move to the Other Side** in a
+  tab's menu moves a file across; closing the last tab of a side ends the split.
+- A project opened before can be searched at once, with the index of last time,
+  while that is brought up to date. Going to another project no longer waits for
+  the indexing of the one before.
+- The toolbar is part of the title bar, and the active tab is a rounded pill.
+- A new or deleted file takes the whole width in the Changes and History window.
+
 ### Fixed
+
+- The editor no longer shows scroll bars when the whole file fits.
+- The Find panel no longer keeps the title of a search made in another project.
+- Search everywhere and Go to file no longer list names that only have the
+  letters scattered in them: `Tone` found `Metronome.kt`. Names that start with
+  what was typed come first, then those with a word that does, and files are
+  ordered with classes. A dot at the end no longer hides classes and functions.
+- Parts of any words in a name find it: `RepoImpl` finds
+  `AudioInputRepositoryImpl`. It used to work from the first word only.
+- The search window stays still while typing: its results are replaced in one go.
+- Find usages of a property lists where it is read, and renaming one changes
+  those places too. It used to change only the declaration. Callable
+  references (`viewModel::update`) and named arguments count as well. The
+  index is rebuilt once, the first time a project is opened.
+- ⌘B on a constructor parameter that is not a property goes to it. In
+  `val state = other.state` the second name goes to the other class, not to the
+  usages of the first.
+- Renaming a parameter or a local variable changes exactly its own uses, those
+  in string templates and the calls that name it included.
+- ⌘ + scroll wheel (or a pinch) changes the text size while comparing files and
+  in the Changes and History window too.
+- ⌘/, ⌘D and ⌘⌫ act on every selected line, not only on the first. Commented
+  lines stay selected, so ⌘/ again undoes it.
+- A difference already on screen takes the colours of a newly picked theme.
 
 ## [0.7.0] - 2026-12-18
 [0.7.0]: https://github.com/FranAguilera/light-ide-for-android/compare/v0.6.0...v0.7.0

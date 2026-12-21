@@ -33,11 +33,11 @@ pub fn name_offset(line: &str, name: &str, col: u32) -> Option<usize> {
 pub fn receiver(line: &str, at: usize) -> Receiver {
     let b = line.as_bytes();
     let mut i = at.min(b.len());
-    if i == 0 || b[i - 1] != b'.' {
-        // `::update` is a reference to a member of this class or a function.
+    let reference = i > 1 && b[i - 1] == b':' && b[i - 2] == b':';
+    if !reference && (i == 0 || b[i - 1] != b'.') {
         return Receiver::None;
     }
-    i -= 1;
+    i -= if reference { 2 } else { 1 };
     // `a?.b`, `a!!.b`
     while i > 0 && (b[i - 1] == b'?' || b[i - 1] == b'!') {
         i -= 1;
@@ -47,6 +47,8 @@ pub fn receiver(line: &str, at: usize) -> Receiver {
         i -= 1;
     }
     match &line[i..end] {
+        // `::update` is a reference to a member of this class or a function.
+        "" if reference && (i == 0 || matches!(b[i - 1], b' ' | b'(' | b',' | b'=' | b'{')) => Receiver::None,
         "" => Receiver::Unknown,
         "this" | "super" => Receiver::This,
         name if name.as_bytes()[0].is_ascii_digit() => Receiver::Unknown,

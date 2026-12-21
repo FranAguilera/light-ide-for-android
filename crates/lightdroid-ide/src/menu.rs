@@ -14,8 +14,9 @@ pub const SETTINGS: &str = "settings";
 /// id is a dividing line. They are laid out the way Android developers know
 /// from their IDE, and hold only what this editor does.
 ///
-/// The items carry no key equivalents: the editor reads its shortcuts
-/// itself, and a menu that also claimed them would take the keys first.
+/// Only Install and Run Tests carry their keys: the menu takes those first,
+/// so they work from the Changes and History window too. The editor reads the
+/// others itself, and a menu that also claimed them would get in its way.
 pub const MENUS: &[(&str, &[(&str, &str)])] = &[
     (
         "File",
@@ -73,6 +74,7 @@ pub const MENUS: &[(&str, &[(&str, &str)])] = &[
             ("", ""),
             ("declaration", "Declaration"),
             ("implementations", "Implementations"),
+            ("test", "Test"),
         ],
     ),
     (
@@ -146,7 +148,12 @@ impl AppMenu {
                 if id.is_empty() {
                     submenu.append(&PredefinedMenuItem::separator()).ok()?;
                 } else {
-                    submenu.append(&MenuItem::with_id(*id, *label, true, None)).ok()?;
+                    let keys = match *id {
+                        "run" => Some(Accelerator::new(Some(Modifiers::CONTROL), Code::KeyR)),
+                        "tests" => Some(Accelerator::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyR)),
+                        _ => None,
+                    };
+                    submenu.append(&MenuItem::with_id(*id, *label, true, keys)).ok()?;
                 }
             }
             menu.append(&submenu).ok()?;

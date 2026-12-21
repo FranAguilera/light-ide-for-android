@@ -61,9 +61,9 @@ Then `lightdroid path/to/android/repo`. `brew upgrade lightdroid` updates it.
   or of a whole folder, and read Logcat with filters like `tag:`, `package:`
   and `is:crash`.
 - Compare a file, or the whole project, with a local branch or commit.
-- Commit, look through the history and squash commits in a window of its
-  own (⌘0), for the repository on your Mac only: it never fetches, pulls or
-  pushes.
+- Commit, look through the history, revert and squash commits in a window of
+  its own (⌘0), for the repository on your Mac only: it never fetches, pulls
+  or pushes.
 - Red underlines in Kotlin and Java files: brackets without a partner and
   other broken syntax as you type, and the compiler's errors from the last
   build on the names they are about.
@@ -103,7 +103,7 @@ Then `lightdroid path/to/android/repo`. `brew upgrade lightdroid` updates it.
 - All of these are coloured, and so are shell scripts, JSON, TOML, YAML
   (`pubspec.yaml`) and HTML.
 - PNG files, vector drawables and SVG files are shown as pictures.
-- Three colour themes, and the editor colour scheme you use in Android Studio
+- Four colour themes, and the editor colour scheme you use in Android Studio
   can be imported.
 - Navigation does not care what builds the project: Gradle, Bazel, Buck or
   nothing at all. A backend or plain JVM project works too, with the Android
@@ -131,7 +131,7 @@ which takes well under a second.
   start. First the names written in the file, then keywords, then the
   project's classes, objects and top-level functions with their package.
   ↑ and ↓ choose, Tab or Enter takes the choice and adds its import, Esc
-  closes the list, and ⌃Space brings it up after one letter. Nothing knows
+  closes the list, and Control+Space brings it up after one letter. Nothing knows
   the type of what is left of a dot, so after a dot only the names this file
   already uses after a dot are offered. Classes of the Android SDK and of
   libraries are not in the index, so they are offered only once the file
@@ -162,36 +162,51 @@ which takes well under a second.
 | ⇧F6 | Rename a class, function or property across the project |
 | ⌘N | New file, with a choice of kind |
 | ⌘⌥B | Find implementations |
+| ⌘⇧T | Go to the class's test, or from a test to its class; offers to create a missing test |
 | ⌘F | Find in this file (Enter next, ⇧Enter previous, Esc close) |
 | ⌘R | Replace in this file |
 | ⌘⇧F | Find in files (match case, whole words, file mask, one folder) |
 | ⌘⇧R | Replace in files: find, review the results, then Replace all |
 | ⌘[ / ⌘] (or ⌘⌥← / ⌘⌥→) | Back / forward |
-| ⌘⇧[ / ⌘⇧] (or ⌃⇧Tab / ⌃Tab) | Previous / next tab |
-| ⌘/ | Comment or uncomment the line |
-| ⌘D | Duplicate the line |
-| ⌘⌫ | Delete the line |
+| ⌘⇧[ / ⌘⇧] (or Control+Shift+Tab / Control+Tab) | Previous / next tab |
+| ⌘/ | Comment or uncomment the line, or the selected lines |
+| ⌘D | Duplicate the line, or the selected lines |
+| ⌘⌫ | Delete the line, or the selected lines |
 | ⌘⌥L (or ⌘⇧L) | Reformat the file: indentation, line ends and blank lines |
-| ⌃R (or ⇧F10) | Install: build, install and start the app |
-| ⌃⇧R | Run the tests in the open test file |
+| Control+R (or ⇧F10) | Install: build, install and start the app |
+| Control+Shift+R | Run the tests in the open test file |
 | ⌘F2 | Stop the build |
 | ⌘1 / ⌘3 / ⌘4 / ⌘6 | Project / Find / Build / Logcat panel |
 | ⌘0 | Changes and History window |
 | ⇧Esc | Hide the bottom panel |
-| ⌘ + scroll wheel (or pinch) | Text size, of the code or of the bottom panel, whichever the pointer is over |
+| ⌘+ / ⌘−, ⌘ + scroll wheel, or pinch | Text size, of the code, the bottom panel and reviews |
 | ⌘S | Save (closing a tab or quitting also saves) |
 | ⌘W | Close tab |
 
+The icons down the left edge open and close the project tree, the Changes and
+History window, and the Build, Find and Logcat panel; one is lit while what it
+opens is open.
+Find is there only while it has results: × closes them, and ⌘3 before any
+search asks what to find.
+
+Click the project's name at the top left to open another folder or go back to a
+recent project; ✕ takes one off the list and leaves its files alone.
+
 Right-click a tab for Close, Close Other Tabs, Close All Tabs, Close Tabs to
 the Left/Right, **Split Right** and **Split Down** (a test beside the class it
-tests), Copy Path, Reveal in Finder and Rename File. A file shows in one pane
-at a time; clicking a pane, or the tab of its file, moves the keyboard there.
+tests), Copy Path, Reveal in Finder and Rename File. Each side of a split has
+its own tabs, and a file is on one side at a time: **Move to the Other Side**
+takes it across, and **Unsplit** puts all the tabs back in one row.
 
-There are three colour themes under ⚙ Settings (also **Settings…**, ⌘, in the
+There are four colour themes under ⚙ Settings (also **Settings…**, ⌘, in the
 menu bar). **IDE Dark**, the one it starts with and the one in the
 README's screenshots, and **IDE Light** follow the classic dark and light
-colours of JetBrains-style IDEs. **Evergreen** has One Dark's colours with
-green properties, set in Monaco with more room between the lines.
+colours of JetBrains-style IDEs. **Review Light** is a
+light theme for reading changes, set in the system's font for code. **Evergreen** has One Dark's colours with
+green properties, set in Monaco with more room between the lines. Reviews
+(the Changes and History window, and comparing a file with a branch) follow the
+editor, or have a theme of their own: **Reviews** there, or the menu at their
+top right.
 
 | IDE Light | Evergreen |
 |---|---|
@@ -203,18 +218,23 @@ name, or pick a file. The scheme's colours, font and line spacing are used for
 the code, and what is around the code stays IDE Dark or IDE Light. The file is
 copied beside the editor's settings and nothing is sent anywhere.
 
-The field beside **Install** (also under ⚙ Settings) says what Install runs.
+The green ▶ at the top is **Install**, and the hammer beside it is **Build**: the
+same without installing. The text next to them (also under ⚙ Settings) says what
+Install runs; click it to change it.
 Gradle tasks such as `:app:installDebug` go to the project's `./gradlew`, and
 the app is started afterwards. Anything else is run as a whole command, so a
 Bazel project can use `bazel mobile-install //app:app --start_app`. The device
 picked in the toolbar is passed along as `ANDROID_SERIAL`.
 
-While a test file is open a **Test** button sits next to Install. For Gradle it
+While a test file is open a **Test** button sits left of the device. For Gradle it
 runs `./gradlew {module}:{test} --tests {class}` for the file's module and
 class (`connectedDebugAndroidTest` for files under `androidTest`), then lists
 each test as passed or failed from the JUnit reports the build writes. The commands
 are templates under ⚙ Settings, so they can be pointed at Bazel
 (`bazel test //{dir}:all`) or switched off.
+
+The arrow beside the button runs more: the tests of the file's package, or all
+of the module's.
 
 Right-click a folder of a test source set in the project tree and **Run
 'Tests in …'** runs every test under it: the same command with the folder's
@@ -268,10 +288,13 @@ In the editor:
   **Changes** lists what differs from the last commit, each file side by side
   with how the last commit has it. Tick the files, write a summary and
   commit; Undo in the bar that follows puts the commit back into changes.
-  Right-click a file to discard its changes: your version goes to the Trash.
+  Right-click a file to discard its changes, or use **Discard All…** above the
+  list for every selected file: your versions go to the Trash.
   **History** lists the commits, with the files each one changed. ⇧-click
   to pick the newest few and squash them into one: the files on disk and
-  anything staged are left alone, and Undo brings the commits back. Double-
+  anything staged are left alone, and Undo brings the commits back.
+  Right-click a commit to revert it: a new commit takes its changes back, or
+  nothing changes if that would conflict. Double-
   click a line of a changed file to open it there in the editor. The lists
   update on their own when files change, or when git is used elsewhere (a
   commit, a checkout, staging in a terminal); git runs in the background,
@@ -280,8 +303,8 @@ In the editor:
   picture.
 
 The keys follow Android Studio's macOS keymap. Kotlin, Java, Gradle, XML,
-Rust, Swift, Objective-C, Dart, Bazel, shell scripts, JSON, TOML, YAML and
-HTML are coloured. Code is set in JetBrains Mono and the interface in Inter when they
+Rust, Swift, Objective-C, C, C++, Dart, JavaScript, TypeScript, Bazel, shell
+scripts, JSON, TOML, YAML and HTML are coloured. Code is set in JetBrains Mono and the interface in Inter when they
 are on the Mac (Android Studio ships both), otherwise in the system fonts.
 Ligatures are off, so `!=`, `>=` and `->` show as typed.
 
@@ -290,9 +313,14 @@ from the text: `repo.syncWith()` is about `NewsRepository.syncWith` when the fil
 declares `repo: NewsRepository` or `repo = NewsRepository(…)`. Subclasses and
 interfaces count as the same member. There is no type inference, so a call
 whose receiver type is not written in the file is listed as "maybe" (it may
-be another class's member of that name), and a file that never names the
-class is not searched. ⌘B on a declaration lists
-its usages.
+be another class's member of that name). A file that never names the class is
+searched only when no other class has a member by that name. ⌘B on a
+declaration lists its usages.
+
+The same three work on Android resources, from code (`R.string.title`) or
+XML (`@string/title`): ⌘B goes to the declaration, and find usages and rename
+cover both, translations included. ⌘O also takes the first letters of the words
+in a name: `FYVM` finds `ForYouViewModel`.
 
 Install and Test use the JDK bundled with Android Studio when it is installed, because
 Gradle often fails on a newer system Java. Set `LIGHTDROID_JAVA_HOME` to use another.
@@ -311,7 +339,7 @@ lightdroid def 'Offline*Repository'              # wildcard
 lightdroid def ForYouViewModel.updateTopicSelection  # member of a specific type
 lightdroid impls NewsRepository                  # who extends or implements it?
 lightdroid impls -r Syncable                     # the whole subtype tree
-lightdroid refs NewsRepository                   # usages (as a type, call, name or import)
+lightdroid refs NewsRepository                   # usages (as a type, call, name, import, read or argument)
 lightdroid refs updateTopicSelection -k call -m :feature:foryou:impl
 lightdroid outline path/to/File.kt               # declarations in a file
 lightdroid modules foryou                        # Gradle modules matching "foryou"
