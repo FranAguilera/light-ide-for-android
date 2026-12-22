@@ -31,4 +31,10 @@ trash = "5.2"
 muda = { version = "0.17", default-features = false }
 winit = { version = "0.30.13", default-features = false }
 # Already built for the window and the menu; used directly for one setting.
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSUserDefaults"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData", "NSDictionary", "NSGeometry", "NSString", "NSUserDefaults"] }
+# The same, for drawing the branch on the Dock icon.
+objc2 = { version = "0.6.4", default-features = false, features = ["std"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "std", "NSApplication", "NSAttributedString", "NSBezierPath", "NSBitmapImageRep", "NSColor", "NSFont",
+    "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSResponder", "NSStringDrawing", "objc2-core-foundation",
+] }
