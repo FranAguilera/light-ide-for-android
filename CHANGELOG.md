@@ -5,7 +5,16 @@ What changed in each release of Light IDE for Android. New entries go under
 the notes on the GitHub release page.
 
 ## [Unreleased]
-[Unreleased]: https://github.com/FranAguilera/light-ide-for-android/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/FranAguilera/light-ide-for-android/compare/v0.9.1...HEAD
+
+### Added
+
+### Changed
+
+### Fixed
+
+## [0.9.1] - 2026-12-22
+[0.9.1]: https://github.com/FranAguilera/light-ide-for-android/compare/v0.9.0...v0.9.1
 
 ### Added
 
@@ -13,8 +22,6 @@ the notes on the GitHub release page.
   and a short name, on the icon and in the toolbar, to tell the windows of
   several clones or worktrees apart. A ticket's number is used when there is
   one.
-
-### Changed
 
 ### Fixed
 
