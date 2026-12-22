@@ -546,3 +546,59 @@ fn blame_output_is_read_line_by_line() {
     assert_eq!(c.date(), "2025-10-13");
     assert_eq!(parse_blame("nonsense\n\tline\n"), Blame::default());
 }
+
+#[test]
+fn a_filter_takes_words_of_the_title_and_author_and_the_start_of_an_id() {
+    let commit = Commit {
+        id: "7b1bad5c6f00".to_string(),
+        short: "7b1bad5c6".to_string(),
+        author: "Ana Pérez".to_string(),
+        when: "2 days ago".to_string(),
+        parents: Vec::new(),
+        subject: "fix(crypto): Keep the Key".to_string(),
+    };
+    let has = |filter: &str| matches(&commit, &filter_words(filter));
+    for filter in ["", "  ", "crypto", "KEEP", "ana crypto", "crypto PÉREZ", "7b1bad5", "7B1B", "7b1bad5c6f00"] {
+        assert!(has(filter), "{filter:?}");
+    }
+    // Every word has to be there; an id is matched from its start, and not
+    // by a word so short that it would be by chance.
+    for filter in ["crypto login", "bad5c6", "7b1", "7b1bad5c6f000"] {
+        assert!(!has(filter), "{filter:?}");
+    }
+}
+
+#[test]
+fn the_history_is_walked_from_where_the_list_ends_and_stops_when_told() {
+    let repo = repo("walk");
+    for n in 0..6 {
+        write(&repo, "a.kt", &format!("{n}\n"));
+        commit_all(&repo, &format!("Commit {n}"));
+    }
+    let log = repo.log(100).unwrap();
+    let tip = &log[0];
+    let walk = |skip: usize, most: usize, stop: bool| {
+        let mut seen = Vec::new();
+        let ended = repo.walk_log(tip, skip, &AtomicBool::new(stop), |c| {
+            seen.push(c.subject);
+            seen.len() < most
+        });
+        (seen, ended)
+    };
+    let all = ["Commit 3", "Commit 2", "Commit 1", "Commit 0"].map(str::to_string);
+    assert_eq!(walk(2, 100, false), (all.to_vec(), Ok(())));
+    assert_eq!(walk(2, 2, false), (all[..2].to_vec(), Ok(())));
+    assert_eq!(walk(2, 100, true), (Vec::new(), Ok(())));
+    assert_eq!(walk(50, 100, false), (Vec::new(), Ok(())));
+    let mut same = Vec::new();
+    repo.walk_log(tip, 0, &AtomicBool::new(false), |c| {
+        same.push(c);
+        true
+    })
+    .unwrap();
+    let ids = |log: &[Commit]| log.iter().map(|c| (c.id.clone(), c.short.clone())).collect::<Vec<_>>();
+    assert_eq!(ids(&same), ids(&log), "short ids too");
+    let none = Commit { id: "0".repeat(40), ..tip.clone() };
+    let ended = repo.walk_log(&none, 0, &AtomicBool::new(false), |_| true);
+    assert!(ended.is_err(), "no such commit");
+}

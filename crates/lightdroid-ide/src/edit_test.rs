@@ -166,15 +166,15 @@ fn options_scope_and_replace() {
 #[test]
 fn enter_and_changes() {
     let t = "class A {\n    val x = 1\n\tfun f() {\n}";
-    assert_eq!(newline_indent(t, 9), "\n    ", "deeper after an opening brace");
-    assert_eq!(newline_indent(t, 23), "\n    ", "same indentation");
-    assert_eq!(newline_indent(t, 14), "\n    ", "cursor in the middle of a line");
-    assert_eq!(newline_indent(t, 34), "\n\t\t", "tabs stay tabs");
-    assert_eq!(newline_indent(t, t.len()), "\n");
-    assert_eq!(newline_indent("", 0), "\n");
+    assert_eq!(enter(t, 9), "\n    ", "deeper after an opening brace");
+    assert_eq!(enter(t, 23), "\n    ", "same indentation");
+    assert_eq!(enter(t, 14), "\n    ", "cursor in the middle of a line");
+    assert_eq!(enter(t, 34), "\n\t\t", "tabs stay tabs");
+    assert_eq!(enter(t, t.len()), "\n");
+    assert_eq!(enter("", 0), "\n");
     let blank = "class A {\n    val x = 1\n\n}";
-    assert_eq!(newline_indent(blank, 24), "\n    ", "an empty line follows the code above");
-    assert_eq!(newline_indent("fun f() {\n\n}", 10), "\n    ");
+    assert_eq!(enter(blank, 24), "\n    ", "an empty line follows the code above");
+    assert_eq!(enter("fun f() {\n\n}", 10), "\n    ");
 }
 
 #[test]
@@ -351,23 +351,23 @@ fn duplicates_and_deletes_at_the_edges() {
 #[test]
 fn enter_keeps_the_indentation() {
     // Windows line breaks: the cursor before and after the carriage return.
-    assert_eq!(newline_indent("  a\r\n  b", 3), "\n  ");
-    assert_eq!(newline_indent("\tif (x) {\r\n", 9), "\n\t\t");
+    assert_eq!(enter("  a\r\n  b", 3), "\n  ");
+    assert_eq!(enter("\tif (x) {\r\n", 9), "\n\t\t");
     // Mixed indentation is copied as it is; the step follows its first character.
-    assert_eq!(newline_indent(" \tf(", 4), "\n \t    ");
-    assert_eq!(newline_indent("\t f[", 4), "\n\t \t");
+    assert_eq!(enter(" \tf(", 4), "\n \t    ");
+    assert_eq!(enter("\t f[", 4), "\n\t \t");
     // Spaces after the bracket do not hide it.
-    assert_eq!(newline_indent("  f(  ", 6), "\n      ");
+    assert_eq!(enter("  f(  ", 6), "\n      ");
     // Only what is before the cursor counts.
-    assert_eq!(newline_indent("  f() {", 3), "\n  ");
-    assert_eq!(newline_indent("  f() {", 4), "\n      ", "right after the round bracket");
+    assert_eq!(enter("  f() {", 3), "\n  ");
+    assert_eq!(enter("  f() {", 4), "\n      ", "right after the round bracket");
     // In the indentation itself, and at the very start.
-    assert_eq!(newline_indent("    x", 2), "\n  ");
-    assert_eq!(newline_indent("x", 0), "\n");
+    assert_eq!(enter("    x", 2), "\n  ");
+    assert_eq!(enter("x", 0), "\n");
     // Blank lines all the way up.
-    assert_eq!(newline_indent("\n\n\n", 2), "\n");
-    assert_eq!(newline_indent("  é = 日本(", "  é = 日本(".len()), "\n      ");
-    assert_eq!(newline_indent("\u{1F600}", 4), "\n");
+    assert_eq!(enter("\n\n\n", 2), "\n");
+    assert_eq!(enter("  é = 日本(", "  é = 日本(".len()), "\n      ");
+    assert_eq!(enter("\u{1F600}", 4), "\n");
 }
 
 #[test]
@@ -678,7 +678,7 @@ fn fuzz_line_edits_keep_the_text_whole() {
             3 => {
                 // Enter, as the editor types it.
                 let end = at + text[at..].chars().take(rng.below(3)).map(char::len_utf8).sum::<usize>();
-                let insert = newline_indent(&text, at);
+                let insert = enter(&text, at);
                 assert!(insert.starts_with('\n'), "{note}");
                 assert!(insert[1..].chars().all(|c| c == ' ' || c == '\t'), "{note}: {insert:?}");
                 let closing = newline_closing(&text, at, end).unwrap_or_default();
@@ -809,4 +809,55 @@ fn fuzz_the_first_declaration_line_is_a_line_of_the_text() {
             }
         }
     }
+}
+
+/// Enter in a file indented by four.
+fn enter(text: &str, at: usize) -> String {
+    newline_indent(text, at, "    ")
+}
+
+#[test]
+fn enter_goes_by_the_step_of_the_file() {
+    assert_eq!(newline_indent("  fun f() {", 11, "  "), "\n    ");
+    assert_eq!(newline_indent("  fun f() {\n    a()", 19, "  "), "\n    ");
+    assert_eq!(newline_indent("class A {", 9, "  "), "\n  ");
+    assert_eq!(newline_indent("class A {", 9, "\t"), "\n\t");
+    assert_eq!(newline_indent("  f(", 4, "\t"), "\n      ", "not a tab after spaces");
+}
+
+#[test]
+fn tab_goes_by_the_step_of_the_file() {
+    let press = |text: &str, range, back, step| tab(text, range, back, step);
+    let some = |text: &str, range| Some((text.to_string(), range));
+    // To the next stop, in place of what is selected on the line.
+    assert_eq!(press("a", (0, 0), false, "  "), some("  a", (2, 2)));
+    assert_eq!(press("   a", (3, 3), false, "  "), some("    a", (4, 4)));
+    assert_eq!(press("a", (0, 0), false, "\t"), some("\ta", (1, 1)));
+    assert_eq!(press("é = b", (4, 5), false, "    "), some("é =     ", (8, 8)));
+    // Several lines move, and stay selected.
+    let (text, range) = tab("a\n\n  b\nc", (0, 5), false, "  ").unwrap();
+    assert_eq!((text.as_str(), range.0), ("  a\n\n    b\nc", 0));
+    let (text, _) = tab(&text, range, true, "  ").unwrap();
+    assert_eq!(text, "a\n\n  b\nc");
+    // Back: a step, or to the stop before; the cursor stays on its letter.
+    assert_eq!(press("    ab", (5, 5), true, "  "), some("  ab", (3, 3)));
+    assert_eq!(press("x\n   ab", (3, 3), true, "  "), some("x\n  ab", (2, 2)));
+    assert_eq!(press("\tab", (2, 2), true, "    "), some("ab", (1, 1)));
+    assert_eq!(press("ab", (1, 1), true, "  "), None);
+    assert_eq!(press("", (0, 0), true, "  "), None);
+}
+
+#[test]
+fn archives_are_not_searched() {
+    let dir = std::env::temp_dir().join(format!("lightdroid-archives-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // Text in all of them, so that only the name keeps one out.
+    let files: Vec<String> = ["a.kt", "tape.7z", "TAPE.7Z", "b.tar", "c.zip"].map(String::from).to_vec();
+    for file in &files {
+        std::fs::write(dir.join(file), "needle").unwrap();
+    }
+    let never = std::sync::atomic::AtomicBool::new(false);
+    let (hits, _) = search_files(&dir, &files, "needle", Opts { case: true, words: false }, 10, &never);
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(hits.len(), 1);
 }

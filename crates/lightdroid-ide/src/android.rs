@@ -6,6 +6,7 @@ use eframe::egui;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -348,26 +349,64 @@ pub fn parse_devices(text: &str) -> Vec<Device> {
         .collect()
 }
 
-/// Polls adb in the background and reports when the device list changes.
-pub fn watch_devices(sdk: Sdk, tx: Sender<Msg>, ctx: egui::Context) {
+/// How often the device list is checked while something shows it or needs it.
+pub const DEVICES_WATCHED: Duration = Duration::from_secs(3);
+/// How often otherwise: each check starts `adb`, and there is no need to.
+pub const DEVICES_IDLE: Duration = Duration::from_secs(30);
+
+/// Says how keenly the device list is wanted; [`watch_devices`] reads it.
+#[derive(Clone, Default)]
+pub struct DeviceWatch {
+    watched: Arc<AtomicBool>,
+    asked: Arc<AtomicBool>,
+}
+
+impl DeviceWatch {
+    /// Whether the device menu, Logcat or a run is showing or using the list.
+    pub fn set_watched(&self, watched: bool) {
+        self.watched.store(watched, Ordering::Relaxed);
+    }
+
+    /// Checks at once, and reports the list even when it has not changed.
+    pub fn ask(&self) {
+        self.asked.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Whether the device list is due for a check.
+pub fn devices_due(since: Duration, watched: bool, asked: bool) -> bool {
+    asked || since >= if watched { DEVICES_WATCHED } else { DEVICES_IDLE }
+}
+
+/// Checks adb in the background and reports when the device list changes,
+/// or when asked to. The emulators are listed on every tenth check.
+pub fn watch_devices(sdk: Sdk, watch: DeviceWatch, tx: Sender<Msg>, ctx: egui::Context) {
     std::thread::spawn(move || {
         let mut last: Option<(Vec<Device>, Vec<String>)> = None;
-        let mut tick = 0u32;
+        let mut checks = 0u32;
         let mut avds = Vec::new();
+        let mut checked: Option<std::time::Instant> = None;
         loop {
-            if tick.is_multiple_of(10) {
+            let since = checked.map_or(Duration::MAX, |at| at.elapsed());
+            let asked = watch.asked.swap(false, Ordering::Relaxed);
+            if !devices_due(since, watch.watched.load(Ordering::Relaxed), asked) {
+                // Waiting starts nothing.
+                std::thread::sleep(Duration::from_millis(250));
+                continue;
+            }
+            if asked || checks.is_multiple_of(10) {
                 avds = sdk.avds();
             }
-            tick += 1;
+            checks += 1;
             let now = (sdk.devices(), avds.clone());
-            if last.as_ref() != Some(&now) {
+            checked = Some(std::time::Instant::now());
+            if asked || last.as_ref() != Some(&now) {
                 if tx.send(Msg::Devices(now.0.clone(), now.1.clone())).is_err() {
                     return;
                 }
                 ctx.request_repaint();
                 last = Some(now);
             }
-            std::thread::sleep(Duration::from_secs(3));
         }
     });
 }

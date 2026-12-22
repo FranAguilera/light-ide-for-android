@@ -9,9 +9,44 @@ the notes on the GitHub release page.
 
 ### Added
 
+- **Open in Window** on a comparison with a branch or commit moves it to a
+  window of its own, beside the editor. The next ones open there too, until
+  **Move to Tab**.
+- History in Changes and History has a box to filter the commits by title,
+  author or SHA (⌘F). **Search all history…** looks further back than the
+  latest 1,000.
+
 ### Changed
 
+- The device menu shows what is plugged in the moment it opens, and Install
+  looks again before saying there is no device, so a phone just connected is
+  not missed.
+- Lighter in the background: the device list is checked every 30 seconds, and
+  every 3 only while the device menu or Logcat is open, an emulator is booting
+  or a build is running.
+- Find in Files skips `.7z` and other archives by name instead of reading them,
+  and a file too large to open is refused without reading it first.
+- Tooltips wait a second before they show, and no longer follow the pointer from
+  one row to the next. In the Find panel they only say what is not on screen.
+- **Copy Commit ID** in History is now **Copy SHA**.
+- [Privacy and security](docs/security.md) lists every program the editor
+  starts, when, and what for.
+
 ### Fixed
+
+- Install without the Android SDK says the SDK was not found and how to set it
+  up, instead of asking to start an emulator.
+- Reformat changes only the selected lines when there are any. It always did
+  the whole file.
+- Reformat keeps the indentation a file already uses, such as two spaces or
+  tabs, and its line endings, instead of changing every line to four spaces.
+- Suggestions close once a whole keyword is typed: `var` no longer offers
+  `vararg`, which Enter would have taken.
+- Enter after a bracket goes one step deeper by the file's own indentation. It
+  always added four spaces.
+- Tab indents by that step too, instead of typing a tab character, and with
+  several lines selected it moves them instead of replacing them. ⇧Tab moves
+  them back.
 
 ## [0.8.0] - 2026-12-21
 [0.8.0]: https://github.com/FranAguilera/light-ide-for-android/compare/v0.7.0...v0.8.0

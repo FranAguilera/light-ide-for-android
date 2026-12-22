@@ -70,6 +70,17 @@ fn watch(repo: &Repo, changed: Arc<AtomicBool>, ctx: egui::Context) -> Option<no
 /// The most commits listed.
 const HISTORY: usize = 1000;
 
+/// The most older commits a search through all the history lists.
+const MOST_OLDER: usize = 1000;
+
+/// The height of a commit in History.
+const COMMIT_ROW: f32 = 46.0;
+
+/// The id of the box that filters the commits.
+fn filter_id() -> egui::Id {
+    egui::Id::unique("history filter")
+}
+
 /// One row of a side-by-side difference.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Row {
@@ -451,6 +462,23 @@ struct Shown {
     file: Option<usize>,
 }
 
+/// The commits behind the listed ones that match the filter, as a search
+/// through all the history finds them.
+struct Older {
+    commits: Vec<Commit>,
+    /// Matches as they come, then how it ended; nothing once it has.
+    coming: Option<Receiver<Result<Commit, Result<(), String>>>>,
+    trouble: Option<String>,
+    stop: Arc<AtomicBool>,
+}
+
+impl Drop for Older {
+    /// The filter changed or the window closed: git need not go on.
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
 /// A question on screen.
 enum Confirm {
     Discard(Change),
@@ -471,7 +499,16 @@ pub struct GitWindow {
     /// The file picked in Changes.
     change: Option<String>,
     log: Vec<Commit>,
-    /// Commits picked in History, by place in the list, and where a ⇧-click
+    /// What History is narrowed down to, as typed.
+    filter: String,
+    /// The commits the filter leaves, by place in `log` and then in `older`.
+    rows: Vec<usize>,
+    older: Option<Older>,
+    /// How far down History is, and how tall it is on screen.
+    scrolled: (f32, f32),
+    /// The filter changed: the list starts from the top.
+    to_top: bool,
+    /// Commits picked in History, by place in `log` and `older`, and where a ⇧-click
     /// range starts.
     picked: BTreeSet<usize>,
     anchor: usize,
@@ -580,6 +617,11 @@ impl GitWindow {
             unticked: HashSet::new(),
             change: None,
             log: Vec::new(),
+            filter: String::new(),
+            rows: Vec::new(),
+            older: None,
+            scrolled: (0.0, 0.0),
+            to_top: false,
             picked: BTreeSet::new(),
             anchor: 0,
             shown: None,
@@ -683,6 +725,8 @@ impl GitWindow {
         let same_history = log.iter().map(|c| &c.id).eq(self.log.iter().map(|c| &c.id));
         self.log = log;
         if !same_history {
+            // What was found further back followed the old list.
+            self.older = None;
             // Keep the commit on screen if it is still there.
             let current = self.shown.as_ref().map(|s| &s.commit.id).or(self.opening.as_ref().map(|(id, _)| id));
             let kept = current.and_then(|id| self.log.iter().position(|c| &c.id == id));
@@ -695,6 +739,7 @@ impl GitWindow {
                 }
             }
         }
+        self.fill_rows();
         // The file on screen may have changed on disk.
         if self.tab == Tab::Changes {
             let picked = self.change.clone().filter(|p| self.changes.iter().any(|c| &c.path == p));
@@ -754,9 +799,94 @@ impl GitWindow {
         }
     }
 
+    /// A commit of History, by place.
+    fn commit(&self, at: usize) -> Option<&Commit> {
+        let older = || self.older.as_ref()?.commits.get(at - self.log.len());
+        self.log.get(at).or_else(older)
+    }
+
+    fn filtering(&self) -> bool {
+        !self.filter.trim().is_empty()
+    }
+
+    /// Works out which commits the filter leaves. The older ones were found
+    /// with it, so all of them stay.
+    fn fill_rows(&mut self) {
+        let words = git::filter_words(&self.filter);
+        self.rows = (0..self.log.len()).filter(|i| git::matches(&self.log[*i], &words)).collect();
+        let older = self.older.as_ref().map_or(0, |o| o.commits.len());
+        self.rows.extend(self.log.len()..self.log.len() + older);
+    }
+
+    /// Narrows History down to the commits with these words. The commit on
+    /// screen stays there, and is brought into view when the filter goes.
+    fn set_filter(&mut self, filter: String) {
+        let same = git::filter_words(&filter) == git::filter_words(&self.filter);
+        self.filter = filter;
+        if same {
+            return;
+        }
+        self.older = None;
+        // Commits apart in the history can be neighbours here: only one is
+        // picked at a time. One found further back is in no list any more.
+        if self.picked.len() > 1 || self.picked.first().is_some_and(|i| *i >= self.log.len()) {
+            self.picked.clear();
+            self.anchor = 0;
+        }
+        self.fill_rows();
+        self.to_top = true;
+        self.reveal = !self.filtering();
+    }
+
+    /// Looks for the filter in the commits behind the listed ones, on
+    /// another thread. They show as they are found.
+    fn search_older(&mut self) {
+        let (Some(repo), Some(tip)) = (self.repo.clone(), self.log.first().cloned()) else { return };
+        let (words, skip) = (git::filter_words(&self.filter), self.log.len());
+        let (tx, rx) = channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        self.older = Some(Older { commits: Vec::new(), coming: Some(rx), trouble: None, stop: stop.clone() });
+        let ctx = self.ctx.clone();
+        std::thread::spawn(move || {
+            let mut found = 0;
+            let ended = repo.walk_log(&tip, skip, &stop, |commit| {
+                if git::matches(&commit, &words) {
+                    found += 1;
+                    let _ = tx.send(Ok(commit));
+                    ctx.request_repaint();
+                }
+                found < MOST_OLDER
+            });
+            let _ = tx.send(Err(ended));
+            ctx.request_repaint();
+        });
+    }
+
+    /// Takes in what the search through all the history found so far.
+    fn take_older(&mut self) {
+        let Some(older) = &mut self.older else { return };
+        let Some(coming) = &older.coming else { return };
+        let before = older.commits.len();
+        let ended = loop {
+            match coming.try_recv() {
+                Ok(Ok(commit)) => older.commits.push(commit),
+                Ok(Err(ended)) => break Some(ended),
+                Err(TryRecvError::Empty) => break None,
+                Err(TryRecvError::Disconnected) => break Some(Err("The search stopped".to_string())),
+            }
+        };
+        if let Some(ended) = ended {
+            older.trouble = ended.err();
+            older.coming = None;
+        }
+        if older.commits.len() != before {
+            self.fill_rows();
+        }
+    }
+
     /// Shows the commit picked in History, with its first file.
     fn show_commit(&mut self, at: usize) {
-        if let Some(commit) = self.log.get(at).cloned() {
+        if let Some(commit) = self.commit(at).cloned() {
             self.show(commit);
         }
     }
@@ -819,6 +949,7 @@ impl GitWindow {
         let mut action = Action::None;
         self.poll(&ctx);
         self.take_opened();
+        self.take_older();
         let (close, focused, outer, inner) = ui.input(|i| {
             let v = i.viewport();
             (v.close_requested(), i.focused, v.outer_rect, v.inner_rect)
@@ -855,7 +986,17 @@ impl GitWindow {
         if close || shut {
             return Action::Close;
         }
-        if keys_free && !ctx.memory(|m| m.focused().is_some()) {
+        let focus = ctx.memory(|m| m.focused());
+        if keys_free && self.tab == Tab::History && !self.alone {
+            if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::F)) {
+                ctx.memory_mut(|m| m.request_focus(filter_id()));
+            }
+            if !self.filter.is_empty() && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+                self.set_filter(String::new());
+            }
+        }
+        // ↑ and ↓ go through the commits from the filter too.
+        if keys_free && focus.is_none_or(|id| id == filter_id() && self.tab == Tab::History) {
             let step = ui.input_mut(|i| {
                 i.consume_key(Modifiers::NONE, Key::ArrowDown) as i32
                     - i.consume_key(Modifiers::NONE, Key::ArrowUp) as i32
@@ -918,7 +1059,8 @@ impl GitWindow {
 
     /// A scripted step, for screenshots: `history`, `changes`, `pick:A-B`
     /// (commits by place), `file:N` (a changed file by place), `squash`,
-    /// `discard:N`, `discardall`, `revert:N`, `summary:TEXT`.
+    /// `discard:N`, `discardall`, `revert:N`, `summary:TEXT`, `filter:TEXT`,
+    /// `older` (search all the history).
     pub fn demo(&mut self, step: &str) {
         let (name, arg) = step.split_once(':').unwrap_or((step, ""));
         match name {
@@ -956,6 +1098,8 @@ impl GitWindow {
                     self.confirm = Some(Confirm::Revert(commit.clone()));
                 }
             }
+            "filter" => self.set_filter(arg.to_string()),
+            "older" => self.search_older(),
             "discardall" => self.ask_discard_ticked(),
             "summary" => self.summary = arg.to_string(),
             "confirm" => self.demo_go = true,
@@ -967,7 +1111,8 @@ impl GitWindow {
 
     /// Whether git has answered and nothing is under way: scripted steps wait for it.
     pub fn settled(&self) -> bool {
-        self.read_once && self.busy.is_none() && self.opening.is_none() && self.opening_file.is_none()
+        let searching = self.older.as_ref().is_some_and(|o| o.coming.is_some());
+        self.read_once && self.busy.is_none() && self.opening.is_none() && self.opening_file.is_none() && !searching
     }
 
     /// ↑ or ↓ in the list on screen.
@@ -982,9 +1127,9 @@ impl GitWindow {
                 }
             }
             Tab::History => {
-                let at = self.picked.first().copied();
-                let next = at.map_or(0, |i| (i as i32 + by).clamp(0, self.log.len() as i32 - 1) as usize);
-                if next < self.log.len() {
+                let at = self.picked.first().and_then(|p| self.rows.iter().position(|r| r == p));
+                let next = at.map_or(0, |i| (i as i32 + by).clamp(0, self.rows.len() as i32 - 1) as usize);
+                if let Some(&next) = self.rows.get(next) {
                     self.picked = BTreeSet::from([next]);
                     self.anchor = next;
                     self.show_commit(next);
@@ -1332,21 +1477,30 @@ impl GitWindow {
             }
             return;
         }
-        let row_h = 46.0;
-        let reveal = std::mem::take(&mut self.reveal);
+        self.filter_box(ui);
+        let row_h = COMMIT_ROW;
+        let filtering = self.filtering();
+        // Below what the filter leaves: whether there is more further back.
+        let more = filtering && (self.log.len() >= HISTORY || self.rows.is_empty());
+        let mut search = false;
         let (mut clicked, mut squash, mut revert) = (None, false, None);
         ui.spacing_mut().item_spacing.y = 0.0;
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, row_h, self.log.len(), |ui, range| {
-            for i in range {
-                let commit = &self.log[i];
+        let mut list = egui::ScrollArea::vertical().id_salt("history").auto_shrink([false, false]);
+        if let Some(offset) = self.scroll_to(row_h) {
+            list = list.vertical_scroll_offset(offset);
+        }
+        let shown = list.show_rows(ui, row_h, self.rows.len() + more as usize, |ui, range| {
+            for row in range {
+                let Some(&i) = self.rows.get(row) else {
+                    search |= self.more_row(ui, row_h);
+                    continue;
+                };
+                let Some(commit) = self.commit(i) else { continue };
                 let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), row_h), Sense::click());
                 let on = self.picked.contains(&i);
                 let area = rect.shrink2(egui::vec2(4.0, 1.0));
                 if on {
                     ui.painter().rect_filled(area, 6.0, theme().selection);
-                    if reveal && self.picked.len() == 1 {
-                        ui.scroll_to_rect(rect, None);
-                    }
                 } else if response.hovered() {
                     ui.painter().rect_filled(area, 6.0, theme().row_hover);
                 }
@@ -1400,21 +1554,31 @@ impl GitWindow {
                     let label = if count > 1 { format!("Squash {count} Commits…") } else { "Squash…".to_string() };
                     if ui
                         .add_enabled(count > 1 && self.busy.is_none(), egui::Button::new(label))
-                        .on_disabled_hover_text("⇧-click to pick the newest commits, from the top of the list")
+                        .on_disabled_hover_text(if filtering {
+                            "Clear the filter first: squashing takes the newest commits, all in a row"
+                        } else {
+                            "⇧-click to pick the newest commits, from the top of the list"
+                        })
                         .clicked()
                     {
                         squash = true;
                         ui.close();
                     }
                     ui.separator();
-                    if ui.button("Copy Commit ID").clicked() {
+                    if ui.button("Copy SHA").clicked() {
                         ui.ctx().copy_text(commit.id.clone());
                         ui.close();
                     }
                 });
             }
         });
+        self.scrolled = (shown.state.clamped_offset().y, shown.inner_rect.height());
+        if search {
+            self.search_older();
+        }
         if let Some((i, mods)) = clicked {
+            // With a filter on, one at a time: neighbours here may be far apart.
+            let mods = if filtering { Modifiers::NONE } else { mods };
             if mods.shift {
                 let (a, b) = (self.anchor.min(i), self.anchor.max(i));
                 self.picked = (a..=b).collect();
@@ -1429,7 +1593,7 @@ impl GitWindow {
             }
             if self.picked.len() == 1 {
                 let only = *self.picked.first().unwrap();
-                if self.shown.as_ref().is_none_or(|s| s.commit.id != self.log[only].id) {
+                if self.shown.as_ref().map(|s| &s.commit.id) != self.commit(only).map(|c| &c.id) {
                     self.show_commit(only);
                 }
             } else {
@@ -1443,6 +1607,91 @@ impl GitWindow {
         if squash {
             self.ask_squash();
         }
+    }
+
+    /// The box above the commits that narrows them down.
+    fn filter_box(&mut self, ui: &mut egui::Ui) {
+        let mut text = self.filter.clone();
+        let mut clear = false;
+        ui.horizontal(|ui| {
+            ui.add_space(6.0);
+            let room = if text.is_empty() { 6.0 } else { 34.0 };
+            ui.add(
+                egui::TextEdit::singleline(&mut text)
+                    .id(filter_id())
+                    .desired_width(ui.available_width() - room)
+                    .margin(egui::Margin::symmetric(8, 6))
+                    .hint_text("Filter by title, author or SHA (⌘F)"),
+            );
+            if !self.filter.is_empty() {
+                clear = ui.small_button("×").on_hover_text("Clear (Esc)").clicked();
+            }
+        });
+        ui.add_space(4.0);
+        if clear {
+            text.clear();
+        }
+        if text != self.filter {
+            self.set_filter(text);
+        }
+    }
+
+    /// Where History is scrolled to when that has to change: to the top
+    /// for a new filter, or as far as it takes to see the picked commit.
+    fn scroll_to(&mut self, row_h: f32) -> Option<f32> {
+        let (top, reveal) = (std::mem::take(&mut self.to_top), std::mem::take(&mut self.reveal));
+        let picked = self.picked.first().filter(|_| reveal && self.picked.len() == 1);
+        let Some(row) = picked.and_then(|p| self.rows.iter().position(|r| r == p)) else {
+            return top.then_some(0.0);
+        };
+        let (from, height) = self.scrolled;
+        let y = row as f32 * row_h;
+        if top {
+            // From another list: in the middle, among its neighbours.
+            Some((y - (height - row_h) / 2.0).max(0.0))
+        } else if y < from {
+            Some(y)
+        } else {
+            (y + row_h > from + height).then_some(y + row_h - height)
+        }
+    }
+
+    /// The last row under a filter: the search through all the history, or
+    /// how it went. True when it is asked for.
+    fn more_row(&self, ui: &mut egui::Ui, row_h: f32) -> bool {
+        let all_listed = self.log.len() < HISTORY;
+        let searching = self.older.as_ref().is_some_and(|o| o.coming.is_some());
+        let none = self.rows.is_empty();
+        let (title, detail) = match &self.older {
+            _ if all_listed => ("No commits match", String::new()),
+            None if none => ("Search all history…", format!("No match in the latest {HISTORY} commits")),
+            None => ("Search all history…", format!("Only the latest {HISTORY} commits were searched")),
+            Some(_) if searching => ("Searching all history…", "Esc stops it".to_string()),
+            Some(Older { trouble: Some(e), .. }) => ("Search all history again…", e.clone()),
+            Some(older) if older.commits.len() >= MOST_OLDER => {
+                ("There are more", format!("The first {MOST_OLDER} older matches are listed: add a word"))
+            }
+            Some(_) if none => ("No commits match", "All of the history was searched".to_string()),
+            Some(_) => ("That is all", "All of the history was searched".to_string()),
+        };
+        let link = !all_listed && self.older.as_ref().is_none_or(|o| o.trouble.is_some());
+        let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), row_h), Sense::click());
+        let area = rect.shrink2(egui::vec2(4.0, 1.0));
+        if link && response.hovered() {
+            ui.painter().rect_filled(area, 6.0, theme().row_hover);
+        }
+        let mut text = area.shrink2(egui::vec2(10.0, 5.0));
+        if searching {
+            let spinner =
+                egui::Rect::from_center_size(egui::pos2(text.left() + 8.0, text.center().y), egui::vec2(16.0, 16.0));
+            egui::Spinner::new().color(theme().dim).paint_at(ui, spinner);
+            text.min.x += 26.0;
+        }
+        let painter = ui.painter().with_clip_rect(text);
+        let colour = if link { theme().accent } else { theme().dim };
+        painter.text(text.left_top(), Align2::LEFT_TOP, title, FontId::proportional(13.5), colour);
+        painter.text(text.left_bottom(), Align2::LEFT_BOTTOM, detail, FontId::proportional(12.0), theme().dim);
+        link && response.clicked()
     }
 
     /// Checks the picked commits can be squashed, and asks for the message.
@@ -1494,7 +1743,8 @@ impl GitWindow {
                 }
                 let Some(shown) = &self.shown else {
                     if self.read_once && !self.log.is_empty() {
-                        centred(ui, "Pick a commit", "⇧-click to pick several, to squash them.");
+                        let several = if self.filtering() { "" } else { "⇧-click to pick several, to squash them." };
+                        centred(ui, "Pick a commit", several);
                     }
                     return None;
                 };

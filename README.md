@@ -36,7 +36,7 @@ change, and the sync and indexing get in the way. This is for that.
 - Completion with imports, including the Kotlin standard library,
   coroutines, Compose and other AndroidX libraries, and the Android SDK, at
   the versions your build files use (experimental).
-- Reformat File (⌘⌥L).
+- Reformat Code (⌘⌥L), for the selected lines or the whole file.
 - Install and start the app on a device or emulator, run tests, read Logcat.
 - Local git: compare with a branch, commit, browse history, revert, squash. It
   never fetches or pushes.
@@ -47,6 +47,26 @@ change, and the sync and indexing get in the way. This is for that.
 
 The [androidx](https://github.com/androidx/androidx) repo, 30,000+ files,
 indexes in about 9 seconds on an M1 Pro and reopens in under one.
+
+## Compared with Android Studio
+
+On a generated Gradle project with 803 modules and 20,009 Kotlin files:
+
+| | Android Studio 2026.1 | Light IDE |
+|---|---|---|
+| From launch to ready, first time | 3 min 4 s | **2.2 s** |
+| Find 3,200 usages, first time | 20.2 s | **0.1 s** |
+| Find them again (median of 5) | 8.7 s | **0.09 s** |
+| Memory after searching | 4.7 GB | **143 MB** |
+
+Both found the same usages. Android Studio's sync also sets up building and
+debugging. When you only want to read and search the code, you can skip that
+wait.
+
+<sub>M1 Pro, 16 GB, short on free memory during the test, which slows Android
+Studio more. Gradle offline with everything downloaded, one sync. Search times
+leave out drawing the results; Light IDE's are from its command line. Gradle's
+own memory is not counted.</sub>
 
 ## What it isn't
 
@@ -96,7 +116,7 @@ The keys follow Android Studio's macOS keymap. The ones you'll use most:
 | ⌥F7 | Find usages |
 | ⇧F6 | Rename |
 | ⌘⇧F | Find in files |
-| ⌘⌥L | Reformat file |
+| ⌘⌥L | Reformat the selection or the file |
 | Control+R | Install and run |
 
 All of them are in [Using the editor](docs/usage.md).
