@@ -4,9 +4,10 @@
 //! is already on it, read from what this Mac has.
 
 use std::collections::HashSet;
-use std::io::Write;
+use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// What happened to a file.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -80,6 +81,9 @@ pub struct Repo {
     /// Where discarded work goes in place of the Trash: for the tests.
     pub bin: Option<PathBuf>,
 }
+
+/// What `log` prints of a commit, for `parse_log`.
+const LOG_FORMAT: &str = "--format=%H%x1f%h%x1f%an%x1f%ar%x1f%P%x1f%s%x1e";
 
 /// The most of a file shown as text.
 const LARGEST: usize = 4 * 1024 * 1024;
@@ -172,17 +176,63 @@ impl Repo {
 
     /// One commit by its id, as `log` gives them.
     pub fn find_commit(&self, id: &str) -> Option<Commit> {
-        let out = self.run(&["log", "-1", "--format=%H%x1f%h%x1f%an%x1f%ar%x1f%P%x1f%s%x1e", id, "--"], None).ok()?;
+        let out = self.run(&["log", "-1", LOG_FORMAT, id, "--"], None).ok()?;
         parse_log(&out).into_iter().next()
     }
 
     /// The latest commits, newest first: empty before the first one.
     pub fn log(&self, most: usize) -> Result<Vec<Commit>, String> {
         let most = format!("-n{most}");
-        match self.run(&["log", &most, "--format=%H%x1f%h%x1f%an%x1f%ar%x1f%P%x1f%s%x1e"], None) {
+        match self.run(&["log", &most, LOG_FORMAT], None) {
             Ok(out) => Ok(parse_log(&out)),
             Err(_) if self.head().is_none() => Ok(Vec::new()),
             Err(e) => Err(e),
+        }
+    }
+
+    /// Hands over the commits behind `tip`, newest first and without the
+    /// first `skip`, one at a time as git finds them: a long history is
+    /// never held whole. Ends early when `stop` is set or `each` says no.
+    /// The short ids are cut to the length of `tip`'s: git looking for the
+    /// shortest that will do takes nearly as long as all the rest.
+    pub fn walk_log(
+        &self,
+        tip: &Commit,
+        skip: usize,
+        stop: &AtomicBool,
+        mut each: impl FnMut(Commit) -> bool,
+    ) -> Result<(), String> {
+        let mut git = self.command();
+        let format = LOG_FORMAT.replace("%h", "%H");
+        git.args(["log", &format!("--skip={skip}"), &format, &tip.id, "--"]);
+        let mut each = |mut commit: Commit| {
+            commit.short.truncate(tip.short.len());
+            each(commit)
+        };
+        let mut child = git
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("git could not start: {e}"))?;
+        let mut early = false;
+        if let Some(out) = child.stdout.take() {
+            let mut out = std::io::BufReader::new(out);
+            let mut record = Vec::new();
+            while out.read_until(0x1e, &mut record).is_ok_and(|n| n > 0) {
+                early = stop.load(Ordering::Relaxed)
+                    || !parse_log(&String::from_utf8_lossy(&record)).into_iter().all(&mut each);
+                if early {
+                    let _ = child.kill();
+                    break;
+                }
+                record.clear();
+            }
+        }
+        let ended = child.wait().map_err(|e| e.to_string())?;
+        if early || ended.success() {
+            Ok(())
+        } else {
+            Err("git could not read the whole history".to_string())
         }
     }
 
@@ -584,6 +634,19 @@ pub fn parse_log(out: &str) -> Vec<Commit> {
             })
         })
         .collect()
+}
+
+/// The words of a filter, as `matches` wants them.
+pub fn filter_words(filter: &str) -> Vec<String> {
+    filter.split_whitespace().map(str::to_lowercase).collect()
+}
+
+/// Whether a commit has every word, in any case: in its title or its author,
+/// or as the start of its id. A word needs four characters to count as an id:
+/// shorter ones would match commits by chance.
+pub fn matches(commit: &Commit, words: &[String]) -> bool {
+    let (subject, author) = (commit.subject.to_lowercase(), commit.author.to_lowercase());
+    words.iter().all(|w| subject.contains(w) || author.contains(w) || (w.len() >= 4 && commit.id.starts_with(w)))
 }
 
 /// What `git blame --porcelain` says.

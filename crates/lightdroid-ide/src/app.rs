@@ -5710,7 +5710,10 @@ impl App {
                     items.len(),
                     |ui, range| {
                         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                        // Whether the file's heading is on screen, above its lines.
+                        let mut headed = false;
                         for &(i, heading) in &items[range] {
+                            headed |= heading;
                             let row = &self.find_rows[i];
                             let job = if heading {
                                 let hits = self.find_rows[i..].iter().take_while(|r| r.rel == row.rel).count();
@@ -5719,17 +5722,19 @@ impl App {
                                 find_line(row, digits, &self.find_needle, &font)
                             };
                             let link = ui.selectable_label(false, job);
-                            // What "maybe" is unsure of, for whoever wonders.
-                            let about = if !heading && row.tag == "maybe" {
-                                format!(
-                                    "{}\nMaybe: this file does not say what type the name is used on, \
-                                     so it may belong to another class.",
-                                    row.rel
-                                )
-                            } else {
-                                row.rel.clone()
-                            };
-                            if link.on_hover_text(about).clicked() {
+                            // What "maybe" is unsure of, for whoever wonders; and
+                            // the file, when its heading is scrolled away.
+                            let mut about = String::new();
+                            if !headed {
+                                about += &row.rel;
+                            }
+                            if !heading && row.tag == "maybe" {
+                                about += if headed { "" } else { "\n" };
+                                about += "Maybe: this file does not say what type the name is used on, \
+                                          so it may belong to another class.";
+                            }
+                            let link = if about.is_empty() { link } else { link.on_hover_text(about) };
+                            if link.clicked() {
                                 open = Some((row.rel.clone(), (row.line, row.col)));
                             }
                         }
@@ -9965,6 +9970,10 @@ fn setup_style(ctx: &egui::Context, saved: Option<String>) {
     theme::select(saved.as_deref().unwrap_or(""), ctx);
     setup_fonts(ctx, "");
     ctx.all_styles_mut(|s| {
+        // Tooltips are for whoever stops to wonder: they wait, and passing
+        // from one row to the next does not bring up one after another.
+        s.interaction.tooltip_delay = 1.0;
+        s.interaction.tooltip_grace_time = 0.0;
         use egui::TextStyle::*;
         s.text_styles.insert(Body, FontId::proportional(13.0));
         s.text_styles.insert(Button, FontId::proportional(13.0));

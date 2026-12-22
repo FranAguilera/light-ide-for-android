@@ -12,6 +12,9 @@ the notes on the GitHub release page.
 - **Open in Window** on a comparison with a branch or commit moves it to a
   window of its own, beside the editor. The next ones open there too, until
   **Move to Tab**.
+- History in Changes and History has a box to filter the commits by title,
+  author or SHA (⌘F). **Search all history…** looks further back than the
+  latest 1,000.
 
 ### Changed
 
@@ -23,6 +26,9 @@ the notes on the GitHub release page.
   or a build is running.
 - Find in Files skips `.7z` and other archives by name instead of reading them,
   and a file too large to open is refused without reading it first.
+- Tooltips wait a second before they show, and no longer follow the pointer from
+  one row to the next. In the Find panel they only say what is not on screen.
+- **Copy Commit ID** in History is now **Copy SHA**.
 - [Privacy and security](docs/security.md) lists every program the editor
   starts, when, and what for.
 

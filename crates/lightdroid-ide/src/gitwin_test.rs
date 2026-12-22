@@ -222,3 +222,132 @@ fn a_commit_blame_asks_for_is_shown_on_its_own_until_the_window_is_opened_again(
     assert!(window.picked.is_empty() && window.shown.is_none());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A repository of `n` empty commits, the older half by Ana.
+fn many_commits(name: &str, n: usize) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("lightdroid-gitwin-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let git = |args: &[&str]| {
+        let mut git = std::process::Command::new("git");
+        git.arg("-C").arg(&dir).args(args);
+        git
+    };
+    assert!(git(&["init", "-q", "-b", "main"]).status().unwrap().success());
+    let mut stream = String::new();
+    for i in 0..n {
+        let who = if i < n / 2 { "Ana" } else { "Bo" };
+        let subject = format!("Commit {i}.");
+        stream += &format!("commit refs/heads/main\ncommitter {who} <a@example.com> {} +0000\n", 1_600_000_000 + i);
+        stream += &format!("data {}\n{subject}\n", subject.len());
+    }
+    let mut import = git(&["fast-import", "--quiet"]).stdin(std::process::Stdio::piped()).spawn().unwrap();
+    std::io::Write::write_all(&mut import.stdin.take().unwrap(), stream.as_bytes()).unwrap();
+    assert!(import.wait().unwrap().success());
+    dir
+}
+
+/// The titles History lists.
+fn listed(window: &GitWindow) -> Vec<&str> {
+    window.rows.iter().map(|i| window.commit(*i).unwrap().subject.as_str()).collect()
+}
+
+/// Waits for the search through all the history.
+fn search_older(window: &mut GitWindow) {
+    window.search_older();
+    for _ in 0..500 {
+        window.take_older();
+        if window.older.as_ref().is_none_or(|o| o.coming.is_none()) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("the search did not end");
+}
+
+#[test]
+fn history_is_filtered_and_then_searched_further_back() {
+    let dir = many_commits("filter", HISTORY + 200);
+    let ctx = egui::Context::default();
+    let mut window = GitWindow::new(&dir, None, &ctx);
+    window.tab = Tab::History;
+    settle(&mut window, &ctx);
+    assert_eq!((window.log.len(), window.rows.len()), (HISTORY, HISTORY));
+
+    // Several picked: a filter lets go of them.
+    window.picked = (0..3).collect();
+    window.set_filter("bo 1150.".to_string());
+    assert_eq!(listed(&window), ["Commit 1150."]);
+    assert!(window.picked.is_empty());
+    // ↓ takes the first one there is, not the first of the whole list.
+    window.step(1);
+    settle(&mut window, &ctx);
+    assert_eq!(window.shown.as_ref().unwrap().commit.subject, "Commit 1150.");
+    window.step(1);
+    assert_eq!(window.picked.first(), Some(&49), "nothing below it");
+
+    // The filter gone, the commit is still picked, and brought into view.
+    window.set_filter(String::new());
+    assert_eq!((window.rows.len(), window.picked.first()), (HISTORY, Some(&49)));
+    window.scrolled = (0.0, 460.0);
+    assert_eq!(window.scroll_to(46.0), Some(49.0 * 46.0 - 207.0));
+    assert_eq!(window.scroll_to(46.0), None, "once");
+
+    // Behind the list: found only when asked for.
+    window.set_filter("ana 15.".to_string());
+    assert_eq!(listed(&window), ["Commit 515.", "Commit 415.", "Commit 315.", "Commit 215."]);
+    search_older(&mut window);
+    assert_eq!(listed(&window)[4..], ["Commit 115.", "Commit 15."]);
+    window.show_commit(window.rows[5]);
+    window.picked = BTreeSet::from([window.rows[5]]);
+    settle(&mut window, &ctx);
+    assert_eq!(window.shown.as_ref().unwrap().commit.subject, "Commit 15.");
+    // Reading the repository again, or a space typed, keeps them.
+    window.refresh();
+    window.start_reading(&ctx);
+    settle(&mut window, &ctx);
+    window.set_filter("ana 15. ".to_string());
+    assert_eq!(listed(&window).len(), 6);
+    // Another filter starts over; the commit stays on screen, in no list.
+    window.set_filter("ana 15.x".to_string());
+    assert!(window.older.is_none() && window.picked.is_empty() && window.rows.is_empty());
+    assert!(window.shown.is_some());
+    search_older(&mut window);
+    assert!(window.rows.is_empty() && window.older.as_ref().unwrap().trouble.is_none());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_filter_is_worked_with_the_keyboard() {
+    let dir = many_commits("keys", 30);
+    let ctx = egui::Context::default();
+    let mut window = GitWindow::new(&dir, None, &ctx);
+    window.tab = Tab::History;
+    settle(&mut window, &ctx);
+    let frame = |window: &mut GitWindow, events: Vec<egui::Event>| {
+        let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000.0, 600.0));
+        let input = egui::RawInput { screen_rect: Some(area), focused: true, events, ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| {
+            window.ui(ui, &mut 13.0);
+        });
+        out.textures_delta.clear();
+    };
+    let key =
+        |key, modifiers| vec![egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }];
+    frame(&mut window, Vec::new());
+    frame(&mut window, key(Key::F, Modifiers::COMMAND));
+    frame(&mut window, vec![egui::Event::Text("commit 2".to_string())]);
+    assert_eq!((window.filter.as_str(), window.rows.len()), ("commit 2", 12));
+    // ↓ and ↑ go through what is left, without leaving the box.
+    for (press, subject) in
+        [(Key::ArrowDown, "Commit 29."), (Key::ArrowDown, "Commit 28."), (Key::ArrowUp, "Commit 29.")]
+    {
+        frame(&mut window, key(press, Modifiers::NONE));
+        let picked = *window.picked.first().unwrap();
+        assert_eq!(window.commit(picked).unwrap().subject, subject);
+    }
+    assert_eq!(ctx.memory(|m| m.focused()), Some(filter_id()));
+    frame(&mut window, key(Key::Escape, Modifiers::NONE));
+    assert_eq!((window.filter.as_str(), window.rows.len(), window.picked.len()), ("", 30, 1));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

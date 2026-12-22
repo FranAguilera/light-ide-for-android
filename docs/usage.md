@@ -296,7 +296,10 @@ In the editor:
   commit; Undo in the bar that follows puts the commit back into changes.
   Right-click a file to discard its changes, or use **Discard All…** above the
   list for every selected file: your versions go to the Trash.
-  **History** lists the commits, with the files each one changed. ⇧-click
+  **History** lists the latest 1,000 commits, with the files each one changed.
+  Type in the box above them (⌘F) to keep those with every word in the title
+  or author, or a SHA starting with it; Esc clears it. **Search all history…**
+  at the end of a filtered list looks through the older ones. ⇧-click
   to pick the newest few and squash them into one: the files on disk and
   anything staged are left alone, and Undo brings the commits back.
   Right-click a commit to revert it: a new commit takes its changes back, or

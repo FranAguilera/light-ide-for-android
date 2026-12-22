@@ -34,7 +34,7 @@ Nothing else is started: these are all the `Command::new` calls in the code.
 | `adb -s <device> shell ps` | While Logcat is streaming, at most once a second, when it meets a process it has not named yet | Naming the app each log line comes from |
 | `aapt2 dump packagename` | After an install | The app id, to start the app |
 | `adb -s <device> shell monkey -p <app id> …` | After an install | Starting the app that was installed |
-| `git` to read: `status`, `log`, `diff`, `diff-tree`, `show`, `cat-file`, `blame`, `rev-parse`, `symbolic-ref`, `branch`, `for-each-ref`, `check-ignore` | While a project in a git repository is open, mostly when a file changes or when you open the Changes and History window | What changed, the history, blame, branches, and which files git ignores |
+| `git` to read: `status`, `log`, `diff`, `diff-tree`, `show`, `cat-file`, `blame`, `rev-parse`, `symbolic-ref`, `branch`, `for-each-ref`, `check-ignore` | While a project in a git repository is open, mostly when a file changes, or when you open the Changes and History window or search in it | What changed, the history, blame, branches, and which files git ignores |
 | `git` to change: `add`, `commit`, `commit-tree`, `checkout`, `rm --cached`, `revert`, `reset --merge`, `update-ref` | Only when you commit, discard, revert, squash or undo in the Changes and History window | Doing what you asked |
 | `open` (macOS) | When you choose Reveal in Finder, Open in Terminal or Open in Android Studio | Handing the file to that app |
 
