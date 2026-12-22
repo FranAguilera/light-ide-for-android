@@ -1,4 +1,4 @@
-use crate::android::{self, Device, Msg, RunHandle, RunRequest, Sdk};
+use crate::android::{self, Device, DeviceWatch, Msg, RunHandle, RunRequest, Sdk};
 use crate::bazel;
 use crate::catalog;
 use crate::compare::{self, Compare};
@@ -295,6 +295,71 @@ struct HoverCard {
     image: Option<preview::Picture>,
     /// That picture, once it has been handed to the graphics card.
     texture: std::cell::OnceCell<egui::TextureHandle>,
+}
+
+/// A comparison in a window of its own, with an editor of its own for the
+/// local side.
+struct CompareWindow {
+    view: Compare,
+    buf: Buffer,
+    /// Where it opens.
+    start: Option<egui::Rect>,
+    /// Scripted run: where to save a picture of it.
+    shot: Option<PathBuf>,
+}
+
+/// The largest file the editor opens, in bytes.
+const LARGEST_OPEN: u64 = 8 * 1024 * 1024;
+
+/// Where a window was, as saved: left, top, width and height.
+fn window_place(saved: &str) -> Option<egui::Rect> {
+    let n: Vec<f32> = saved.split_whitespace().filter_map(|n| n.parse().ok()).collect();
+    let ok = n.len() == 4 && n[2] >= 400.0 && n[3] >= 300.0 && n.iter().all(|v| v.is_finite());
+    ok.then(|| egui::Rect::from_min_size(egui::pos2(n[0], n[1]), egui::vec2(n[2], n[3])))
+}
+
+fn compare_window_id() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("comparison")
+}
+
+/// Draws the bar and the two sides of a comparison, the local one being the
+/// editor itself. `fill` answers what that editor asks. Gives what is to be
+/// done, and what was asked for in the editor.
+fn compare_sides(
+    ui: &mut egui::Ui,
+    view: &mut Compare,
+    buf: &mut Buffer,
+    size: f32,
+    keys: bool,
+    colours: &mut String,
+    fill: impl FnOnce(&mut Buffer, &egui::Context),
+) -> (compare::Action, Option<Nav>) {
+    view.sync(&buf.text);
+    // Esc closes the suggestions first, and the comparison after that.
+    let mut action = view.header(ui, keys && buf.complete.list.is_none(), colours);
+    let right = view.layout(ui, size);
+    buf.bands = view.bands();
+    let row_h = if buf.view.1 > 0.0 { buf.view.1 } else { size * highlight::line_height() };
+    if let Some(line) = view.take_reveal() {
+        buf.scroll_to = Some((line as f32 * row_h - right.height() / 3.0).max(0.0));
+    }
+    // The local file is the editor itself, so it can be worked on.
+    let nav = ui
+        .scope_builder(egui::UiBuilder::new().max_rect(right), |ui| {
+            ui.set_clip_rect(right.intersect(ui.clip_rect()));
+            show_buffer(ui, buf, size)
+        })
+        .inner;
+    fill(buf, ui.ctx());
+    let (top, row_h, down) = buf.view;
+    if let compare::Action::Edited(text) = view.show_left(ui, size, top, row_h, &buf.text) {
+        action = compare::Action::Edited(text);
+    }
+    if view.wheel != 0.0 {
+        buf.scroll_to = Some((down - view.wheel).max(0.0));
+        ui.ctx().request_repaint();
+    }
+    (action, nav)
 }
 
 impl Buffer {
@@ -1007,6 +1072,15 @@ pub struct App {
     task_aliases: Vec<(String, String, String)>,
     run: Option<RunHandle>,
     last_run_ok: Option<bool>,
+    /// How keenly the device list is wanted, for the thread that checks it.
+    device_watch: DeviceWatch,
+    device_menu_open: bool,
+    /// When an emulator was started from the device menu.
+    emulator_started: Option<Instant>,
+    /// Install found no device and is looking again, since this time.
+    run_waiting: Option<Instant>,
+    /// The device list has just been looked at again for Install.
+    devices_checked: bool,
     logcat: LogcatView,
     /// A picture being looked at.
     /// How much of a pane the code takes when a picture is drawn beside it.
@@ -1032,6 +1106,13 @@ pub struct App {
     rename_undo: Option<(String, Vec<(PathBuf, String)>)>,
     /// A file shown against a branch, in place of the editor.
     compare: Option<Compare>,
+    /// The comparison that is in a window of its own.
+    compare_window: Option<CompareWindow>,
+    /// Where that window was last.
+    compare_place: Option<egui::Rect>,
+    /// Comparisons open in that window: the last one was moved there, and
+    /// not back to a tab.
+    compare_windowed: bool,
     /// Why a colour scheme could not be imported.
     theme_note: String,
     /// The comparison's own tab is the one in front, not its file's.
@@ -1191,6 +1272,11 @@ impl App {
                 .unwrap_or_default(),
             run: None,
             last_run_ok: None,
+            device_watch: DeviceWatch::default(),
+            device_menu_open: false,
+            emulator_started: None,
+            run_waiting: None,
+            devices_checked: false,
             logcat: LogcatView::default(),
             code_share: stored("code_share")
                 .and_then(|v| v.parse::<f32>().ok())
@@ -1211,6 +1297,9 @@ impl App {
             rename: None,
             rename_undo: None,
             compare: None,
+            compare_window: None,
+            compare_place: stored("compare_window").and_then(|v| window_place(&v)),
+            compare_windowed: stored("compare_windowed").as_deref() == Some("true"),
             theme_note: String::new(),
             comparing: false,
             changes: None,
@@ -1261,11 +1350,7 @@ impl App {
             git: None,
             review_theme: stored("review_theme").unwrap_or_default(),
             review_font: String::new(),
-            git_place: stored("git_window").and_then(|v| {
-                let n: Vec<f32> = v.split_whitespace().filter_map(|n| n.parse().ok()).collect();
-                let ok = n.len() == 4 && n[2] >= 400.0 && n[3] >= 300.0 && n.iter().all(|v| v.is_finite());
-                ok.then(|| egui::Rect::from_min_size(egui::pos2(n[0], n[1]), egui::vec2(n[2], n[3])))
-            }),
+            git_place: stored("git_window").and_then(|v| window_place(&v)),
             tx,
             rx,
             started: Instant::now(),
@@ -1367,7 +1452,7 @@ impl App {
         if self.sdk.is_none() {
             self.sdk = Sdk::find(&root);
             if let Some(sdk) = self.sdk.clone() {
-                android::watch_devices(sdk, self.tx.clone(), ctx.clone());
+                android::watch_devices(sdk, self.device_watch.clone(), self.tx.clone(), ctx.clone());
             }
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!("{} — {APP_NAME}", self.project_name)));
@@ -1473,9 +1558,15 @@ impl App {
             self.push_log(format!("{} is a link that leads outside the project: not opened", path.display()));
             return;
         }
+        // Asked before reading: a recording can be of gigabytes.
+        let picture = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("png"));
+        if !picture && std::fs::metadata(path).is_ok_and(|m| m.len() > LARGEST_OPEN) {
+            self.push_log(format!("{} is too large to open", path.display()));
+            return;
+        }
         // A PNG has a tab like any file, with the picture where the text would be.
         let mut bitmap = None;
-        if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")) {
+        if picture {
             let small = std::fs::metadata(path).is_ok_and(|m| m.len() <= 30 * 1024 * 1024);
             bitmap = small.then(|| std::fs::read(path).ok()).flatten().and_then(|bytes| preview::png(&bytes));
             if bitmap.is_none() {
@@ -1486,10 +1577,6 @@ impl App {
         let is_picture = bitmap.is_some();
         let text = match std::fs::read(path) {
             Ok(_) if is_picture => String::new(),
-            Ok(bytes) if bytes.len() > 8 * 1024 * 1024 => {
-                self.push_log(format!("{} is too large to open", path.display()));
-                return;
-            }
             Ok(bytes) => match String::from_utf8(bytes) {
                 Ok(t) => t,
                 Err(_) => {
@@ -1588,7 +1675,11 @@ impl App {
     }
 
     fn save_active(&mut self, ctx: &egui::Context) {
-        let Some(buf) = self.tabs.get_mut(self.active) else { return };
+        self.save_tab(self.active, ctx);
+    }
+
+    fn save_tab(&mut self, i: usize, ctx: &egui::Context) {
+        let Some(buf) = self.tabs.get_mut(i) else { return };
         match buf.save() {
             Ok(true) => self.start_index(ctx),
             Ok(false) => {}
@@ -1638,7 +1729,8 @@ impl App {
     fn poll(&mut self, ctx: &egui::Context) {
         while let Ok((id, asked, hits)) = self.complete_jobs.rx.try_recv() {
             self.complete_jobs.busy = false;
-            if let Some(buf) = self.tabs.iter_mut().find(|b| b.id == id) {
+            let window = self.compare_window.as_mut().map(|w| &mut w.buf);
+            if let Some(buf) = self.tabs.iter_mut().chain(window).find(|b| b.id == id) {
                 // Fewer than were asked for is all of them, whichever
                 // letters are typed next.
                 let all = hits.len() < complete::ASKED;
@@ -1651,7 +1743,8 @@ impl App {
         }
         while let Ok((id, range, card)) = self.hover_jobs.rx.try_recv() {
             self.hover_jobs.busy = false;
-            if let Some(buf) = self.tabs.iter_mut().find(|b| b.id == id) {
+            let window = self.compare_window.as_mut().map(|w| &mut w.buf);
+            if let Some(buf) = self.tabs.iter_mut().chain(window).find(|b| b.id == id) {
                 // Shown only if the text is still the one it was made for;
                 // the editor drops it if the pointer has moved on.
                 match card.filter(|c| c.hash == hash_of(&buf.text)) {
@@ -1685,6 +1778,9 @@ impl App {
                     if !still_there {
                         self.serial = self.devices.iter().find(|d| d.state == "device").map(|d| d.serial.clone());
                     }
+                    if self.run_waiting.take().is_some() {
+                        self.devices_checked = true;
+                    }
                 }
                 Msg::LiveResults(seq, hits, capped) => {
                     if seq == self.live.seq {
@@ -1704,6 +1800,10 @@ impl App {
                             let files: Vec<&String> =
                                 set.files.iter().filter(|(status, _)| *status != 'D').map(|(_, rel)| rel).collect();
                             view.file_of = files.iter().position(|rel| **rel == buf.rel).map(|i| (i, files.len()));
+                        }
+                        if self.compare_windowed {
+                            self.show_in_window(view);
+                            continue;
                         }
                         self.compare = Some(view);
                         // In a tab of its own, beside the file's.
@@ -1755,7 +1855,10 @@ impl App {
                     }
                 }
                 Msg::Blame(path, hash, found) => {
-                    if let Some(buf) = self.tabs.iter_mut().find(|b| b.path == path) {
+                    // The file can be in a tab and in the comparison's window:
+                    // the answer is for the one that asked.
+                    let window = self.compare_window.as_mut().map(|w| &mut w.buf);
+                    if let Some(buf) = self.tabs.iter_mut().chain(window).find(|b| b.path == path && b.blame.busy) {
                         let blame = &mut buf.blame;
                         (blame.busy, blame.hash) = (false, (!blame.again).then_some(hash));
                         blame.again = false;
@@ -2163,9 +2266,23 @@ impl App {
         self.last_run_ok = None;
         let installs = self.gradle_args.contains("install");
         if installs && !self.devices.iter().any(|d| d.state == "device") {
-            self.push_log(
-                "No device connected. Start an emulator from the device menu, or plug in a phone.".to_string(),
-            );
+            // The list can be half a minute old: look again before saying so.
+            if self.sdk.is_some() && !std::mem::take(&mut self.devices_checked) {
+                if self.run_waiting.is_none() {
+                    self.run_waiting = Some(Instant::now());
+                    self.device_watch.ask();
+                }
+                self.push_log("Looking for devices…".to_string());
+                return;
+            }
+            let why = if self.sdk.is_some() {
+                "No device connected. Start an emulator from the device menu, or plug in a phone."
+            } else {
+                // Without it there is nothing to install with, nor emulators to start.
+                "Android SDK not found. Install Android Studio, or set sdk.dir in the project's \
+                 local.properties or ANDROID_HOME, then open the project again."
+            };
+            self.push_log(why.to_string());
             self.last_run_ok = Some(false);
             return;
         }
@@ -2518,6 +2635,32 @@ impl App {
         }
     }
 
+    /// Has the device list checked often only while it is shown or needed:
+    /// each check starts `adb`. Install goes on once the list is fresh.
+    fn watch_devices_keenly(&mut self, ctx: &egui::Context) {
+        let booting = self.emulator_started.is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(180));
+        let watched = self.device_menu_open
+            || booting
+            || self.run.is_some()
+            || self.run_waiting.is_some()
+            || (self.show_bottom && self.bottom == BottomTab::Logcat);
+        self.device_watch.set_watched(watched);
+        if let Some(at) = self.run_waiting {
+            // adb that does not answer must not leave Install waiting.
+            let wait = std::time::Duration::from_secs(3);
+            if at.elapsed() >= wait {
+                self.run_waiting = None;
+                self.devices_checked = true;
+            } else {
+                ctx.request_repaint_after(wait - at.elapsed());
+            }
+        }
+        if self.devices_checked && self.run.is_none() {
+            self.start_run(ctx);
+            self.devices_checked = false;
+        }
+    }
+
     /// Finds out the names of processes the log has mentioned by number: one
     /// question at a time, and not more than one a second.
     fn ask_processes(&mut self, ctx: &egui::Context) {
@@ -2624,15 +2767,27 @@ impl App {
         }
     }
 
-    /// Lays out the whitespace of the open file (see `format`), keeping the
-    /// cursor on its line.
-    fn reformat_file(&mut self) {
+    /// Lays out the whitespace of the selected lines, or of the whole file
+    /// without a selection (see `format`), keeping the cursor on its line.
+    fn reformat_code(&mut self) {
         let Some(buf) = self.tabs.get_mut(self.active) else { return };
         let (line, col) = (buf.cursor.1.max(1), buf.cursor.2.max(1));
         let note = if !format::supports(buf.syntax) {
-            "Reformat File lays out Kotlin, Java, Gradle, Swift, Objective-C, Dart and JSON files."
+            "Reformat Code lays out Kotlin, Java, Gradle, Swift, Objective-C, Dart and JSON files."
         } else {
-            match format::reformat(&buf.text, buf.syntax) {
+            let lines = match buf.kept {
+                (from, to) if from < to => Some(edit::lines_of_range(&buf.text, from, to)),
+                _ => None,
+            };
+            let mut selected = None;
+            let laid = match lines {
+                Some(lines) => format::reformat_lines(&buf.text, buf.syntax, lines).map(|(text, last)| {
+                    selected = (lines.0 < lines.1).then_some((lines.0, last));
+                    text
+                }),
+                None => format::reformat(&buf.text, buf.syntax),
+            };
+            match laid {
                 None => "Nothing to reformat.",
                 Some(text) => {
                     let indent = |text: &str| {
@@ -2641,6 +2796,14 @@ impl App {
                     };
                     let (was, _) = indent(&buf.text);
                     buf.text = text;
+                    if let Some(range) = selected.and_then(|lines| edit::range_of_lines(&buf.text, lines)) {
+                        // They stay selected, to be changed again.
+                        buf.select = Some(range);
+                        buf.kept = range;
+                        buf.mark = None;
+                        return;
+                    }
+                    buf.kept = (0, 0);
                     let (now, len) = indent(&buf.text);
                     let col = (col as usize + now).saturating_sub(was).clamp(now + 1, len + 1);
                     buf.jump = Some((line, col as u32));
@@ -3335,6 +3498,128 @@ impl App {
                 self.open_file(&path, Some((line.max(1), 1)));
                 ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Focus);
             }
+        }
+    }
+
+    /// Does what was asked for in the editor of a comparison.
+    fn go(&mut self, nav: Nav) {
+        match nav {
+            Nav::CompareBranch => self.pick_branch(),
+            Nav::ShowCommit(id) => self.show_commit(&id),
+            Nav::Rename(name) => self.ask_rename(name),
+            nav => self.navigate(nav),
+        }
+    }
+
+    /// Puts a comparison in the window of its own, in place of the one there.
+    fn show_in_window(&mut self, mut view: Compare) {
+        let Some(tab) = self.tabs.iter().find(|b| b.path == view.path) else { return };
+        view.windowed = true;
+        self.compare_windowed = true;
+        let mut buf = Buffer::new(&tab.path, tab.rel.clone(), tab.text.clone());
+        // Its own cursor and scrolling, beside the tab's.
+        buf.id = egui::Id::unique(("compare window", &tab.path));
+        buf.preview = false;
+        buf.scroll_to = Some(tab.view.2);
+        buf.base.clone_from(&tab.base);
+        let start = self.compare_window.as_ref().map_or(self.compare_place, |w| w.start);
+        self.compare_window = Some(CompareWindow { view, buf, start, shot: None });
+        self.ctx.send_viewport_cmd_to(compare_window_id(), egui::ViewportCommand::Focus);
+    }
+
+    /// Draws the comparison that has a window of its own. What is typed there
+    /// is typed in the file's tab, and the other way round.
+    fn compare_window_ui(&mut self, ctx: &egui::Context) {
+        let Some(mut win) = self.compare_window.take() else { return };
+        // It goes with its file.
+        let Some(tab) = self.tabs.iter().position(|b| b.path == win.view.path) else { return };
+        if win.buf.text != self.tabs[tab].text {
+            win.buf.text.clone_from(&self.tabs[tab].text);
+        }
+        if win.buf.base != self.tabs[tab].base {
+            win.buf.base.clone_from(&self.tabs[tab].base);
+        }
+        let mut builder = egui::ViewportBuilder::default()
+            .with_title(format!("{} — {}", win.buf.name, win.view.title()))
+            .with_inner_size(win.start.map_or(egui::vec2(1180.0, 780.0), |r| r.size()))
+            .with_min_inner_size([760.0, 420.0]);
+        if let Some(start) = win.start {
+            builder = builder.with_position(start.min);
+        }
+        let (mut size, mut colours) = (self.code_size, self.review_theme.clone());
+        let own = colours.clone();
+        let (mut save, mut nav) = (false, None);
+        let action = theme::within(&own, ctx, || {
+            ctx.show_viewport_immediate(compare_window_id(), builder, |ui, _| {
+                let ctx = ui.ctx().clone();
+                text_keys(&ctx, &mut size);
+                pinch_text(ui, ui.max_rect(), &mut size);
+                let (close, outer, inner) = ui.input(|i| {
+                    let v = i.viewport();
+                    (v.close_requested(), v.outer_rect, v.inner_rect)
+                });
+                if let (Some(outer), Some(inner)) = (outer, inner) {
+                    self.compare_place = Some(egui::Rect::from_min_size(outer.min, inner.size()));
+                }
+                save = ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::S));
+                if close || ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::W)) {
+                    return compare::Action::Close;
+                }
+                ui.painter().rect_filled(ui.max_rect(), 0.0, theme().bg_editor);
+                ui.spacing_mut().scroll.fade.strength = 0.0;
+                ui.add_space(8.0);
+                let size = (size * 2.0).round() / 2.0;
+                let (action, asked) =
+                    compare_sides(ui, &mut win.view, &mut win.buf, size, true, &mut colours, |buf, ctx| {
+                        fill_hover(&mut self.hover_jobs, self.db_path.as_ref(), self.root.as_deref(), buf, ctx);
+                        fill_blame(&self.tx, buf, ctx);
+                        fill_completion(&mut self.complete_jobs, self.db_path.as_ref(), buf, ctx);
+                    });
+                nav = asked;
+                if let Some(path) = win.shot.take() {
+                    ctx.request_screenshot(move |image| {
+                        let (w, h) = (image.width() as u32, image.height() as u32);
+                        let _ = image::save_buffer(&path, image.as_raw(), w, h, image::ColorType::Rgba8);
+                    });
+                }
+                action
+            })
+        });
+        if size != self.code_size || colours != self.review_theme {
+            (self.code_size, self.review_theme) = (size, colours);
+            ctx.request_repaint();
+        }
+        if let compare::Action::Edited(text) = &action {
+            win.buf.text.clone_from(text);
+        }
+        if win.buf.text != self.tabs[tab].text {
+            self.tabs[tab].text.clone_from(&win.buf.text);
+            ctx.request_repaint();
+        }
+        if save {
+            self.save_tab(tab, ctx);
+        }
+        match action {
+            compare::Action::Close => {}
+            compare::Action::Move => {
+                win.view.windowed = false;
+                self.compare_windowed = false;
+                self.compare = Some(win.view);
+                (self.active, self.comparing) = (tab, true);
+                ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Focus);
+            }
+            compare::Action::File(forward) => {
+                self.compare_window = Some(win);
+                self.active = tab;
+                self.step_change(forward);
+            }
+            compare::Action::None | compare::Action::Edited(_) => self.compare_window = Some(win),
+        }
+        if let Some(nav) = nav {
+            // The answer shows in the main window.
+            self.active = tab;
+            self.go(nav);
+            ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Focus);
         }
     }
 
@@ -4463,7 +4748,7 @@ impl App {
             "back" => self.go_back(),
             "forward" => self.go_forward(),
             "comment" => self.edit_line(LineOp::Comment),
-            "reformat" => self.reformat_file(),
+            "reformat" => self.reformat_code(),
             "index" if !self.indexing && self.root.is_some() => self.start_index(ctx),
             "build" => {
                 let tasks = android::gradle_args_of(&self.gradle_args)
@@ -4605,7 +4890,7 @@ impl App {
         }
         // ⌘⌥L as in Android Studio, and ⌘⇧L; before ⌘L, which they also match.
         if hit(cmd_alt, Key::L) || hit(cmd_shift, Key::L) {
-            self.reformat_file();
+            self.reformat_code();
         }
         if hit(cmd, Key::L) && !self.tabs.is_empty() {
             self.open_palette(PaletteMode::Line);
@@ -5008,7 +5293,7 @@ impl App {
             .width(60.0)
             .wrap_mode(egui::TextWrapMode::Extend)
             .selected_text(selected);
-        menu.icon(|ui, rect, _, _| chevron(ui.painter(), rect.center())).show_ui(ui, |ui| {
+        let shown = menu.icon(|ui, rect, _, _| chevron(ui.painter(), rect.center())).show_ui(ui, |ui| {
             if self.sdk.is_none() {
                 ui.label("Android SDK not found");
                 return;
@@ -5039,9 +5324,18 @@ impl App {
                 ui.label(RichText::new(why).color(theme().dim));
             }
         });
+        let open = shown.inner.is_some();
+        if open && !self.device_menu_open {
+            // What is plugged in now, not up to half a minute ago.
+            self.device_watch.ask();
+        }
+        self.device_menu_open = open;
         if let (Some(avd), Some(sdk)) = (start, &self.sdk) {
             let line = match sdk.start_avd(&avd) {
-                Ok(()) => format!("Starting emulator {avd}… it appears in the device menu once it has booted."),
+                Ok(()) => {
+                    self.emulator_started = Some(Instant::now());
+                    format!("Starting emulator {avd}… it appears in the device menu once it has booted.")
+                }
                 Err(e) => format!("could not start emulator {avd}: {e}"),
             };
             self.push_log(line);
@@ -5519,7 +5813,7 @@ impl App {
                 && self.files_search.is_none()
                 && self.branch_picker.is_none();
             let active = self.active;
-            let (mut nav, mut close, mut step) = (None, false, None);
+            let (mut nav, mut close, mut step, mut to_window) = (None, false, None, false);
             // In the colours for reviews, the file being edited included.
             let (ctx, mut colours) = (ui.ctx().clone(), self.review_theme.clone());
             let own = colours.clone();
@@ -5538,33 +5832,16 @@ impl App {
                         ui.painter().rect_filled(ground, round, theme().bg_editor);
                     }
                     if let Some(buf) = self.tabs.get_mut(active) {
-                        view.sync(&buf.text);
-                        let mut action = view.header(ui, keys, &mut colours);
-                        let right = view.layout(ui, size);
-                        buf.bands = view.bands();
-                        let row_h = if buf.view.1 > 0.0 { buf.view.1 } else { size * highlight::line_height() };
-                        if let Some(line) = view.take_reveal() {
-                            buf.scroll_to = Some((line as f32 * row_h - right.height() / 3.0).max(0.0));
-                        }
-                        // The local file is the editor itself, so it can be worked on.
-                        ui.scope_builder(egui::UiBuilder::new().max_rect(right), |ui| {
-                            ui.set_clip_rect(right.intersect(ui.clip_rect()));
-                            nav = show_buffer(ui, buf, size);
+                        let action;
+                        (action, nav) = compare_sides(ui, &mut view, buf, size, keys, &mut colours, |buf, ctx| {
+                            fill_hover(&mut self.hover_jobs, self.db_path.as_ref(), self.root.as_deref(), buf, ctx);
+                            fill_blame(&self.tx, buf, ctx);
+                            fill_completion(&mut self.complete_jobs, self.db_path.as_ref(), buf, ctx);
                         });
-                        fill_hover(&mut self.hover_jobs, self.db_path.as_ref(), self.root.as_deref(), buf, ui.ctx());
-                        fill_blame(&self.tx, buf, ui.ctx());
-                        fill_completion(&mut self.complete_jobs, self.db_path.as_ref(), buf, ui.ctx());
-                        let (top, row_h, down) = buf.view;
-                        if let compare::Action::Edited(text) = view.show_left(ui, size, top, row_h, &buf.text) {
-                            action = compare::Action::Edited(text);
-                        }
-                        if view.wheel != 0.0 {
-                            buf.scroll_to = Some((down - view.wheel).max(0.0));
-                            ui.ctx().request_repaint();
-                        }
                         match action {
                             compare::Action::None => {}
                             compare::Action::Close => close = true,
+                            compare::Action::Move => (close, to_window) = (true, true),
                             compare::Action::File(forward) => step = Some(forward),
                             // Unsaved, like any edit: the tab shows it and ⌘S keeps it.
                             compare::Action::Edited(text) => buf.text = text,
@@ -5576,19 +5853,17 @@ impl App {
                 self.review_theme = colours;
                 ctx.request_repaint();
             }
-            if !close {
+            if to_window {
+                self.show_in_window(view);
+            } else if !close {
                 self.compare = Some(view);
             }
             self.comparing = !close;
             if let Some(forward) = step {
                 self.step_change(forward);
             }
-            match nav {
-                Some(Nav::CompareBranch) => self.pick_branch(),
-                Some(Nav::ShowCommit(id)) => self.show_commit(&id),
-                Some(Nav::Rename(name)) => self.ask_rename(name),
-                Some(nav) => self.navigate(nav),
-                None => {}
+            if let Some(nav) = nav {
+                self.go(nav);
             }
             return;
         }
@@ -6168,6 +6443,15 @@ impl App {
                         self.compare_with(&buf.path.clone(), branch);
                     }
                 }
+                // `comparewindow:PATH` moves it to its window and pictures that.
+                Some(("comparewindow", path)) => {
+                    if let Some(view) = self.compare.take() {
+                        self.comparing = false;
+                        self.show_in_window(view);
+                    } else if let Some(win) = &mut self.compare_window {
+                        win.shot = Some(PathBuf::from(path));
+                    }
+                }
                 Some(("changes", branch)) => self.list_changes(branch),
                 Some(("change", i)) => {
                     if let Some(set) = &mut self.changes {
@@ -6433,6 +6717,7 @@ impl eframe::App for App {
         }
         testrun::ENABLED.store(self.tests_enabled, std::sync::atomic::Ordering::Relaxed);
         self.poll(&ctx);
+        self.watch_devices_keenly(&ctx);
         // Changes made by other programs, once they have settled for a moment.
         if let Some(at) = self.fs_changed_at {
             let wait = std::time::Duration::from_millis(400).saturating_sub(at.elapsed());
@@ -6552,6 +6837,7 @@ impl eframe::App for App {
         self.branch_picker_ui(&ctx);
         self.rename_ui(&ctx);
         self.git_ui(&ctx);
+        self.compare_window_ui(&ctx);
         self.demo_hooks(&ctx);
     }
 
@@ -6581,8 +6867,11 @@ impl eframe::App for App {
         storage.set_string("review_theme", self.review_theme.clone());
         let set: Vec<String> = self.library_set.iter().map(|(f, v)| format!("{f}\t{v}")).collect();
         storage.set_string("library_versions", set.join("\n"));
-        if let Some(r) = self.git_place {
-            storage.set_string("git_window", format!("{} {} {} {}", r.min.x, r.min.y, r.width(), r.height()));
+        storage.set_string("compare_windowed", self.compare_windowed.to_string());
+        for (key, place) in [("git_window", self.git_place), ("compare_window", self.compare_place)] {
+            if let Some(r) = place {
+                storage.set_string(key, format!("{} {} {} {}", r.min.x, r.min.y, r.width(), r.height()));
+            }
         }
         // Edits are kept on quit, as in IntelliJ.
         for buf in &mut self.tabs {
@@ -6793,6 +7082,28 @@ fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, size: f32) -> Option<Nav> {
             *jump = Some(line_col(text, a + insert.chars().count()));
             *recenter = false;
             *mark = None;
+        }
+    }
+    // Tab and ⇧Tab go by the file's own step.
+    if ui.memory(|m| m.has_focus(id)) {
+        let (back, tab) = ui.input_mut(|i| {
+            let back = i.consume_key(Modifiers::SHIFT, Key::Tab);
+            (back, back || i.consume_key(Modifiers::NONE, Key::Tab))
+        });
+        let range = egui::TextEdit::load_state(ui.ctx(), id).and_then(|s| s.cursor.char_range());
+        if let Some(range) = range.filter(|_| tab) {
+            let (p, q) = (usize::from(range.primary.index), usize::from(range.secondary.index));
+            let step = format::indent_step(text, syntax);
+            if let Some((new, (from, to))) = edit::tab(text, (p.min(q), p.max(q)), back, &step) {
+                *text = new;
+                if from < to {
+                    *select = Some((from, to));
+                } else {
+                    *jump = Some(line_col(text, from));
+                }
+                *recenter = false;
+                *mark = None;
+            }
         }
     }
     type_pairs(ui, id, text, jump, recenter);
@@ -7083,7 +7394,8 @@ fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, size: f32) -> Option<Nav> {
                     let open = complete.list.is_some();
                     if ask_now || (edited && (typed_now || (erased && open))) {
                         // Right after a dot, a type known lists its members.
-                        let dot = text[..edit::byte_of_char(text, at)].ends_with('.');
+                        let end = edit::byte_of_char(text, at);
+                        let dot = text[..end].ends_with('.');
                         let least = if dot {
                             0
                         } else if ask_now || open {
@@ -7091,7 +7403,11 @@ fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, size: f32) -> Option<Nav> {
                         } else {
                             complete::SHORTEST
                         };
-                        suggest(complete, text, syntax, at, least, false);
+                        if !ask_now && complete::is_whole_keyword(text, syntax, end) {
+                            (complete.list, complete.ask) = (None, None);
+                        } else {
+                            suggest(complete, text, syntax, at, least, false);
+                        }
                     } else if complete.list.as_ref().is_some_and(|l| l.at != at || l.hash != hash_of(text)) {
                         complete.list = None;
                     }
@@ -7478,7 +7794,7 @@ fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, size: f32) -> Option<Nav> {
 /// What Enter does with bytes `s..e` selected: the text that goes before
 /// the cursor, the text that goes after it, and where the replaced range ends.
 fn enter_edit(text: &str, syntax: Syntax, s: usize, e: usize) -> (String, String, usize) {
-    let insert = edit::newline_indent(text, s);
+    let insert = edit::newline_indent(text, s, &format::indent_step(text, syntax));
     // Between a bracket pair, the closing one moves to its own line.
     let closing = edit::newline_closing(text, s, e).unwrap_or_default();
     // Before a closing bracket that ends the line, the bracket goes

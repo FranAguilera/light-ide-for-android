@@ -128,8 +128,8 @@ pub fn delete_lines(text: &mut String, lines: (u32, u32)) -> bool {
 }
 
 /// What Enter types at byte `at`: a line break, then the indentation of the
-/// line being left, one step deeper after an opening bracket.
-pub fn newline_indent(text: &str, at: usize) -> String {
+/// line being left, deeper by `step` after an opening bracket.
+pub fn newline_indent(text: &str, at: usize, step: &str) -> String {
     let start = text[..at].rfind('\n').map_or(0, |p| p + 1);
     let mut before = &text[start..at];
     if before.is_empty() {
@@ -138,8 +138,62 @@ pub fn newline_indent(text: &str, at: usize) -> String {
     }
     let indent: String = before.chars().take_while(|c| *c == ' ' || *c == '\t').collect();
     let opens = matches!(before.trim_end().as_bytes().last(), Some(b'{' | b'(' | b'['));
-    let step = if indent.starts_with('\t') { "\t" } else { "    " };
+    // A line that is not indented as the rest of the file goes its own way.
+    let step = match indent.chars().next() {
+        Some('\t') => "\t",
+        Some(_) if step == "\t" => "    ",
+        _ => step,
+    };
     format!("\n{indent}{}", if opens { step } else { "" })
+}
+
+/// What Tab does with chars `from..to` selected, or ⇧Tab when `back`: the
+/// new text, and the chars selected in it. Over several lines it moves the
+/// lines by `step`, and ⇧Tab moves the line the cursor is on; otherwise it
+/// goes to the next stop. None when nothing changes.
+pub fn tab(text: &str, (from, to): (usize, usize), back: bool, step: &str) -> Option<(String, (usize, usize))> {
+    let (s, e) = (byte_of_char(text, from), byte_of_char(text, to));
+    let many = text[s..e].contains('\n');
+    if !back && !many {
+        let start = text[..s].rfind('\n').map_or(0, |p| p + 1);
+        let blanks = match step {
+            "\t" => step.to_string(),
+            _ => " ".repeat(step.len() - text[start..s].chars().count() % step.len()),
+        };
+        let at = from + blanks.len();
+        return Some((format!("{}{blanks}{}", &text[..s], &text[e..]), (at, at)));
+    }
+    let lines = lines_of_range(text, from, to);
+    let (start, end) = block_bounds(text, lines)?;
+    let moved: String = text[start..end]
+        .split_inclusive('\n')
+        .map(|line| {
+            if !back {
+                return if line.trim().is_empty() { line.to_string() } else { format!("{step}{line}") };
+            }
+            let spaces = line.len() - line.trim_start_matches(' ').len();
+            // Back to a stop, when it is between two.
+            let size = if step == "\t" { 4 } else { step.len() };
+            let by = match spaces {
+                0 => usize::from(line.starts_with('\t')),
+                n if n % size == 0 => size,
+                n => n % size,
+            };
+            line[by..].to_string()
+        })
+        .collect();
+    if moved == text[start..end] {
+        return None;
+    }
+    let shorter = (end - start) - moved.len().min(end - start);
+    let new = format!("{}{moved}{}", &text[..start], &text[end..]);
+    let selected = if many {
+        range_of_lines(&new, lines)?
+    } else {
+        let first = char_of_byte(text, start);
+        (from.saturating_sub(shorter).max(first), to.saturating_sub(shorter).max(first))
+    };
+    Some((new, selected))
 }
 
 /// The closing bracket that follows byte `at` on its line, with only
@@ -467,7 +521,8 @@ pub struct TextHit {
 
 const BINARY: &[&str] = &[
     "png", "jpg", "jpeg", "webp", "gif", "ico", "pdf", "jar", "aar", "apk", "aab", "so", "dex", "ttf", "otf", "woff",
-    "woff2", "zip", "gz", "keystore", "jks", "mp3", "mp4", "wav", "ogg", "bin", "class", "db", "sqlite", "lottie",
+    "woff2", "zip", "gz", "7z", "rar", "tar", "tgz", "bz2", "xz", "zst", "keystore", "jks", "mp3", "mp4", "wav", "ogg",
+    "bin", "class", "db", "sqlite", "lottie",
 ];
 
 /// Searches every text file for `query`, reporting each matching line once.

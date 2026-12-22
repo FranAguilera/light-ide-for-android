@@ -1,4 +1,4 @@
-//! Reformat File (⌘⌥L, as in Android Studio, and ⌘⇧L): lays out the
+//! Reformat Code (⌘⌥L, as in Android Studio, and ⌘⇧L): lays out the
 //! whitespace of a Kotlin, Java, Gradle, Swift, Objective-C, Dart or JSON
 //! file. Rust is left to rustfmt, which every Rust project runs. There is no parser behind it, and it changes no code:
 //!
@@ -13,6 +13,10 @@
 //! Strings, multi-line ones included, are left as they are; so is the text
 //! of a block comment, but for its `*` margin. Spaces inside a line are not
 //! touched.
+//!
+//! The indent step, tabs and line endings are the ones the file already uses.
+//! With lines selected only those change, laid out from the code around them
+//! as it stands.
 
 use crate::highlight::Syntax;
 
@@ -48,7 +52,7 @@ struct Scan {
     /// The lexical places it is in, innermost last: a string inside a
     /// template inside a string is three.
     states: Vec<State>,
-    /// The open brackets, with the indent (in steps) of the line that
+    /// The open brackets, with the indent (in columns) of the line that
     /// opened each. A `${` template is a `$`.
     open: Vec<(char, usize)>,
 }
@@ -76,7 +80,7 @@ impl Scan {
         (self.syntax == Syntax::Swift && hashes > 0 && !after_word).then_some(hashes)
     }
 
-    /// Reads `line`, which is indented `indent` steps. A bracket it opens
+    /// Reads `line`, which is indented `indent` columns. A bracket it opens
     /// after closing one opened on an earlier line counts from that line:
     /// the body of `fun f(\n    a: Int,\n) {` from `fun`.
     fn line(&mut self, line: &str, indent: usize) {
@@ -333,15 +337,122 @@ fn step(text: &str, syntax: Syntax) -> usize {
     }
 }
 
+/// How a file is indented.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Indent {
+    /// The columns of a step.
+    unit: usize,
+    /// Written with tabs, each a step.
+    tabs: bool,
+}
+
+impl Indent {
+    /// The columns of the blanks `line` starts with.
+    fn width(self, line: &str) -> usize {
+        let blanks = line.chars().take_while(|c| matches!(c, ' ' | '\t'));
+        blanks.map(|c| if c == '\t' { self.unit } else { 1 }).sum()
+    }
+
+    fn of(self, columns: usize) -> String {
+        if self.tabs {
+            "\t".repeat(columns / self.unit) + &" ".repeat(columns % self.unit)
+        } else {
+            " ".repeat(columns)
+        }
+    }
+}
+
+/// How the lines of `text` outside `selected` are indented: by what they most
+/// often go in, or the usual step for `syntax` when that does not say.
+fn indent_in_use(text: &str, syntax: Syntax, selected: Option<(usize, usize)>) -> Indent {
+    let usual = step(text, syntax);
+    let mut votes = [0usize; 5];
+    let (mut tabbed, mut spaced, mut last) = (0, 0, 0);
+    for (i, line) in text.lines().enumerate() {
+        let trimmed = line.trim_start_matches([' ', '\t']);
+        let inside = selected.is_some_and(|(first, last)| (first..=last).contains(&i));
+        if inside || trimmed.trim().is_empty() || trimmed.starts_with('*') {
+            continue;
+        }
+        if line.starts_with('\t') {
+            tabbed += 1;
+            continue;
+        }
+        let indent = line.len() - trimmed.len();
+        spaced += usize::from(indent > 0);
+        if let Some(votes) = indent.checked_sub(last).filter(|by| *by > 1).and_then(|by| votes.get_mut(by)) {
+            *votes += 1;
+        }
+        last = indent;
+    }
+    if tabbed > spaced {
+        return Indent { unit: usual, tabs: true };
+    }
+    // A line or two is no habit.
+    let unit = [2, 4].into_iter().find(|&n| votes[n] >= 2 && votes[n] > votes[usual]).unwrap_or(usual);
+    Indent { unit, tabs: false }
+}
+
+/// What one step of indentation is in `text`: a tab, or some spaces.
+pub fn indent_step(text: &str, syntax: Syntax) -> String {
+    let indent = indent_in_use(text, syntax, None);
+    indent.of(indent.unit)
+}
+
+/// The line ending `text` uses, going by its first.
+fn ending(text: &str) -> &'static str {
+    if text.split_inclusive('\n').next().is_some_and(|line| line.ends_with("\r\n")) {
+        "\r\n"
+    } else {
+        "\n"
+    }
+}
+
 /// `text` reformatted; None when nothing changes or `syntax` is not one
 /// this can lay out.
 pub fn reformat(text: &str, syntax: Syntax) -> Option<String> {
     if !supports(syntax) {
         return None;
     }
-    let unit = step(text, syntax);
+    let mut tidy = tidy(lay_out(text, syntax, indent_in_use(text, syntax, None), None));
+    while tidy.last().is_some_and(String::is_empty) {
+        tidy.pop();
+    }
+    let mut result = tidy.join(ending(text));
+    if !result.is_empty() {
+        result.push_str(ending(text));
+    }
+    (result != text).then_some(result)
+}
+
+/// `text` with only the lines `from` to `to` (from 1) reformatted, and the
+/// last line they take up now. The other lines are left byte for byte.
+pub fn reformat_lines(text: &str, syntax: Syntax, (from, to): (u32, u32)) -> Option<(String, u32)> {
+    if !supports(syntax) {
+        return None;
+    }
+    let whole: Vec<&str> = text.split_inclusive('\n').collect();
+    let first = (from as usize).checked_sub(1)?;
+    let last = (to as usize).min(whole.len()).checked_sub(1).filter(|last| *last >= first)?;
+    let selected = (first, last);
+    let laid = lay_out(text, syntax, indent_in_use(text, syntax, Some(selected)), Some(selected));
+    let lines = tidy(laid.into_iter().skip(first).take(last + 1 - first).collect());
+    let ending = ending(text);
+    let mut result = whole[..first].concat();
+    result.push_str(&lines.join(ending));
+    if whole[last].ends_with('\n') && !lines.is_empty() {
+        result.push_str(ending);
+    }
+    result.push_str(&whole[last + 1..].concat());
+    (result != text).then_some((result, (first + lines.len().max(1)) as u32))
+}
+
+/// Each line of `text` laid out as `indent` says, and whether it
+/// is kept as it is (inside a string or a comment). With `only`, the lines
+/// outside it (from 0, both ends in) stay, and the others go by where those are.
+fn lay_out(text: &str, syntax: Syntax, indent: Indent, only: Option<(usize, usize)>) -> Vec<(String, bool)> {
+    let unit = indent.unit;
     let mut scan = Scan { syntax, states: Vec::new(), open: Vec::new() };
-    // Each line, and whether it is kept as it is (inside a string).
     let mut out: Vec<(String, bool)> = Vec::new();
     // How the last line of code ended, and how many brackets were open
     // before it.
@@ -372,16 +483,17 @@ pub fn reformat(text: &str, syntax: Syntax) -> Option<String> {
     };
     for (i, &line) in lines.iter().enumerate() {
         let state = scan.state();
+        let stays = only.is_some_and(|(first, last)| i < first || i > last);
         if matches!(state, State::Str { .. } | State::Raw(_)) {
             out.push((line.to_string(), true));
             scan.line(line, 0);
             continue;
         }
         let trimmed = line.trim_start_matches([' ', '\t']);
-        let base = scan.open.last().map_or(0, |(o, indent)| indent + steps_in(*o, syntax));
+        let base = scan.open.last().map_or(0, |(o, indent)| indent + steps_in(*o, syntax) * unit);
         if let State::Comment(_) = state {
             let shown = if trimmed.starts_with('*') {
-                format!("{}{}", " ".repeat(base * unit + 1), trimmed.trim_end())
+                format!("{} {}", indent.of(base), trimmed.trim_end())
             } else {
                 line.trim_end().to_string()
             };
@@ -403,7 +515,7 @@ pub fn reformat(text: &str, syntax: Syntax) -> Option<String> {
             cases.pop();
         }
         if !closing && !label && cases.last() == Some(&before) {
-            level += 1;
+            level += unit;
         }
         let body = heads_a_body(&last_code) && !opened_on_last && !trimmed.starts_with('{');
         if started.len() <= before {
@@ -414,21 +526,26 @@ pub fn reformat(text: &str, syntax: Syntax) -> Option<String> {
         let mut anchor = None;
         if !closing {
             if chains(trimmed, syntax) {
-                level = chain[before].unwrap_or(started[before].max(level) + steps_on(syntax));
+                level = chain[before].unwrap_or(started[before].max(level) + steps_on(syntax) * unit);
                 chain[before] = Some(level);
             } else if goes_on(&last_code, syntax) && !opened_on_last {
-                level = started[before].max(level) + steps_on(syntax);
+                let from = started[before].max(level);
+                level = from + steps_on(syntax) * unit;
                 if last_code.trim_end().ends_with(':') {
-                    anchor = Some(level - steps_on(syntax));
+                    anchor = Some(from);
                 }
                 chain[before] = None;
             } else {
                 if is_accessor(trimmed, syntax) || before_accessor(i) || body {
-                    level += 1;
+                    level += unit;
                 } else {
                     chain[before] = None;
                 }
             }
+        }
+        if stays {
+            level = indent.width(line);
+            chain[before] = chain[before].map(|_| level);
         }
         if !closing && !chains(trimmed, syntax) {
             started[before] = level;
@@ -439,14 +556,18 @@ pub fn reformat(text: &str, syntax: Syntax) -> Option<String> {
         scan.line(trimmed, anchor.unwrap_or(level));
         let in_string = matches!(scan.state(), State::Str { .. });
         let rest = if in_string { trimmed } else { trimmed.trim_end() };
-        out.push((format!("{}{rest}", " ".repeat(level * unit)), false));
+        out.push((format!("{}{rest}", indent.of(level)), false));
         if scan.state() == State::Code {
             last_code = code_of(trimmed).to_string();
         }
         open_before_last = before;
     }
-    // Blank lines: none before a closing brace, at most two in a row, none
-    // at the end.
+    out
+}
+
+/// The lines with their blank ones thinned out: none before a closing brace
+/// and at most two in a row.
+fn tidy(out: Vec<(String, bool)>) -> Vec<String> {
     let mut tidy: Vec<String> = Vec::with_capacity(out.len());
     let mut blank_run = 0;
     for (line, kept) in out {
@@ -470,14 +591,7 @@ pub fn reformat(text: &str, syntax: Syntax) -> Option<String> {
         blank_run = 0;
         tidy.push(line);
     }
-    while tidy.last().is_some_and(String::is_empty) {
-        tidy.pop();
-    }
-    let mut result = tidy.join("\n");
-    if !result.is_empty() {
-        result.push('\n');
-    }
-    (result != text).then_some(result)
+    tidy
 }
 
 #[cfg(test)]

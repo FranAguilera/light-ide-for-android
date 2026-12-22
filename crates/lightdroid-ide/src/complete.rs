@@ -138,6 +138,38 @@ pub fn typed(text: &str, syntax: Syntax, at: usize) -> Option<Typed> {
     Some(Typed { range: start..at, after_dot: lead.ends_with('.') || lead.ends_with("::") })
 }
 
+/// Keywords that also start or make up ordinary names (`getUser`, `data`).
+const ALSO_NAMES: &[&str] = &[
+    "actual",
+    "annotation",
+    "by",
+    "companion",
+    "data",
+    "enum",
+    "expect",
+    "external",
+    "file",
+    "get",
+    "infix",
+    "inner",
+    "it",
+    "open",
+    "operator",
+    "out",
+    "set",
+    "value",
+];
+
+/// Whether the word that ends at byte `at` is a keyword typed in full, as in
+/// `var`: it is what was meant, so nothing longer is offered unasked, where
+/// Enter would take it. One more letter brings the names back.
+pub fn is_whole_keyword(text: &str, syntax: Syntax, at: usize) -> bool {
+    let before = &text[..at];
+    let lead = before.trim_end_matches(is_word);
+    let word = &before[lead.len()..];
+    !lead.ends_with(['.', ':']) && !ALSO_NAMES.contains(&word) && highlight::is_keyword(word, syntax)
+}
+
 /// The names to offer for what is typed, best first: those of the file, the
 /// keywords, the project's declarations the index found (`hits`), then
 /// the built-in names of libraries.

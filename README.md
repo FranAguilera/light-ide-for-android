@@ -36,7 +36,7 @@ change, and the sync and indexing get in the way. This is for that.
 - Completion with imports, including the Kotlin standard library,
   coroutines, Compose and other AndroidX libraries, and the Android SDK, at
   the versions your build files use (experimental).
-- Reformat File (⌘⌥L).
+- Reformat Code (⌘⌥L), for the selected lines or the whole file.
 - Install and start the app on a device or emulator, run tests, read Logcat.
 - Local git: compare with a branch, commit, browse history, revert, squash. It
   never fetches or pushes.
@@ -96,7 +96,7 @@ The keys follow Android Studio's macOS keymap. The ones you'll use most:
 | ⌥F7 | Find usages |
 | ⇧F6 | Rename |
 | ⌘⇧F | Find in files |
-| ⌘⌥L | Reformat file |
+| ⌘⌥L | Reformat the selection or the file |
 | Control+R | Install and run |
 
 All of them are in [Using the editor](docs/usage.md).

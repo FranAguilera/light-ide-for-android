@@ -714,3 +714,17 @@ fn an_extension_of_a_scope_is_offered_without_a_dot_after_plain_names() {
         ["launch (fun kotlinx.coroutines, on CoroutineScope · coroutines 1.11.0)"]
     );
 }
+
+#[test]
+fn a_keyword_typed_in_full_is_left_alone() {
+    let whole = |text: &str| is_whole_keyword(text, Syntax::Kotlin, text.len());
+    for text in ["var", "    val", "if (a in", "return", "x\nfun", "{ is"] {
+        assert!(whole(text), "{text}");
+    }
+    // Not finished, longer, a name as well, or a member.
+    for text in ["", "va", "vara", "myvar", "get", "data", "a.is", "a?.in", "é", "var "] {
+        assert!(!whole(text), "{text}");
+    }
+    assert!(is_whole_keyword("var", Syntax::Dart, 3));
+    assert!(is_whole_keyword("let", Syntax::Swift, 3));
+}

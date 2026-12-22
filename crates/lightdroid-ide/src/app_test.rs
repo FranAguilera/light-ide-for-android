@@ -1638,3 +1638,12 @@ fn a_class_stands_for_its_file_in_a_search() {
     assert_eq!(titles(vec![item("LoopRepo", Some((3, 5)), Function)]), ["LoopRepo.kt", "LoopRepo"]);
     assert_eq!(titles(vec![item("LoopRepoImpl", Some((3, 7)), Class)]), ["LoopRepo.kt", "LoopRepoImpl"]);
 }
+
+#[test]
+fn a_window_opens_where_it_was() {
+    let place = window_place("10 20.5 800 600").unwrap();
+    assert_eq!((place.min, place.size()), (egui::pos2(10.0, 20.5), egui::vec2(800.0, 600.0)));
+    for bad in ["", "1 2 3", "0 0 10 10", "NaN 0 800 600", "a b c d"] {
+        assert_eq!(window_place(bad), None, "{bad}");
+    }
+}

@@ -132,7 +132,7 @@ fn blank_lines_and_line_ends_are_tidied() {
     let text = "class A {   \n\n\n\n\nval a = 1\t\n\n\n}\n\n\n";
     assert_eq!(kt(text), "class A {\n\n\n    val a = 1\n}\n");
     assert_eq!(kt("val a = 1"), "val a = 1\n", "one line break at the end");
-    assert_eq!(kt("val a = 1\r\nval b = 2\r\n"), "val a = 1\nval b = 2\n");
+    assert_eq!(kt("val a = 1  \r\nval b = 2\r\n"), "val a = 1\r\nval b = 2\r\n");
 }
 
 #[test]
@@ -207,4 +207,125 @@ fn raw_strings_are_left_as_they_are() {
         reformat("func f() {\nlet a = x#\"(\"\nlet b = 1\n}\n", Syntax::Swift).unwrap(),
         "func f() {\n    let a = x#\"(\"\n    let b = 1\n}\n"
     );
+}
+
+#[test]
+fn only_the_selected_lines_are_reformatted() {
+    // Two-space code, with lines typed at the wrong indent, and an untidy
+    // line outside the selection.
+    let text = "class A<P> {
+  protected constructor(presenter: P) : this() {
+        repeat(100){
+
+        }
+    this.actualPresenter = presenter
+  }
+
+  val messy  =  1
+      val odd = 2
+}
+";
+    let (got, last) = reformat_lines(text, Syntax::Kotlin, (3, 5)).unwrap();
+    assert_eq!(got, text.replace("        repeat(100){\n\n        }\n", "    repeat(100){\n    }\n"));
+    assert_eq!(last, 4);
+    assert_eq!(reformat_lines(&got, Syntax::Kotlin, (3, 4)), None, "nothing left to do");
+
+    // From the line that holds it, wherever that is.
+    let shifted = "      fun f() {\nval x = 1\n      }\n";
+    let (got, _) = reformat_lines(shifted, Syntax::Kotlin, (2, 2)).unwrap();
+    assert_eq!(got, "      fun f() {\n          val x = 1\n      }\n");
+
+    // Line endings, and a last line without one, stay.
+    let (got, _) = reformat_lines("fun f() {\r\nx()\r\n}\r\n", Syntax::Kotlin, (2, 2)).unwrap();
+    assert_eq!(got, "fun f() {\r\n    x()\r\n}\r\n");
+    let (got, _) = reformat_lines("fun f() {\n  x()\n  }", Syntax::Kotlin, (3, 3)).unwrap();
+    assert_eq!(got, "fun f() {\n  x()\n}");
+    // Past the end, or upside down.
+    assert_eq!(reformat_lines("a", Syntax::Kotlin, (5, 9)), None);
+    assert_eq!(reformat_lines("", Syntax::Kotlin, (1, 1)), None);
+    assert_eq!(reformat_lines("a\n b\n", Syntax::Kotlin, (0, 1)), None);
+}
+
+#[test]
+fn fuzz_reformatting_a_selection_leaves_the_rest() {
+    let mut rng = Rng::new(0x5e1ec7);
+    let tokens = [
+        "{",
+        "}",
+        "(",
+        ")",
+        "\n",
+        "\n",
+        "\n",
+        "  ",
+        "    ",
+        "\t",
+        "\r\n",
+        "\"",
+        "\"\"\"",
+        "${",
+        "/*",
+        "*/",
+        "// c",
+        "foo",
+        ".bar()",
+        "=",
+        "->",
+        ":",
+        "é",
+        "get() = 1",
+        "case 1:",
+        "@A",
+    ];
+    for _ in 0..4000 {
+        let text: String = (0..rng.below(40)).map(|_| tokens[rng.below(tokens.len())]).collect();
+        let count = text.split_inclusive('\n').count();
+        let from = 1 + rng.below(count + 1);
+        let to = from + rng.below(4);
+        for syntax in [Syntax::Kotlin, Syntax::Java, Syntax::Swift, Syntax::Json] {
+            let Some((got, last)) = reformat_lines(&text, syntax, (from as u32, to as u32)) else { continue };
+            let old: Vec<&str> = text.split_inclusive('\n').collect();
+            let before = old[..from - 1].concat();
+            let after = old[to.min(old.len())..].concat();
+            assert!(got.starts_with(&before) && got.ends_with(&after), "{text:?} {from}-{to}\n{got:?}");
+            assert!(last as usize >= from && last as usize <= to, "{text:?} {from}-{to} {last}");
+            let solid = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+            assert_eq!(solid(&got), solid(&text), "no code changes");
+        }
+    }
+}
+
+#[test]
+fn a_file_keeps_the_indentation_it_uses() {
+    // Two spaces, as ktfmt writes: only the line out of place moves.
+    let two = "class A {
+  val a
+    get() = 1
+
+  fun f() {
+    if (a) {
+          b()
+    }
+  }
+}
+";
+    assert_eq!(kt(two), two.replace("          b()", "      b()"));
+    let tidy = kt(two);
+    assert_eq!(reformat(&tidy, Syntax::Kotlin), None);
+    // Tabs stay tabs, and Windows line endings stay.
+    let tabs = "class A {\n\tfun f() {\n\tb()\n\t}\n}\n";
+    assert_eq!(kt(tabs), tabs.replace("\tb()", "\t\tb()"));
+    assert_eq!(kt("fun f() {\r\nb()\r\n}\r\n"), "fun f() {\r\n    b()\r\n}\r\n");
+    // Nothing to go by: four.
+    assert_eq!(kt("fun f() {\nb()\n}\n"), "fun f() {\n    b()\n}\n");
+}
+
+#[test]
+fn the_step_is_the_one_in_use() {
+    let step = |text| indent_step(text, Syntax::Kotlin);
+    assert_eq!(step("class A {\n  fun f() {\n    a()\n  }\n}\n"), "  ");
+    assert_eq!(step("class A {\n    fun f() {\n        a()\n    }\n}\n"), "    ");
+    assert_eq!(step("class A {\n\tfun f() {\n\t\ta()\n\t}\n}\n"), "\t");
+    assert_eq!(step(""), "    ");
+    assert_eq!(indent_step("", Syntax::Dart), "  ");
 }

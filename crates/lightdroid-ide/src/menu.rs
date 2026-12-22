@@ -79,7 +79,7 @@ pub const MENUS: &[(&str, &[(&str, &str)])] = &[
     ),
     (
         "Code",
-        &[("comment", "Comment with Line Comment"), ("reformat", "Reformat File"), ("", ""), ("index", "Update Index")],
+        &[("comment", "Comment with Line Comment"), ("reformat", "Reformat Code"), ("", ""), ("index", "Update Index")],
     ),
     ("Refactor", &[("rename", "Rename…")]),
     ("Build", &[("build", "Assemble Without Installing")]),

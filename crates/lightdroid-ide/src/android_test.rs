@@ -521,3 +521,18 @@ fn resources_named_in_code_and_in_xml() {
     assert!(is_file_of("a/res/drawable-hdpi/icon.9.png", "drawable", "icon"));
     assert!(!is_file_of("a/res/drawable/icon.xml", "string", "icon") && !is_file_of("icon.xml", "drawable", "icon"));
 }
+
+#[test]
+fn devices_are_checked_often_only_while_wanted() {
+    let secs = std::time::Duration::from_secs;
+    // Never checked yet: at once.
+    assert!(devices_due(std::time::Duration::MAX, false, false));
+    // Watched: every few seconds.
+    assert!(!devices_due(secs(2), true, false));
+    assert!(devices_due(DEVICES_WATCHED, true, false));
+    // Not watched: rarely, unless asked.
+    assert!(!devices_due(secs(10), false, false));
+    assert!(devices_due(secs(10), false, true));
+    assert!(devices_due(DEVICES_IDLE, false, false));
+    assert!(DEVICES_IDLE >= DEVICES_WATCHED * 10);
+}

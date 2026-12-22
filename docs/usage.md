@@ -131,7 +131,8 @@ which takes well under a second.
   start. First the names written in the file, then keywords, then the
   project's classes, objects and top-level functions with their package.
   ↑ and ↓ choose, Tab or Enter takes the choice and adds its import, Esc
-  closes the list, and Control+Space brings it up after one letter. Nothing knows
+  closes the list, and Control+Space brings it up after one letter. It stays
+  away from a keyword typed in full, such as `var`. Nothing knows
   the type of what is left of a dot, so after a dot only the names this file
   already uses after a dot are offered. Classes of the Android SDK and of
   libraries are not in the index, so they are offered only once the file
@@ -172,7 +173,7 @@ which takes well under a second.
 | ⌘/ | Comment or uncomment the line, or the selected lines |
 | ⌘D | Duplicate the line, or the selected lines |
 | ⌘⌫ | Delete the line, or the selected lines |
-| ⌘⌥L (or ⌘⇧L) | Reformat the file: indentation, line ends and blank lines |
+| ⌘⌥L (or ⌘⇧L) | Reformat the selected lines, or the whole file: indentation, line ends and blank lines |
 | Control+R (or ⇧F10) | Install: build, install and start the app |
 | Control+Shift+R | Run the tests in the open test file |
 | ⌘F2 | Stop the build |
@@ -260,7 +261,9 @@ Right-click a file or folder in the project tree for:
 
 In the editor:
 
-- Enter keeps the indentation, one step deeper after `{`, `(` or `[`.
+- Enter keeps the indentation, one step deeper after `{`, `(` or `[`. Tab and
+  ⇧Tab move the selected lines a step in or out. The step is the one the file
+  already uses.
 - The gutter marks what changed since the last commit (files git does not
   track yet show no marks): green for new lines,
   orange for edited lines and for places where lines were removed.
@@ -279,7 +282,10 @@ In the editor:
   gradients are not drawn yet.
 - **Git → Compare File with Branch or Commit** shows the open file beside
   its version on a local branch or in a commit, in a tab of its own; `»`
-  takes one difference across. The list has the branches and the commits that changed the file,
+  takes one difference across. **Open in Window** moves it to a window of its
+  own, beside the editor, where the file can be edited and saved too, and
+  **Move to Tab** brings it back; the next comparison opens wherever the last
+  one was put. The list has the branches and the commits that changed the file,
   searched by name, message or id; anything else typed is read as a revision
   (a commit id, a tag, `HEAD~2`). **Compare Project with Branch or Commit**
   lists every file that differs in the Project panel, and Previous File /

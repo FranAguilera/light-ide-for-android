@@ -166,6 +166,8 @@ pub enum Action {
     Edited(String),
     /// Go to the next file that differs from the branch (true), or the one before.
     File(bool),
+    /// Out of the tab into a window of its own, or back.
+    Move,
 }
 
 pub struct Compare {
@@ -197,6 +199,8 @@ pub struct Compare {
     /// When the whole project is compared: which of its changed files this
     /// is, from 0, and how many there are.
     pub file_of: Option<(usize, usize)>,
+    /// It is in a window of its own.
+    pub windowed: bool,
     /// Until when to say that the left side cannot be edited.
     note_until: f64,
 }
@@ -226,6 +230,7 @@ impl Compare {
             panes: (egui::Rect::NOTHING, egui::Rect::NOTHING),
             wheel: 0.0,
             file_of: None,
+            windowed: false,
             note_until: 0.0,
         }
     }
@@ -328,6 +333,14 @@ impl Compare {
                 ui.add_space(8.0);
                 if ui.button("Close").on_hover_text("Back to the editor   Esc").clicked() {
                     action = Action::Close;
+                }
+                let (label, what) = if self.windowed {
+                    ("Move to Tab", "Show this beside the open files again")
+                } else {
+                    ("Open in Window", "Show this in a window of its own")
+                };
+                if ui.button(label).on_hover_text(what).clicked() {
+                    action = Action::Move;
                 }
                 if ui
                     .add_enabled(!self.undo.is_empty(), egui::Button::new("Undo »"))
