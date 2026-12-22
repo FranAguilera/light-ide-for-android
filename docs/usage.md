@@ -219,6 +219,13 @@ name, or pick a file. The scheme's colours, font and line spacing are used for
 the code, and what is around the code stays IDE Dark or IDE Light. The file is
 copied beside the editor's settings and nothing is sent anywhere.
 
+**Show the branch on the Dock icon** there is for having several clones or
+worktrees of a project open: each branch gets a colour and a short name, on the
+icon and in the toolbar. The name is the ticket's number when the branch has
+one (`1232-2` for `feature/PROJ-1232-part-2-logic`), and otherwise its first
+words, without the likes of `add` and `fix` (`login` for `feature/add-login`).
+It is off to begin with.
+
 The green ▶ at the top is **Install**, and the hammer beside it is **Build**: the
 same without installing. The text next to them (also under ⚙ Settings) says what
 Install runs; click it to change it.

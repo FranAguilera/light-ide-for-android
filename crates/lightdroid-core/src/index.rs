@@ -124,13 +124,15 @@ fn is_source(path: &Path) -> bool {
 }
 
 fn scan(root: &Path) -> Scan {
+    let others = crate::checkout::inner_worktrees(root);
     let mut builder = ignore::WalkBuilder::new(root);
-    builder.hidden(true).follow_links(false).filter_entry(|e| {
+    builder.hidden(true).follow_links(false).filter_entry(move |e| {
         let name = e.file_name().to_string_lossy();
         if !e.file_type().is_some_and(|t| t.is_dir()) {
             return true;
         }
         match name.as_ref() {
+            _ if others.iter().any(|o| o == e.path()) => false,
             "node_modules" => false,
             // Gradle output, when .gitignore does not already cover it.
             "build" => !e

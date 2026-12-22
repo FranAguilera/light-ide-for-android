@@ -1,4 +1,5 @@
 use crate::android::{self, Device, DeviceWatch, Msg, RunHandle, RunRequest, Sdk};
+use crate::badge;
 use crate::bazel;
 use crate::catalog;
 use crate::compare::{self, Compare};
@@ -16,6 +17,7 @@ use crate::preview;
 use crate::problems;
 use crate::projects::{self, Project};
 use crate::scope;
+use crate::shared;
 use crate::theme::{self, theme};
 use crate::tree::{self, NewKind, Tree, TreeAction};
 use crate::uses;
@@ -25,6 +27,7 @@ use eframe::egui::{
     self, text::CCursor, text_selection::CCursorRange, Align, Align2, Color32, FontId, Galley, Key, Modifiers,
     RichText, Sense, TextBuffer,
 };
+use lightdroid_core::checkout::{common_dir, git_dir, inner_worktrees};
 use lightdroid_core::extract::RefKind;
 use lightdroid_core::index::{self, DEFAULT_DB};
 use lightdroid_core::query::{Index, SymbolHit};
@@ -310,6 +313,14 @@ struct CompareWindow {
 
 /// The largest file the editor opens, in bytes.
 const LARGEST_OPEN: u64 = 8 * 1024 * 1024;
+
+/// Where the Changes and History window and the comparison window were.
+const PLACES: [&str; 2] = ["git_window", "compare_window"];
+
+/// The settings file as it is now, other windows' changes included.
+fn settings_on_disk() -> HashMap<String, String> {
+    eframe::storage_dir("lightdroid-ide").and_then(|dir| shared::read(&dir.join("app.ron"))).unwrap_or_default()
+}
 
 /// Where a window was, as saved: left, top, width and height.
 fn window_place(saved: &str) -> Option<egui::Rect> {
@@ -1197,6 +1208,17 @@ pub struct App {
     index_again: bool,
     /// Projects closed while they were being indexed, which still goes on.
     indexing_left: Vec<PathBuf>,
+    /// The settings as they were last read from or written to their file:
+    /// what differs now was changed in this window.
+    settled: HashMap<&'static str, String>,
+    /// Write the settings within a second, not at the next regular time, so
+    /// that other windows can know.
+    save_soon: bool,
+    /// Show the branch on the Dock icon and in colour, for telling the windows
+    /// of several clones or worktrees apart.
+    mark_branch: bool,
+    /// The window's title and the branch on the Dock icon, as last set.
+    title: (String, Option<String>),
 }
 
 impl PaletteItem {
@@ -1324,6 +1346,10 @@ impl App {
             fs_changed_at: None,
             index_again: false,
             indexing_left: Vec::new(),
+            settled: HashMap::new(),
+            save_soon: false,
+            mark_branch: stored("mark_branch").as_deref() == Some("true"),
+            title: Default::default(),
             show_project: true,
             show_bottom: true,
             show_about: false,
@@ -1361,6 +1387,7 @@ impl App {
             shot: std::env::var_os("LIGHTDROID_SHOT").map(PathBuf::from),
             demo: std::env::var("LIGHTDROID_DEMO").ok(),
         };
+        app.settled = app.settings().into_iter().collect();
         if app.scripted {
             // A picture shows what the script opened, not what the user has.
             app.projects.clear();
@@ -1443,6 +1470,7 @@ impl App {
             missing: false,
         };
         projects::opened(&mut self.projects, known);
+        self.save_soon = true;
         if let Some(left) = self.root.take().filter(|left| self.indexing && *left != root) {
             // It finishes on its own; this one does not wait for it.
             self.indexing_left.push(left);
@@ -1455,7 +1483,6 @@ impl App {
                 android::watch_devices(sdk, self.device_watch.clone(), self.tx.clone(), ctx.clone());
             }
         }
-        ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!("{} — {APP_NAME}", self.project_name)));
         self.watcher = watch(&root, self.fs_pending.clone(), self.tx.clone(), ctx.clone());
         self.root = Some(root.clone());
         self.detect_library_versions();
@@ -2119,6 +2146,13 @@ impl App {
                             ui,
                             "Gradle tasks are run with the project's ./gradlew and the app is started afterwards. \
                  Anything else is run as a whole command, for example:  bazel mobile-install //app:app --start_app",
+                        );
+                        section(ui, "Windows");
+                        ui.checkbox(&mut self.mark_branch, "Show the branch on the Dock icon");
+                        help(
+                            ui,
+                            "A colour and a short name for the branch, on the icon and in the toolbar. It tells the \
+                 windows apart when several clones or worktrees of a project are open.",
                         );
                         section(ui, "Tests");
                         ui.checkbox(&mut self.tests_enabled, "Show the Test button when a test file is open");
@@ -5010,6 +5044,79 @@ impl App {
         });
     }
 
+    /// Names the window by its project and, when that is wanted, marks it and
+    /// the Dock icon with the branch.
+    fn name_window(&mut self, ctx: &egui::Context) {
+        // The first frames set the plain icon.
+        if self.root.is_none() {
+            return;
+        }
+        if ctx.cumulative_frame_nr() < 3 {
+            return ctx.request_repaint();
+        }
+        let marked = Some(&self.branch).filter(|branch| self.mark_branch && !branch.is_empty()).cloned();
+        let project = match &marked {
+            Some(branch) => format!("{} – {branch}", self.project_name),
+            None => self.project_name.clone(),
+        };
+        let title = (format!("{project} — {APP_NAME}"), marked);
+        if self.title == title {
+            return;
+        }
+        if self.title.0 != title.0 {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.0.clone()));
+        }
+        if self.title.1 != title.1 {
+            badge::show_on_dock(title.1.as_deref());
+        }
+        self.title = title;
+    }
+
+    /// The settings as text, by their names in the file.
+    fn settings(&self) -> Vec<(&'static str, String)> {
+        let tasks: Vec<String> = self.install_tasks.iter().map(|(p, t)| format!("{p}\t{t}")).collect();
+        let aliases: Vec<String> = self.task_aliases.iter().map(|(p, a, t)| format!("{p}\t{a}\t{t}")).collect();
+        let versions: Vec<String> = self.library_set.iter().map(|(f, v)| format!("{f}\t{v}")).collect();
+        let on = |flag: &std::sync::atomic::AtomicBool| flag.load(std::sync::atomic::Ordering::Relaxed).to_string();
+        let mut all = vec![
+            ("install_tasks", tasks.join("\n")),
+            ("projects", projects::to_text(&self.projects)),
+            ("task_aliases", aliases.join("\n")),
+            ("tests_enabled", self.tests_enabled.to_string()),
+            ("test_cmd", self.test_cmd.clone()),
+            ("android_test_cmd", self.android_test_cmd.clone()),
+            ("code_size", self.code_size.to_string()),
+            ("show_ignored", on(&crate::tree::SHOW_HIDDEN)),
+            ("code_share", self.code_share.to_string()),
+            ("library_detect", self.library_detect.to_string()),
+            ("complete", on(&complete::ENABLED)),
+            ("theme", theme::key().to_string()),
+            ("review_theme", self.review_theme.clone()),
+            ("library_versions", versions.join("\n")),
+            ("compare_windowed", self.compare_windowed.to_string()),
+            ("mark_branch", self.mark_branch.to_string()),
+        ];
+        for (key, place) in PLACES.into_iter().zip([self.git_place, self.compare_place]) {
+            if let Some(r) = place {
+                all.push((key, format!("{} {} {} {}", r.min.x, r.min.y, r.width(), r.height())));
+            }
+        }
+        all
+    }
+
+    /// Takes over the recent projects other windows opened or removed since:
+    /// `disk` is the list as it is in the settings file.
+    fn take_projects(&mut self, disk: Option<&str>) {
+        let Some(disk) = disk else { return };
+        let last = self.settled.get("projects").map(String::as_str);
+        let mut list = projects::from_text(&shared::lines(&projects::to_text(&self.projects), last, Some(disk), 1));
+        for project in &mut list {
+            project.missing = self.projects.iter().any(|p| p.path == project.path && p.missing);
+        }
+        self.projects = list;
+        self.settled.insert("projects", disk.to_string());
+    }
+
     /// Reads the recent projects' names and branches again, off the UI thread.
     fn refresh_projects(&self) {
         let paths: Vec<PathBuf> = self.projects.iter().map(|p| p.path.clone()).collect();
@@ -5030,6 +5137,9 @@ impl App {
             egui::Popup::toggle_id(&ctx, project_menu_id());
             self.project_at = None;
             if project_menu_open(&ctx) {
+                if !self.scripted {
+                    self.take_projects(settings_on_disk().get("projects").map(String::as_str));
+                }
                 self.refresh_projects();
             }
         }
@@ -5095,6 +5205,7 @@ impl App {
             });
         if let Some(path) = forget {
             self.projects.retain(|p| p.path != path);
+            self.save_soon = true;
             self.project_at = None;
         }
         let Some(i) = chosen else { return };
@@ -5137,8 +5248,12 @@ impl App {
             }
             if !self.branch.is_empty() {
                 ui.add_space(TOOLBAR_GROUPS - 6.0);
-                glyph(ui, Glyph::Branch, theme().dim);
-                ui.label(RichText::new(&self.branch).color(theme().dim));
+                if self.mark_branch {
+                    branch_mark(ui, &self.branch).on_hover_text(&self.branch);
+                } else {
+                    glyph(ui, Glyph::Branch, theme().dim);
+                    ui.label(RichText::new(&self.branch).color(theme().dim));
+                }
             }
 
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
@@ -6696,6 +6811,7 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.name_window(&ctx);
         if self.demo_enter.is_some_and(|at| self.started.elapsed().as_secs_f32() > at) {
             self.demo_enter = None;
             ctx.input_mut(|i| {
@@ -6846,37 +6962,39 @@ impl eframe::App for App {
         self.demo_hooks(&ctx);
     }
 
+    fn auto_save_interval(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(if self.save_soon && !self.scripted { 1 } else { 30 })
+    }
+
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         if self.scripted {
             return;
         }
+        self.save_soon = false;
+        // The project to open next time is that of the last window to save.
         if let Some(root) = &self.root {
             storage.set_string("root", root.to_string_lossy().to_string());
         }
         self.remember_install_task();
-        let tasks: Vec<String> = self.install_tasks.iter().map(|(p, t)| format!("{p}\t{t}")).collect();
-        storage.set_string("install_tasks", tasks.join("\n"));
-        storage.set_string("projects", projects::to_text(&self.projects));
-        let aliases: Vec<String> = self.task_aliases.iter().map(|(p, a, t)| format!("{p}\t{a}\t{t}")).collect();
-        storage.set_string("task_aliases", aliases.join("\n"));
-        storage.set_string("tests_enabled", self.tests_enabled.to_string());
-        storage.set_string("test_cmd", self.test_cmd.clone());
-        storage.set_string("android_test_cmd", self.android_test_cmd.clone());
-        storage.set_string("code_size", self.code_size.to_string());
-        let hidden = crate::tree::SHOW_HIDDEN.load(std::sync::atomic::Ordering::Relaxed);
-        storage.set_string("show_ignored", hidden.to_string());
-        storage.set_string("code_share", self.code_share.to_string());
-        storage.set_string("library_detect", self.library_detect.to_string());
-        storage.set_string("complete", complete::ENABLED.load(std::sync::atomic::Ordering::Relaxed).to_string());
-        storage.set_string("theme", theme::key().to_string());
-        storage.set_string("review_theme", self.review_theme.clone());
-        let set: Vec<String> = self.library_set.iter().map(|(f, v)| format!("{f}\t{v}")).collect();
-        storage.set_string("library_versions", set.join("\n"));
-        storage.set_string("compare_windowed", self.compare_windowed.to_string());
-        for (key, place) in [("git_window", self.git_place), ("compare_window", self.compare_place)] {
-            if let Some(r) = place {
-                storage.set_string(key, format!("{} {} {} {}", r.min.x, r.min.y, r.width(), r.height()));
+        let disk = settings_on_disk();
+        self.take_projects(disk.get("projects").map(String::as_str));
+        let mut ours = self.settings();
+        for (key, now) in &disk {
+            // A window's place, say, that only another one has set.
+            if let Some(key) = PLACES.iter().find(|k| *k == key && !ours.iter().any(|(o, _)| o == *k)) {
+                ours.push((key, now.clone()));
             }
+        }
+        for (key, value) in ours {
+            let (last, now) = (self.settled.get(key).map(String::as_str), disk.get(key).map(String::as_str));
+            let written = match key {
+                "projects" => value.clone(),
+                "install_tasks" | "library_versions" => shared::lines(&value, last, now, 1),
+                "task_aliases" => shared::lines(&value, last, now, 2),
+                _ => shared::value(&value, last, now),
+            };
+            storage.set_string(key, written);
+            self.settled.insert(key, value);
         }
         // Edits are kept on quit, as in IntelliJ.
         for buf in &mut self.tabs {
@@ -8109,6 +8227,20 @@ fn project_button(ui: &mut egui::Ui, name: &str, open: bool) -> egui::Response {
     ui.painter().galley(at, text, theme().strong);
     chevron(ui.painter(), egui::pos2(rect.right() - pad - 4.5, rect.center().y));
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// The branch on the colour it has on the Dock icon.
+fn branch_mark(ui: &mut egui::Ui, branch: &str) -> egui::Response {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let mut job = egui::text::LayoutJob::simple_singleline(branch.to_string(), font, Color32::WHITE);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(240.0);
+    let text = ui.painter().layout_job(job);
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(text.size().x + 34.0, 22.0), Sense::hover());
+    let (r, g, b) = badge::colour(branch);
+    ui.painter().rect_filled(rect, 6.0, Color32::from_rgb(r, g, b));
+    paint_glyph(ui.painter(), egui::pos2(rect.left() + 14.0, rect.center().y), Glyph::Branch, Color32::WHITE);
+    ui.painter().galley(egui::pos2(rect.left() + 25.0, rect.center().y - text.size().y / 2.0), text, Color32::WHITE);
+    resp
 }
 
 /// The mark of a button that opens a menu.
@@ -9624,12 +9756,14 @@ fn word_at(text: &str, char_idx: usize) -> Option<String> {
 
 /// Every file under `root` that the project tree would show, relative to it.
 fn list_files(root: &Path) -> Vec<String> {
+    let others = inner_worktrees(root);
     let mut builder = ignore::WalkBuilder::new(root);
-    builder.hidden(true).follow_links(false).filter_entry(|e| {
+    builder.hidden(true).follow_links(false).filter_entry(move |e| {
         if !e.file_type().is_some_and(|t| t.is_dir()) {
             return true;
         }
         match e.file_name().to_string_lossy().as_ref() {
+            _ if others.iter().any(|o| o == e.path()) => false,
             "node_modules" => false,
             "build" => !e
                 .path()
@@ -9775,7 +9909,8 @@ pub(crate) fn worth_watching(rel: &Path) -> bool {
     })
 }
 
-/// Watches the project folder. The first change after a quiet spell sends one
+/// Watches the project folder, and git's when it is elsewhere: for a worktree,
+/// or a project inside a bigger repository. The first change after a quiet spell sends one
 /// `FsChanged`; more are held back until the editor has dealt with it.
 fn watch(
     root: &Path,
@@ -9786,12 +9921,19 @@ fn watch(
     use notify::Watcher;
     use std::sync::atomic::Ordering;
     let base = root.to_path_buf();
+    let git = git_dir(root).filter(|git| !git.starts_with(root)).map(|git| git.canonicalize().unwrap_or(git));
+    let refs = git.as_deref().map(|git| common_dir(git).join("refs"));
+    let (head, branches) = (git.as_deref().map(|git| git.join("HEAD")), refs.clone());
     let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
         let Ok(event) = event else { return };
         if matches!(event.kind, notify::EventKind::Access(_)) {
             return;
         }
-        let relevant = event.paths.iter().any(|p| p.strip_prefix(&base).is_ok_and(worth_watching));
+        let relevant = event.paths.iter().any(|p| {
+            p.strip_prefix(&base).is_ok_and(worth_watching)
+                || head.as_ref() == Some(p)
+                || branches.as_ref().is_some_and(|refs| p.starts_with(refs))
+        });
         if relevant && !pending.swap(true, Ordering::Relaxed) {
             let _ = tx.send(Msg::FsChanged);
             ctx.request_repaint();
@@ -9799,13 +9941,12 @@ fn watch(
     })
     .ok()?;
     watcher.watch(root, notify::RecursiveMode::Recursive).ok()?;
+    // Without these the project still opens, and follows its own files.
+    if let (Some(git), Some(refs)) = (git, refs) {
+        let _ = watcher.watch(&git, notify::RecursiveMode::NonRecursive);
+        let _ = watcher.watch(&refs, notify::RecursiveMode::Recursive);
+    }
     Some(watcher)
-}
-
-/// The `.git` directory of the repository `root` is in; the project may be
-/// a folder inside a bigger repository.
-fn git_dir(root: &Path) -> Option<PathBuf> {
-    root.ancestors().map(|d| d.join(".git")).find(|g| g.is_dir())
 }
 
 pub(crate) fn read_branch(root: &Path) -> String {
@@ -9821,10 +9962,11 @@ pub(crate) fn read_branch(root: &Path) -> String {
 /// the files in `.git` so no git process has to run.
 fn head_id(root: &Path) -> String {
     let Some(git) = git_dir(root) else { return String::new() };
+    let common = common_dir(&git);
     let head = std::fs::read_to_string(git.join("HEAD")).unwrap_or_default();
     let target = head.trim().strip_prefix("ref: ").map(|r| {
-        std::fs::read_to_string(git.join(r)).unwrap_or_else(|_| {
-            format!("{:?}", std::fs::metadata(git.join("packed-refs")).and_then(|m| m.modified()).ok())
+        std::fs::read_to_string(common.join(r)).unwrap_or_else(|_| {
+            format!("{:?}", std::fs::metadata(common.join("packed-refs")).and_then(|m| m.modified()).ok())
         })
     });
     format!("{head}{}", target.unwrap_or_default())

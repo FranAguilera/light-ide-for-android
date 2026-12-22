@@ -4,6 +4,7 @@
 
 mod android;
 mod app;
+mod badge;
 mod bazel;
 mod catalog;
 mod compare;
@@ -25,6 +26,7 @@ mod problems;
 mod projects;
 mod scheme;
 mod scope;
+mod shared;
 mod testnav;
 mod testrun;
 mod theme;

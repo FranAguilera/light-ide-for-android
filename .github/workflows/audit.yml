@@ -19,7 +19,10 @@ concurrency:
 
 jobs:
   audit:
-    runs-on: macos-latest
+    # It only reads Cargo.lock, so it need not wait for one of the few macOS
+    # machines, as the build does.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Install the toolchain pinned in rust-toolchain.toml

@@ -9,9 +9,23 @@ the notes on the GitHub release page.
 
 ### Added
 
+- **Show the branch on the Dock icon** in Settings gives each branch a colour
+  and a short name, on the icon and in the toolbar, to tell the windows of
+  several clones or worktrees apart. A ticket's number is used when there is
+  one.
+
 ### Changed
 
 ### Fixed
+
+- A git worktree shows its own branch in the top bar. It showed none, or the
+  main checkout's when the worktree was inside the project.
+- Worktrees inside the project are no longer indexed with it, so each class is
+  found once.
+- Change marks and blame follow a commit made in a worktree, or in a project
+  inside a bigger repository, without opening the file again.
+- Windows open at the same time no longer undo each other's settings: recent
+  projects, the theme and Run tasks are kept from all of them.
 
 ## [0.9.0] - 2026-12-22
 [0.9.0]: https://github.com/FranAguilera/light-ide-for-android/compare/v0.8.0...v0.9.0

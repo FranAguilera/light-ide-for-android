@@ -3,6 +3,7 @@
 //! keeps it fast on very large monorepos.
 
 pub mod bazel;
+pub mod checkout;
 pub mod extract;
 #[cfg(test)]
 mod fuzz;

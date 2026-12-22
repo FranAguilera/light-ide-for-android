@@ -260,8 +260,10 @@ pub fn build_files(root: &Path) -> Vec<String> {
     paths.extend(listed(&root.join("gradle"), &|n| n.ends_with(".versions.toml")));
     paths.extend(listed(root, &|n| n.ends_with(".bzl")));
     let mut locks = listed(root, &|n| n == "maven_install.json" || n.ends_with("_install.json"));
+    let others = lightdroid_core::checkout::inner_worktrees(root);
     if let Ok(dir) = std::fs::read_dir(root) {
-        for sub in dir.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())) {
+        let folder = |e: &std::fs::DirEntry| e.file_type().is_ok_and(|t| t.is_dir()) && !others.contains(&e.path());
+        for sub in dir.flatten().filter(folder) {
             if !sub.file_name().to_string_lossy().starts_with('.') {
                 let sub = sub.path();
                 paths.extend(each.iter().map(|s| sub.join(s)));

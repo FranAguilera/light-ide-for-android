@@ -1023,6 +1023,44 @@ fn branches_and_heads_from_git_files() {
 }
 
 #[test]
+fn worktrees_show_their_branch_and_notice_commits() {
+    let dir = scratch("worktrees").canonicalize().unwrap();
+    let main = dir.join("main");
+    let git = |at: &Path, args: &[&str]| {
+        let who = ["-c", "user.name=T", "-c", "user.email=t@example.com"];
+        let run = std::process::Command::new("git").arg("-C").arg(at).args(who).args(args).output().unwrap();
+        assert!(run.status.success(), "{args:?}: {}", String::from_utf8_lossy(&run.stderr));
+    };
+    std::fs::create_dir_all(&main).unwrap();
+    std::fs::write(main.join("A.kt"), "class A\n").unwrap();
+    git(&main, &["init", "-q", "-b", "main"]);
+    git(&main, &["add", "-A"]);
+    git(&main, &["commit", "-q", "-m", "one"]);
+    git(&main, &["worktree", "add", "-q", "-b", "fix/beside", "../beside"]);
+    git(&main, &["worktree", "add", "-q", "-b", "fix/inside", "trees/inside"]);
+    assert_eq!(list_files(&main), ["A.kt"], "Go to file lists the project's own once");
+    for (tree, branch) in [(dir.join("beside"), "fix/beside"), (main.join("trees/inside"), "fix/inside")] {
+        assert_eq!(read_branch(&tree), branch);
+        let (before, elsewhere) = (head_id(&tree), head_id(&main));
+        // What the editor is told of: git's files are outside the project.
+        let pending = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (tx, rx) = channel();
+        let _watcher = watch(&tree, pending.clone(), tx, egui::Context::default()).unwrap();
+        // Until what the worktree's own creation caused has been told.
+        while rx.recv_timeout(std::time::Duration::from_millis(700)).is_ok() {
+            pending.store(false, std::sync::atomic::Ordering::Relaxed);
+        }
+        git(&tree, &["commit", "-q", "--allow-empty", "-m", "two"]);
+        assert!(rx.recv_timeout(std::time::Duration::from_secs(10)).is_ok(), "{branch}: a commit is noticed");
+        assert_ne!(before, head_id(&tree));
+        assert_eq!(elsewhere, head_id(&main), "the main checkout did not move");
+        git(&tree, &["checkout", "-q", "--detach"]);
+        assert_eq!(read_branch(&tree).len(), 8, "no branch: the start of the commit");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn markdown_by_extension_and_hashes() {
     for name in ["README.md", "docs/a b.markdown", "/x/.hidden.md", "日本.md"] {
         assert!(is_markdown(Path::new(name)), "{name}");
