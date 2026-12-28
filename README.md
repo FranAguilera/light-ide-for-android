@@ -36,6 +36,8 @@ change, and the sync and indexing get in the way. This is for that.
 - Completion with imports, including the Kotlin standard library,
   coroutines, Compose and other AndroidX libraries, and the Android SDK, at
   the versions your build files use (experimental).
+- Implement or override methods (⌃I / ⌃O). A class with unimplemented methods
+  is underlined in red.
 - Reformat Code (⌘⌥L), for the selected lines or the whole file.
 - Install and start the app on a device or emulator, run tests, read Logcat.
 - Local git: compare with a branch, commit, browse history, revert, squash. It

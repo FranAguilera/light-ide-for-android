@@ -1,3 +1,4 @@
+use super::demo::command_delete;
 use super::*;
 
 #[cfg(unix)]
@@ -1684,4 +1685,63 @@ fn a_window_opens_where_it_was() {
     for bad in ["", "1 2 3", "0 0 10 10", "NaN 0 800 600", "a b c d"] {
         assert_eq!(window_place(bad), None, "{bad}");
     }
+}
+
+#[test]
+fn the_names_in_the_toolbar_share_its_width() {
+    let wants = [80.0, 40.0, 100.0, 320.0, 150.0];
+    assert_eq!(toolbar_shares(900.0, wants), wants, "there is room for all");
+    assert_eq!(toolbar_shares(500.0, wants), [80.0, 40.0, 100.0, 220.0, 60.0], "the least telling are cut first");
+    for left in [-200.0, 0.0, 30.0, 90.0, 200.0, 333.0, 689.0] {
+        let given = toolbar_shares(left, wants);
+        assert!(given.iter().sum::<f32>() <= f32::max(left, 0.0) + 0.1, "{left}: {given:?}");
+        assert!(given.iter().zip(wants).all(|(g, w)| (0.0..=w).contains(g)), "{left}: {given:?}");
+    }
+    let short = toolbar_shares(120.0, [30.0, 20.0, 40.0, 90.0, 0.0]);
+    assert!(short.iter().all(|w| *w >= 0.0), "{short:?}");
+}
+
+#[test]
+fn the_panel_has_the_keys_after_a_click_in_it() {
+    let ctx = egui::Context::default();
+    let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 200.0));
+    let panel = area.with_min_y(120.0);
+    let frame = |last: &mut bool, events: Vec<egui::Event>| {
+        let input = egui::RawInput { screen_rect: Some(area), events, ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| clicked_in(ui, panel, last));
+        out.textures_delta.clear();
+    };
+    let click = |last: &mut bool, y: f32| {
+        let pos = egui::pos2(50.0, y);
+        frame(last, vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            let button = egui::PointerButton::Primary;
+            frame(last, vec![egui::Event::PointerButton { pos, button, pressed, modifiers: Modifiers::NONE }]);
+        }
+    };
+    let mut last = false;
+    click(&mut last, 150.0);
+    assert!(last);
+    // The pointer going elsewhere is no click.
+    frame(&mut last, vec![egui::Event::PointerMoved(egui::pos2(50.0, 20.0))]);
+    assert!(last);
+    click(&mut last, 20.0);
+    assert!(!last);
+}
+
+#[test]
+fn a_key_after_the_pointer_is_for_the_code() {
+    let moved = egui::Event::PointerMoved(egui::pos2(5.0, 5.0));
+    let key = |key, modifiers| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
+    let typed = egui::Event::Text("a".to_string());
+    assert_eq!(pointed_last(&[]), None);
+    assert_eq!(pointed_last(&[typed.clone(), moved.clone()]), Some(true));
+    assert_eq!(pointed_last(&[moved.clone(), typed]), Some(false));
+    assert_eq!(pointed_last(&[moved.clone(), key(Key::ArrowDown, Modifiers::NONE)]), Some(false));
+    // The shortcut itself says nothing, ⌘ on its way down included.
+    assert_eq!(pointed_last(&command_delete()), None);
+    assert_eq!(pointed_last(&[vec![moved.clone()], command_delete()].concat()), Some(true));
+    let command = Modifiers { command: true, mac_cmd: true, ..Default::default() };
+    assert_eq!(pointed_last(&[moved, key(Key::Backspace, command)]), Some(true));
+    assert_eq!(pointed_last(&[key(Key::Backspace, command)]), None);
 }

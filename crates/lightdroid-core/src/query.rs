@@ -291,6 +291,19 @@ impl Index {
         Ok(hits)
     }
 
+    /// The classes, interfaces and the like called `name` whose package and
+    /// the types around them make up `around`, as `a.b` or `a.b.Outer`.
+    pub fn types_in(&self, around: &str, name: &str) -> Result<Vec<SymbolHit>> {
+        let full = "CASE WHEN s.container = '' THEN f.package WHEN f.package = '' THEN s.container \
+                    ELSE f.package || '.' || s.container END";
+        let kinds = "'class', 'interface', 'enum', 'object', 'companion object', 'annotation', 'record'";
+        self.symbols(
+            &format!("s.name = ? AND s.kind IN ({kinds}) AND {full} = ?"),
+            vec![Value::Text(name.to_string()), Value::Text(around.to_string())],
+            20,
+        )
+    }
+
     /// Types that name `name` as a direct supertype.
     pub fn impls(&self, name: &str, module: Option<&str>) -> Result<Vec<SymbolHit>> {
         let mut clauses = vec!["s.id IN (SELECT symbol_id FROM supertypes WHERE name = ?)".to_string()];
