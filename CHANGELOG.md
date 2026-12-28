@@ -9,9 +9,40 @@ the notes on the GitHub release page.
 
 ### Added
 
+- **Implement Methods** (Control+I) lists what a Kotlin or Java class still
+  has to implement, and writes the ones you tick with their types and imports.
+  **Override Methods** (Control+O) does the same for anything it may override.
+- A class that misses something its interfaces or abstract parents ask for is
+  underlined in red. Nothing is marked when a parent is in a library, since
+  its code can't be seen.
+
+- Deleting a file or folder looks for its usages first, in code, layouts and
+  the manifest, and lists them if there are any. Comments, strings and other
+  files can be searched too.
+
 ### Changed
 
+- In a project with product flavors, the Test button runs the same variant as
+  Install (`testDemoDebugUnitTest` with `installDemoDebug`) instead of stopping
+  at Gradle's "ambiguous task" error.
+- Install starts with the task the project's build files point to, such as
+  `:app:installDemoDebug`, or its `android_binary` with Bazel (through the
+  project's `bazelw` when it has one), instead of
+  always `:app:installDebug`. A command you typed yourself stays.
+- What Install runs is a menu in the toolbar, with every app, flavour and
+  build type found in the build files. **Edit…** in it is for typing a command.
+- The editor, the bottom panel and the review windows each have a text size of
+  their own. ⌘+ and ⌘− change the one you clicked last.
+
 ### Fixed
+
+- In a narrow window, as in macOS's Split View, the toolbar's names are
+  shortened instead of drawn over each other, and so is the path at the bottom.
+  The shortcuts of an empty editor are no longer cut off.
+- ⌘⌫ on a file in the project tree asks to delete that file. It deleted a line
+  of the open one.
+- Going from one build variant to another and back starts the one that was
+  installed. It could start the app built last.
 
 ## [0.9.1] - 2026-12-22
 [0.9.1]: https://github.com/FranAguilera/light-ide-for-android/compare/v0.9.0...v0.9.1

@@ -536,3 +536,33 @@ fn devices_are_checked_often_only_while_wanted() {
     assert!(devices_due(DEVICES_IDLE, false, false));
     assert!(DEVICES_IDLE >= DEVICES_WATCHED * 10);
 }
+
+#[test]
+fn the_apk_of_the_variant_is_started_not_the_newest() {
+    let dir = std::env::temp_dir().join(format!("lightdroid-apk-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for (path, hours) in [("demo/debug/a.apk", 3), ("demo/release/b.apk", 1), ("proDev/debug/c.apk", 2)] {
+        std::fs::create_dir_all(dir.join(path).parent().unwrap()).unwrap();
+        let file = std::fs::File::create(dir.join(path)).unwrap();
+        file.set_modified(std::time::SystemTime::now() - Duration::from_secs(hours * 3600)).unwrap();
+    }
+    let started = |args: &str| installed_apk(&dir, args).map(|p| p.file_name().unwrap().to_str().unwrap().to_string());
+    assert_eq!(started(":app:installDemoDebug").as_deref(), Some("a.apk"));
+    assert_eq!(started(":app:installDemoRelease --offline").as_deref(), Some("b.apk"));
+    assert_eq!(started("clean installProDevDebug").as_deref(), Some("c.apk"));
+    assert_eq!(started(":app:installOther").as_deref(), Some("b.apk"), "the newest, when none is spelled so");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn tests_run_the_variant_install_uses() {
+    let candidates =
+        vec![":core:data:testDemoDebugUnitTest".to_string(), ":core:data:testProdDebugUnitTest".to_string()];
+    let pick = |install: &str| same_variant(install, &candidates);
+    assert_eq!(pick(":app:installDemoDebug").as_deref(), Some(":core:data:testDemoDebugUnitTest"));
+    assert_eq!(pick("installProdDebug --offline").as_deref(), Some(":core:data:testProdDebugUnitTest"));
+    // Both candidates are debug builds, so plain installDebug doesn't decide.
+    assert_eq!(pick(":app:installDebug"), None);
+    assert_eq!(pick("bazel run //app:install"), None);
+    assert_eq!(pick(""), None);
+}

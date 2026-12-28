@@ -18,12 +18,15 @@ mod fuzz;
 mod git;
 mod gitwin;
 mod highlight;
+mod implement;
+mod install;
 mod library;
 mod markdown;
 mod menu;
 mod preview;
 mod problems;
 mod projects;
+mod safe_delete;
 mod scheme;
 mod scope;
 mod shared;
@@ -45,10 +48,13 @@ fn main() -> eframe::Result {
     }
     let project = args.next().map(PathBuf::from);
     let open = args.next();
+    // `747x900`, for scripted runs.
+    let size = std::env::var("LIGHTDROID_SIZE").ok();
+    let size = size.and_then(|s| s.split_once('x').and_then(|(w, h)| Some([w.parse().ok()?, h.parse().ok()?])));
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(app::APP_NAME)
-            .with_inner_size([1440.0, 900.0])
+            .with_inner_size(size.unwrap_or([1440.0, 900.0]))
             .with_min_inner_size([720.0, 420.0])
             .with_icon(icon())
             // The toolbar goes up into the title bar, beside the window's

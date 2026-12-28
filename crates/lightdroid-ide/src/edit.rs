@@ -472,7 +472,7 @@ pub fn in_scope(rel: &str, dir: &str, mask: &str) -> bool {
     masks.peek().is_none() || masks.any(|m| glob(m, name))
 }
 
-fn searchable(root: &Path, rel: &str) -> Option<String> {
+pub fn searchable(root: &Path, rel: &str) -> Option<String> {
     let ext = rel.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
     if BINARY.contains(&ext.as_str()) {
         return None;

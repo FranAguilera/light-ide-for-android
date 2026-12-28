@@ -137,6 +137,16 @@ which takes well under a second.
   already uses after a dot are offered. Classes of the Android SDK and of
   libraries are not in the index, so they are offered only once the file
   names them. It can be turned off under ⚙ Settings.
+- **Implement Methods** (Control+I) and **Override Methods** (Control+O), also
+  under Code and on a right-click, list the members of the interfaces and
+  classes the one at the cursor extends. Tick with Space or the mouse, Enter
+  writes them with their types and imports. Parents that are in a library
+  can't be read, and the list says which those are.
+- A class that misses something it has to implement is underlined in red.
+  Parents are matched by name, so it is left alone whenever something about it
+  is not certain: a parent in a library or found twice, `by` delegation,
+  members a tool generates, code half typed. No mark is not a promise that it
+  compiles.
 - A red underline marks a problem, and the line's number turns red; point at
   it to read what is wrong. There are two kinds. Syntax, a moment after you
   stop typing: a string or comment that is never closed, a bracket that is
@@ -172,15 +182,17 @@ which takes well under a second.
 | ⌘⇧[ / ⌘⇧] (or Control+Shift+Tab / Control+Tab) | Previous / next tab |
 | ⌘/ | Comment or uncomment the line, or the selected lines |
 | ⌘D | Duplicate the line, or the selected lines |
-| ⌘⌫ | Delete the line, or the selected lines |
+| ⌘⌫ | Delete the line, or the selected lines; in the project tree, the file or folder |
 | ⌘⌥L (or ⌘⇧L) | Reformat the selected lines, or the whole file: indentation, line ends and blank lines |
+| Control+I | Implement methods: what the class at the cursor still has to |
+| Control+O | Override methods: anything the class at the cursor may |
 | Control+R (or ⇧F10) | Install: build, install and start the app |
 | Control+Shift+R | Run the tests in the open test file |
 | ⌘F2 | Stop the build |
 | ⌘1 / ⌘3 / ⌘4 / ⌘6 | Project / Find / Build / Logcat panel |
 | ⌘0 | Changes and History window |
 | ⇧Esc | Hide the bottom panel |
-| ⌘+ / ⌘−, ⌘ + scroll wheel, or pinch | Text size, of the code, the bottom panel and reviews |
+| ⌘+ / ⌘−, ⌘ + scroll wheel, or pinch | Text size, separate for the editor, the bottom panel and the review windows |
 | ⌘S | Save (closing a tab or quitting also saves) |
 | ⌘W | Close tab |
 
@@ -228,7 +240,14 @@ It is off to begin with.
 
 The green ▶ at the top is **Install**, and the hammer beside it is **Build**: the
 same without installing. The text next to them (also under ⚙ Settings) says what
-Install runs; click it to change it.
+Install runs. Click it to pick another app, flavour or build type, such as
+`demoRelease`, or **Edit…** to type a command. The list comes from reading the
+build files, without running Gradle or Bazel, so one added by a plugin can be
+missing. It starts on the app module's debug build and, when the app has
+flavours, on the default one or the first by name (`:app:installDemoDebug`), or
+on the `android_binary` of a Bazel project. Gradle can only install what is
+signed: a build type for which no signing was found says so. What you choose is
+kept for that project, and **Project defaults** in Settings goes back.
 Gradle tasks such as `:app:installDebug` go to the project's `./gradlew`, and
 the app is started afterwards. Anything else is run as a whole command, so a
 Bazel project can use `bazel mobile-install //app:app --start_app`. The device
@@ -260,7 +279,10 @@ Right-click a file or folder in the project tree for:
   package or directory. Source files get their `package` line from the folder.
 - **Rename**: renames the file and, for a Kotlin or Java file named after its
   class, every whole-word use of that class name (matched by name).
-- **Delete**: moves it to the Trash.
+- **Delete** (⌘⌫): moves it to the Trash. With **Safe delete** ticked it first
+  looks for usages, matched by name, of the classes, functions and properties
+  it declares, or of the layout, drawable or other resource it is. If there are
+  any it lists them and asks again.
 - **Copy Path**, **Find in Files** and **Replace in Files** for that folder,
   **Find Usages**, **Open In** Finder, Terminal or (when it is installed)
   Android Studio, and

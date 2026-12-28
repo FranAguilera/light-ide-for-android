@@ -28,6 +28,11 @@ pub enum Msg {
     Base(std::path::PathBuf, Option<String>),
     /// The library versions and minSdk a project's build files name.
     Versions(std::path::PathBuf, Vec<(&'static str, String)>),
+    /// What Install can run in a project, by its build files.
+    Install(std::path::PathBuf, Vec<crate::install::Choice>),
+    /// The classes of a file that miss something they have to implement: the
+    /// file, and the hash of the text this is about.
+    Missing(std::path::PathBuf, u64, Vec<crate::problems::Mark>),
     /// Who last changed each line of a file, for the text with this hash.
     Blame(std::path::PathBuf, u64, Result<crate::git::Blame, String>),
     /// Find in Files as you type: which search this answers, its hits, and
@@ -47,6 +52,8 @@ pub enum Msg {
     LogcatEnded(String),
     /// The processes running on that device: id and name.
     Processes(String, Vec<(u32, String)>),
+    /// What still uses the file about to be deleted: which search this answers.
+    DeleteUses(u64, Vec<crate::safe_delete::Use>),
     /// Something outside the editor changed files in the project.
     FsChanged,
 }
@@ -490,7 +497,21 @@ fn stream(mut cmd: Command, handle: &RunHandle, log: &(dyn Fn(String) + Sync)) -
     child.and_then(|mut c| c.wait().ok()).is_some_and(|s| s.success())
 }
 
-fn newest_apk(dir: &Path) -> Option<PathBuf> {
+/// The apk the tasks made, among those in the module's `outputs/apk`. Gradle
+/// leaves one alone that has not changed, so the newest may be of another
+/// variant: the folders of the right one, as `demo/debug`, spell its name.
+fn installed_apk(dir: &Path, gradle_args: &str) -> Option<PathBuf> {
+    let tasks = gradle_args.split_whitespace().filter_map(|a| a.rsplit(':').next()?.strip_prefix("install"));
+    let variants: Vec<String> = tasks.map(str::to_lowercase).collect();
+    let spelled = |apk: &Path| {
+        let folders = apk.parent()?.strip_prefix(dir).ok()?;
+        Some(folders.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect::<String>())
+    };
+    newest_apk(dir, &|apk| spelled(apk).is_some_and(|name| variants.contains(&name)))
+        .or_else(|| newest_apk(dir, &|_| true))
+}
+
+fn newest_apk(dir: &Path, wanted: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
     let mut best: Option<(std::time::SystemTime, PathBuf)> = None;
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
@@ -498,7 +519,7 @@ fn newest_apk(dir: &Path) -> Option<PathBuf> {
             let p = e.path();
             if p.is_dir() {
                 stack.push(p);
-            } else if p.extension().is_some_and(|x| x == "apk") {
+            } else if p.extension().is_some_and(|x| x == "apk") && wanted(&p) {
                 if let Ok(t) = e.metadata().and_then(|m| m.modified()) {
                     if best.as_ref().is_none_or(|b| t > b.0) {
                         best = Some((t, p));
@@ -649,7 +670,7 @@ fn run_inner(req: &RunRequest, handle: &RunHandle, log: &(dyn Fn(String) + Sync)
     };
     let module = module_dir_of_task(&req.gradle_args).unwrap_or_default();
     let apk_dir = req.project.join(&module).join("build/outputs/apk");
-    let package = newest_apk(&apk_dir).and_then(|apk| {
+    let package = installed_apk(&apk_dir, &req.gradle_args).and_then(|apk| {
         let out = Command::new(sdk.aapt2()?).args(["dump", "packagename"]).arg(&apk).output().ok()?;
         let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
         (!name.is_empty()).then_some(name)
@@ -692,6 +713,21 @@ pub fn ambiguous_task(line: &str) -> Option<(String, Vec<String>)> {
     let names = if apps.is_empty() { names } else { apps };
     let prefix = asked.rfind(':').map_or("", |at| &asked[..=at]);
     (!names.is_empty()).then(|| (asked.to_string(), names.iter().map(|n| format!("{prefix}{n}")).collect()))
+}
+
+/// The candidate that matches the variant Install builds, so tests run the same
+/// variant: `:app:installDemoDebug` picks `testDemoDebugUnitTest` over
+/// `testProdDebugUnitTest`. `None` unless exactly one candidate matches.
+pub fn same_variant(install_command: &str, candidates: &[String]) -> Option<String> {
+    let variant = install_command
+        .split([':', ' '])
+        .find_map(|word| word.strip_prefix("install"))
+        .filter(|variant| variant.starts_with(char::is_uppercase))?;
+    let mut matching = candidates.iter().filter(|task| task.contains(variant));
+    match (matching.next(), matching.next()) {
+        (Some(task), None) => Some(task.clone()),
+        _ => None,
+    }
 }
 
 /// The resource the name at char `at` stands for, as `R.drawable.icon`

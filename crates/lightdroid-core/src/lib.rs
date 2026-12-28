@@ -9,6 +9,7 @@ pub mod extract;
 mod fuzz;
 pub mod gradle;
 pub mod index;
+pub mod members;
 pub mod packed;
 pub mod query;
 pub mod scan;

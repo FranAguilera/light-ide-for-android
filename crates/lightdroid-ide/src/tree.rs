@@ -3,6 +3,7 @@
 
 use crate::theme::theme;
 use eframe::egui::{self, Color32};
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -267,6 +268,9 @@ pub struct Tree {
     ignored: Arc<Mutex<HashSet<PathBuf>>>,
     asked: HashSet<PathBuf>,
     asking: Arc<AtomicBool>,
+    /// The row the pointer is on, and the one clicked last.
+    pub hovered: Option<PathBuf>,
+    pub picked: Option<PathBuf>,
 }
 
 /// How many rows git is asked about at once: what it is sent and what it
@@ -308,6 +312,8 @@ impl Tree {
             ignored: Default::default(),
             asked: HashSet::new(),
             asking: Default::default(),
+            hovered: None,
+            picked: None,
         }
     }
 
@@ -435,8 +441,11 @@ impl Tree {
                 pinned: &pinned,
                 ignored: &ignored,
                 show_ignored: SHOW_HIDDEN.load(Ordering::Relaxed),
+                hovered: RefCell::new(None),
+                picked: RefCell::new(self.picked.take()),
             };
             show_nodes(ui, &mut self.nodes, 1, false, &look, &mut clicked, &mut scroll);
+            (self.hovered, self.picked) = (look.hovered.into_inner(), look.picked.into_inner());
         }
         clicked
     }
@@ -464,6 +473,7 @@ impl Tree {
             painter.galley(egui::pos2(x + 36.0, cy - galley.size().y / 2.0), galley, theme().strong);
         }
         if resp.clicked() {
+            self.picked = None;
             self.collapsed = !self.collapsed;
         }
         let root = Node { icon: Icon::Module, name, path: self.root.clone(), is_dir: true, open: true, children: None };
@@ -549,6 +559,8 @@ struct Look<'a> {
     pinned: &'a [PathBuf],
     ignored: &'a HashSet<PathBuf>,
     show_ignored: bool,
+    hovered: RefCell<Option<PathBuf>>,
+    picked: RefCell<Option<PathBuf>>,
 }
 
 fn show_nodes(
@@ -604,6 +616,12 @@ fn show_nodes(
             // its name, and centring that would push the tree off to the left.
             let row = egui::Rect::from_x_y_ranges(ui.clip_rect().x_range(), rect.y_range());
             ui.scroll_to_rect(row, Some(egui::Align::Center));
+        }
+        if resp.hovered() {
+            look.hovered.replace(Some(node.path.clone()));
+        }
+        if resp.clicked() || resp.secondary_clicked() {
+            look.picked.replace(Some(node.path.clone()));
         }
         if resp.clicked() {
             if node.is_dir {
@@ -707,7 +725,7 @@ fn menu(ui: &mut egui::Ui, node: &Node, is_project: bool) -> Option<TreeAction> 
         if ui.button("Rename…").clicked() {
             action = Some(TreeAction::Rename(path.clone()));
         }
-        if ui.button("Delete…").clicked() {
+        if ui.button("Delete…                ⌘⌫").clicked() {
             action = Some(TreeAction::Delete(path.clone()));
         }
     }
