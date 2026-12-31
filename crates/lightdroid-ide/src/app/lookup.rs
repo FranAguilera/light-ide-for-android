@@ -225,12 +225,16 @@ pub(super) fn resolve_nav(
     let last = |container: &str| uses::owner_of(container).to_string();
 
     if let Nav::Implementations(_) = nav {
-        let rows: Vec<FindRow> = index
-            .impls_transitive(&name, None)
-            .unwrap_or_default()
+        let mut hits: Vec<SymbolHit> =
+            index.impls_transitive(&name, None).unwrap_or_default().into_iter().map(|(_, h)| h).collect();
+        if hits.is_empty() {
+            let owners = member_owners(index, &name, here.as_ref().map(|(rel, line, _)| (rel.as_str(), *line)));
+            hits = member_implementations(index, &name, &owners);
+        }
+        let rows: Vec<FindRow> = hits
             .into_iter()
-            .filter(|(_, h)| same_language(&h.path))
-            .map(|(_, h)| FindRow { tag: h.kind, text: h.signature, rel: h.path, line: h.line, col: h.col })
+            .filter(|h| same_language(&h.path))
+            .map(|h| FindRow { tag: h.kind, text: h.signature, rel: h.path, line: h.line, col: h.col })
             .collect();
         return NavOutcome::List { title: format!("Implementations of {name} — {} found", rows.len()), rows };
     }
@@ -565,4 +569,41 @@ pub(super) fn resolve_nav(
     };
     sure.append(&mut maybe);
     NavOutcome::List { title, rows: sure }
+}
+
+/// The types whose member `name` was asked about: the one declaring it at the
+/// cursor, or else every type that declares a member with that name.
+fn member_owners(index: &Index, name: &str, here: Option<(&str, u32)>) -> Vec<String> {
+    let declared_here = here.and_then(|(rel, line)| {
+        index.outline(rel).unwrap_or_default().into_iter().find(|d| d.name == name && d.line == line)
+    });
+    let declarations = match declared_here {
+        Some(declaration) => vec![declaration],
+        None => index.defs(name, None, None, 200).unwrap_or_default(),
+    };
+    let mut owners: Vec<String> = declarations
+        .iter()
+        .filter(|d| !d.container.is_empty())
+        .map(|d| uses::owner_of(&d.container).to_string())
+        .collect();
+    owners.sort();
+    owners.dedup();
+    owners
+}
+
+/// Members called `name` in the subtypes of `owners`, as `addLayer` in every
+/// class that implements the interface declaring it.
+fn member_implementations(index: &Index, name: &str, owners: &[String]) -> Vec<SymbolHit> {
+    let mut found: Vec<SymbolHit> = Vec::new();
+    for owner in owners {
+        for (_, subtype) in index.impls_transitive(owner, None).unwrap_or_default() {
+            let members = index.outline(&subtype.path).unwrap_or_default();
+            let overrides = members
+                .into_iter()
+                .filter(|m| m.name == name && uses::owner_of(&m.container) == subtype.name)
+                .filter(|m| !found.iter().any(|f| f.path == m.path && f.line == m.line));
+            found.extend(overrides.collect::<Vec<_>>());
+        }
+    }
+    found
 }

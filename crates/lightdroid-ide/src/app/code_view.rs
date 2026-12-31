@@ -21,6 +21,8 @@ pub(super) fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, font_size: f32) -
     let text_hash = hash_of(&buf.text);
     buf.refresh_changes(text_hash);
 
+    keep_line_on_zoom(buf, font_size, ui.available_height());
+
     let mut nav = None;
     let mut area = egui::ScrollArea::both().id_salt(buf.id).auto_shrink(false);
     if let Some(offset) = buf.scroll_to.take() {
@@ -64,6 +66,28 @@ pub(super) fn show_buffer(ui: &mut egui::Ui, buf: &mut Buffer, font_size: f32) -
     });
     buf.view.scrolled = scrolled.state.clamped_offset().y;
     nav
+}
+
+/// After a zoom, scrolls so the cursor's line stays where it was on screen, or
+/// the top line when the cursor is out of view.
+fn keep_line_on_zoom(buf: &mut Buffer, font_size: f32, viewport_height: f32) {
+    let old_size = std::mem::replace(&mut buf.drawn_font_size, font_size);
+    if old_size <= 0.0 || old_size == font_size || buf.view.row_height <= 0.0 {
+        return;
+    }
+    let scrolled = buf.scroll_to.unwrap_or(buf.view.scrolled);
+    let caret_top = buf.cursor.line.saturating_sub(1) as f32 * buf.view.row_height;
+    buf.scroll_to = Some(zoomed_scroll(scrolled, caret_top, viewport_height, font_size / old_size));
+}
+
+/// The scroll offset after scaling the text by `ratio`, keeping `anchor` (the
+/// top of a line, in content coordinates) at the same height on screen when it
+/// was visible.
+pub(super) fn zoomed_scroll(scrolled: f32, anchor: f32, viewport_height: f32, ratio: f32) -> f32 {
+    let on_screen = anchor - scrolled;
+    let scrolled =
+        if (0.0..viewport_height).contains(&on_screen) { anchor * ratio - on_screen } else { scrolled * ratio };
+    scrolled.max(0.0)
 }
 
 struct CodeLayout {

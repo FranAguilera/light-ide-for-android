@@ -2,7 +2,7 @@
 
 mod bottom_panel;
 mod buffer;
-mod code_view;
+pub(super) mod code_view;
 mod completion;
 mod deletion;
 mod demo;
