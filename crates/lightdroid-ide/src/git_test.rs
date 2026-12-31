@@ -602,3 +602,19 @@ fn the_history_is_walked_from_where_the_list_ends_and_stops_when_told() {
     let ended = repo.walk_log(&none, 0, &AtomicBool::new(false), |_| true);
     assert!(ended.is_err(), "no such commit");
 }
+
+#[test]
+fn a_staged_rename_and_a_staged_removal_can_be_committed() {
+    let repo = repo("staged-rename");
+    write(&repo, "ui/looper/Fader.kt", "class Fader\n");
+    write(&repo, "Old.kt", "class Old\n");
+    commit_all(&repo, "Add files");
+    repo.run(&["mv", "ui/looper/Fader.kt", "Fader.kt"], None).unwrap();
+    write(&repo, "Fader.kt", "class Fader(val level: Float)\n");
+    repo.run(&["rm", "-q", "Old.kt"], None).unwrap();
+    commit_all(&repo, "Move the fader");
+    assert_eq!(repo.status().unwrap(), Vec::new());
+    assert_eq!(repo.file_at("HEAD", "Fader.kt").as_deref(), Some(&b"class Fader(val level: Float)\n"[..]));
+    assert_eq!(repo.file_at("HEAD", "ui/looper/Fader.kt"), None);
+    assert_eq!(repo.file_at("HEAD", "Old.kt"), None);
+}

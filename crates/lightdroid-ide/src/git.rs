@@ -272,10 +272,26 @@ impl Repo {
         }
         let list = nul_list(paths);
         let from_stdin = ["--pathspec-from-file=-", "--pathspec-file-nul"];
-        self.run(&[&["--literal-pathspecs", "add", "-A"][..], &from_stdin].concat(), Some(&list))?;
+        // `git add` fails on a path gone from both the disk and the index, such as the old
+        // name of a staged rename. Its removal is already staged, so leave it out here.
+        let addable = self.addable(paths)?;
+        if !addable.is_empty() {
+            self.run(&[&["--literal-pathspecs", "add", "-A"][..], &from_stdin].concat(), Some(&nul_list(&addable)))?;
+        }
         let commit = ["--literal-pathspecs", "commit", "--quiet", "--only", "--cleanup=whitespace", "-m", message];
         self.run(&[&commit[..], &from_stdin].concat(), Some(&list))?;
         self.head().ok_or_else(|| "The commit was not made".to_string())
+    }
+
+    fn addable(&self, paths: &[String]) -> Result<Vec<String>, String> {
+        let on_disk = |path: &String| std::fs::symlink_metadata(self.top.join(path.trim_end_matches('/'))).is_ok();
+        let gone: Vec<&str> = paths.iter().filter(|path| !on_disk(path)).map(String::as_str).collect();
+        let mut indexed = HashSet::new();
+        for chunk in gone.chunks(500) {
+            let ls = [&["--literal-pathspecs", "ls-files", "-z", "--cached", "--"][..], chunk].concat();
+            indexed.extend(self.run(&ls, None)?.split('\0').filter(|p| !p.is_empty()).map(str::to_string));
+        }
+        Ok(paths.iter().filter(|path| on_disk(path) || indexed.contains(*path)).cloned().collect())
     }
 
     /// Puts a file back as the last commit has it. What was on disk goes to
