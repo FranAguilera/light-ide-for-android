@@ -13,6 +13,9 @@ the notes on the GitHub release page.
 
 ### Fixed
 
+- Committing works when a file was moved or removed with `git mv` or `git rm`
+  before, instead of failing with "pathspec did not match any files".
+
 ## [0.11.0] - 2026-12-31
 [0.11.0]: https://github.com/FranAguilera/light-ide-for-android/compare/v0.10.0...v0.11.0
 
@@ -22,8 +25,6 @@ the notes on the GitHub release page.
   scrolling somewhere else.
 - Find Implementations on a method lists the methods that override it in
   classes implementing its interface, from the declaration or from a call.
-- Committing works when a file was moved or removed with `git mv` or `git rm`
-  before, instead of failing with "pathspec did not match any files".
 
 ## [0.10.0] - 2026-12-28
 [0.10.0]: https://github.com/FranAguilera/light-ide-for-android/compare/v0.9.1...v0.10.0
