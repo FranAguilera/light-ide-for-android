@@ -1745,3 +1745,33 @@ fn a_key_after_the_pointer_is_for_the_code() {
     assert_eq!(pointed_last(&[moved, key(Key::Backspace, command)]), Some(true));
     assert_eq!(pointed_last(&[key(Key::Backspace, command)]), None);
 }
+
+#[test]
+fn zooming_keeps_the_cursor_line_in_place() {
+    use super::code_view::zoomed_scroll;
+    // The cursor's line is 300 points down the text and 100 points down the view.
+    // At twice the size it's 600 points down the text, so scroll to 500.
+    assert_eq!(zoomed_scroll(200.0, 300.0, 800.0, 2.0), 500.0);
+    // Out of view: the top line stays at the top.
+    assert_eq!(zoomed_scroll(200.0, 5000.0, 800.0, 2.0), 400.0);
+    assert_eq!(zoomed_scroll(0.0, 300.0, 800.0, 0.5), 0.0);
+}
+
+#[test]
+fn implementations_of_a_method_are_its_overrides() {
+    let repository = "package r\n\ninterface Repo {\n    fun addLayer(offset: Double?)\n}\n";
+    let real = "package d\n\nimport r.Repo\n\nclass RealRepo(\n    val id: Int,\n) : Repo {\n    override fun addLayer(offset: Double?) {}\n}\n";
+    let fake = "package t\n\nclass FakeRepo : r.Repo {\n    override fun addLayer(offset: Double?) {}\n    fun other() {}\n}\n";
+    let caller = "package v\n\nclass Model(val repo: r.Repo) {\n    fun tap() = repo.addLayer(null)\n}\n";
+    let root = project_of(
+        "method-impls",
+        &[("r/Repo.kt", repository), ("d/RealRepo.kt", real), ("t/FakeRepo.kt", fake), ("v/Model.kt", caller)],
+    );
+    let mut from_interface = looked_up(&root, Nav::Implementations, "r/Repo.kt", "addLayer");
+    from_interface.sort();
+    assert_eq!(from_interface, ["d/RealRepo.kt:8", "t/FakeRepo.kt:4"]);
+    let mut from_call = looked_up(&root, Nav::Implementations, "v/Model.kt", "addLayer");
+    from_call.sort();
+    assert_eq!(from_call, ["d/RealRepo.kt:8", "t/FakeRepo.kt:4"]);
+    std::fs::remove_dir_all(&root).unwrap();
+}

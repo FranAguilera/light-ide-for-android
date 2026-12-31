@@ -13,6 +13,11 @@ the notes on the GitHub release page.
 
 ### Fixed
 
+- Zooming the code keeps the cursor's line where it was on screen, instead of
+  scrolling somewhere else.
+- Find Implementations on a method lists the methods that override it in
+  classes implementing its interface, from the declaration or from a call.
+
 ## [0.10.0] - 2026-12-28
 [0.10.0]: https://github.com/FranAguilera/light-ide-for-android/compare/v0.9.1...v0.10.0
 

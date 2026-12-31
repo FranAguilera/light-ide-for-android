@@ -145,6 +145,8 @@ pub(super) struct Buffer {
     pub(super) half_typed: Option<HalfTyped>,
     pub(super) view: TextView,
     pub(super) scroll_to: Option<f32>,
+    /// The font size the text was last drawn at, to keep the view in place on zoom.
+    pub(super) drawn_font_size: f32,
     pub(super) same_name: Option<SameName>,
     pub(super) hover: Hover,
     pub(super) complete: Completion,
@@ -186,6 +188,7 @@ impl Buffer {
             half_typed: None,
             view: TextView::default(),
             scroll_to: None,
+            drawn_font_size: 0.0,
             same_name: None,
             hover: Hover::default(),
             icon: crate::tree::file_icon(path),
